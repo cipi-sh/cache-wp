@@ -1,0 +1,30 @@
+name: release
+
+# A tag v1.2.3 makes the zip WordPress installs: cipi-cache.zip, with the
+# plugin in a cipi-cache/ folder, attached to the GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version matches the tag
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "^ \* Version: *${v}$" cipi-cache.php || { echo "cipi-cache.php says another version than ${v}"; exit 1; }
+          grep -q "^Stable tag: ${v}$" readme.txt || { echo "readme.txt says another stable tag than ${v}"; exit 1; }
+      - name: Build the zip
+        run: |
+          mkdir -p build/cipi-cache
+          cp -r cipi-cache.php readme.txt README.md LICENSE src build/cipi-cache/
+          cd build && zip -r ../cipi-cache.zip cipi-cache
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: cipi-cache.zip
+          generate_release_notes: true

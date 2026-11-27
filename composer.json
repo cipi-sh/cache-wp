@@ -1,0 +1,19 @@
+{
+    "name": "cipi-sh/cache-wp",
+    "description": "Purges the pages of Cipi's nginx page cache that a change in WordPress touches.",
+    "type": "wordpress-plugin",
+    "license": "MIT",
+    "homepage": "https://cipi.sh/docs/page-cache#wordpress",
+    "require": {
+        "php": ">=8.1",
+        "composer/installers": "^1.0 || ^2.0"
+    },
+    "extra": {
+        "installer-name": "cipi-cache"
+    },
+    "config": {
+        "allow-plugins": {
+            "composer/installers": true
+        }
+    }
+}
