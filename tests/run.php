@@ -1,0 +1,355 @@
+<?php
+/**
+ * The plugin's tests, without WordPress: the functions it calls are stood in
+ * for below, with a small site — posts, pages, a product, categories and
+ * tags — and every command the plugin would run is recorded instead of run.
+ *
+ *   php tests/run.php
+ */
+
+declare(strict_types=1);
+
+namespace {
+    define('ABSPATH', __DIR__ . '/');
+
+    // ── a small site ──────────────────────────────────────────────
+    $GLOBALS['wp'] = [
+        'home' => 'https://blog.example.com',
+        'multisite' => false,
+        'options' => ['show_on_front' => 'posts', 'page_for_posts' => 0],
+        'meta' => [],
+        'actions' => [],
+        'filters' => [],
+        'posts' => [],
+        'terms' => [],
+        'post_terms' => [],
+    ];
+
+    class WP_Post
+    {
+        public int $ID = 0;
+        public string $post_type = 'post';
+        public string $post_status = 'publish';
+        public string $post_name = '';
+        public string $post_date = '2026-11-27 10:00:00';
+        public int $post_author = 1;
+        public int $post_parent = 0;
+        public string $post_password = '';
+
+        public function __construct(array $f)
+        {
+            foreach ($f as $k => $v) {
+                $this->$k = $v;
+            }
+        }
+    }
+
+    class WP_Term
+    {
+        public int $term_id = 0;
+        public string $taxonomy = 'category';
+        public string $slug = '';
+        public int $parent = 0;
+
+        public function __construct(array $f)
+        {
+            foreach ($f as $k => $v) {
+                $this->$k = $v;
+            }
+        }
+    }
+
+    function home_url(string $path = ''): string { return $GLOBALS['wp']['home'] . $path; }
+    function is_multisite(): bool { return $GLOBALS['wp']['multisite']; }
+    function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
+    function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
+    function get_post($id) { return $GLOBALS['wp']['posts'][is_object($id) ? $id->ID : (int) $id] ?? null; }
+    function get_post_meta(int $id, string $k, bool $single = false) { return $GLOBALS['wp']['meta'][$id][$k] ?? ''; }
+    function update_post_meta(int $id, string $k, $v): bool { $GLOBALS['wp']['meta'][$id][$k] = $v; return true; }
+    function delete_post_meta(int $id, string $k): bool { unset($GLOBALS['wp']['meta'][$id][$k]); return true; }
+    function get_permalink($post)
+    {
+        $p = get_post($post);
+        if (! $p) {
+            return false;
+        }
+        return match ($p->post_type) {
+            'page' => home_url('/' . ($p->post_parent ? get_post($p->post_parent)->post_name . '/' : '') . $p->post_name . '/'),
+            'product' => home_url('/product/' . $p->post_name . '/'),
+            default => home_url('/' . $p->post_name . '/'),
+        };
+    }
+    function get_post_type_object(string $type)
+    {
+        $types = [
+            'post' => (object) ['public' => true, 'has_archive' => false],
+            'page' => (object) ['public' => true, 'has_archive' => false],
+            'product' => (object) ['public' => true, 'has_archive' => 'shop'],
+            'secret' => (object) ['public' => false, 'has_archive' => false],
+        ];
+        return $types[$type] ?? null;
+    }
+    function get_post_type_archive_link(string $type) { return $type === 'product' ? home_url('/shop/') : false; }
+    function get_object_taxonomies(string $type): array { return $type === 'post' ? ['category', 'post_tag', 'post_format'] : ($type === 'product' ? ['product_cat'] : []); }
+    function get_taxonomy(string $t) { return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true] : ($t === 'post_format' ? (object) ['public' => false] : false); }
+    function get_the_terms($post, string $tax) { return $GLOBALS['wp']['post_terms'][$post->ID][$tax] ?? false; }
+    function get_term(int $id, string $tax = '') { return $GLOBALS['wp']['terms'][$id] ?? null; }
+    function get_ancestors(int $id, string $tax, string $kind = ''): array
+    {
+        $out = [];
+        $t = $GLOBALS['wp']['terms'][$id] ?? null;
+        while ($t && $t->parent) {
+            $out[] = $t->parent;
+            $t = $GLOBALS['wp']['terms'][$t->parent] ?? null;
+        }
+        return $out;
+    }
+    function get_term_link($term)
+    {
+        $base = ['category' => '/category/', 'post_tag' => '/tag/', 'product_cat' => '/product-category/'][$term->taxonomy];
+        $slugs = [];
+        $t = $term;
+        while ($t) {
+            array_unshift($slugs, $t->slug);
+            $t = $t->parent ? $GLOBALS['wp']['terms'][$t->parent] : null;
+        }
+        return home_url($base . implode('/', $slugs) . '/');
+    }
+    function post_type_supports(string $type, string $f): bool { return $type === 'post'; }
+    function get_author_posts_url(int $id): string { return home_url('/author/andrea/'); }
+    function get_year_link(int $y): string { return home_url("/{$y}/"); }
+    function get_month_link(int $y, int $m): string { return home_url(sprintf('/%d/%02d/', $y, $m)); }
+    function get_day_link(int $y, int $m, int $d): string { return home_url(sprintf('/%d/%02d/%02d/', $y, $m, $d)); }
+    function is_post_type_hierarchical(string $type): bool { return $type === 'page'; }
+    function get_post_ancestors($post): array { return $post->post_parent ? [$post->post_parent] : []; }
+    function wc_get_page_id(string $p): int { return $p === 'shop' ? 50 : -1; }
+    function apply_filters(string $hook, $value, ...$args) { foreach ($GLOBALS['wp']['filters'][$hook] ?? [] as $cb) { $value = $cb($value, ...$args); } return $value; }
+    function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; }
+    function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; }
+    function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
+    function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
+    function wp_is_post_autosave($p): bool { return false; }
+    function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
+    function wp_date(string $f, int $t): string { return gmdate($f, $t); }
+}
+
+namespace Cipi\Cache\Tests {
+    use Cipi\Cache\Hooks;
+    use Cipi\Cache\Purger;
+    use Cipi\Cache\Rules;
+    use Cipi\Cache\Settings;
+
+    require __DIR__ . '/../src/Purger.php';
+    require __DIR__ . '/../src/Rules.php';
+    require __DIR__ . '/../src/Settings.php';
+    require __DIR__ . '/../src/Hooks.php';
+
+    $pass = 0;
+    $fail = 0;
+    $ok = function (bool $cond, string $what) use (&$pass, &$fail): void {
+        if ($cond) {
+            $pass++;
+            echo "  OK: {$what}\n";
+        } else {
+            $fail++;
+            echo "  FAIL: {$what}\n";
+        }
+    };
+
+    // The site: two posts, a page under a parent, a product, categories with a parent, a tag.
+    $w = &$GLOBALS['wp'];
+    $w['terms'] = [
+        1 => new \WP_Term(['term_id' => 1, 'taxonomy' => 'category', 'slug' => 'news']),
+        2 => new \WP_Term(['term_id' => 2, 'taxonomy' => 'category', 'slug' => 'tech', 'parent' => 1]),
+        3 => new \WP_Term(['term_id' => 3, 'taxonomy' => 'post_tag', 'slug' => 'php']),
+        4 => new \WP_Term(['term_id' => 4, 'taxonomy' => 'product_cat', 'slug' => 'shoes']),
+    ];
+    $w['posts'] = [
+        10 => new \WP_Post(['ID' => 10, 'post_name' => 'hello-world']),
+        11 => new \WP_Post(['ID' => 11, 'post_name' => 'draft-one', 'post_status' => 'draft']),
+        20 => new \WP_Post(['ID' => 20, 'post_type' => 'page', 'post_name' => 'about']),
+        21 => new \WP_Post(['ID' => 21, 'post_type' => 'page', 'post_name' => 'team', 'post_parent' => 20]),
+        30 => new \WP_Post(['ID' => 30, 'post_type' => 'product', 'post_name' => 'red-shoes']),
+        40 => new \WP_Post(['ID' => 40, 'post_type' => 'secret', 'post_name' => 'internal']),
+        41 => new \WP_Post(['ID' => 41, 'post_type' => 'revision', 'post_name' => '10-revision-v1']),
+        50 => new \WP_Post(['ID' => 50, 'post_type' => 'page', 'post_name' => 'shop']),
+    ];
+    $w['post_terms'] = [10 => ['category' => [$w['terms'][2]], 'post_tag' => [$w['terms'][3]], 'post_format' => [new \WP_Term(['term_id' => 9, 'taxonomy' => 'post_format', 'slug' => 'post-format-aside'])]], 30 => ['product_cat' => [$w['terms'][4]]]];
+
+    echo "--- which pages a change touches\n";
+    $pages = Rules::forPost($w['posts'][10]);
+    $ok($pages[0] === '/hello-world/*', 'a post: its own page first, as a prefix (comment pages, its feed, AMP)');
+    foreach (['/', '/page/*', '/feed/*', '/comments/feed/*', '/wp-sitemap*', '/sitemap*', '/category/news/*', '/tag/php/*', '/author/andrea/*', '/2026/*'] as $p) {
+        $ok(in_array($p, $pages, true), "a post: {$p}");
+    }
+    $ok(! in_array('/2026/11/*', $pages, true) && ! in_array('/2026/11/27/*', $pages, true), 'the year covers its months and days: they are not sent again');
+    $ok(! in_array('/category/news/tech/*', $pages, true), 'a parent category covers its child: /category/news/* is enough');
+    $ok(! preg_grep('#post-format#', $pages), 'a taxonomy that is not public (post formats) is left out');
+    $ok(! in_array('/*', $pages, true) && ! in_array('*', $pages, true), 'never every page by accident: the home page is exact, its pagination a prefix');
+
+    $page = Rules::forPost($w['posts'][21]);
+    $ok($page[0] === '/about/team/*' && in_array('/about/', $page, true) && ! in_array('/about/*', $page, true), 'a child page: its own, and its parent\'s page exact — not every sibling with it');
+    $ok(in_array('/about/*', Rules::unique(['/about/*', '/about/team/*']), true) && ! in_array('/about/team/*', Rules::unique(['/about/*', '/about/team/*']), true), 'unique: a prefix covers what is under it');
+    $ok(! preg_grep('#/author/|/20\d\d/#', $page), 'a page has no author archive and no dates');
+
+    $prod = Rules::forPost($w['posts'][30]);
+    $ok($prod[0] === '/product/red-shoes/*' && in_array('/shop/*', $prod, true) && in_array('/product-category/shoes/*', $prod, true), 'a product: its page, its category, the shop');
+
+    $w['options'] = ['show_on_front' => 'page', 'page_for_posts' => 20];
+    $ok(in_array('/about/*', Rules::listings(), true), 'a static front page: the blog page is a listing too');
+    $w['options'] = ['show_on_front' => 'posts', 'page_for_posts' => 0];
+
+    $front = new \WP_Post(['ID' => 60, 'post_type' => 'page', 'post_name' => '']);
+    $w['posts'][60] = $front;
+    $ok(Rules::prefix('https://blog.example.com/') === '/' && Rules::prefix('https://blog.example.com') === '/', 'the home page is never a prefix (that would be every page)');
+
+    $w['filters']['cipi_cache_post_pages'][] = fn (array $p, $post) => array_merge($p, ['/landing/']);
+    $ok(in_array('/landing/', Rules::forPost($w['posts'][10]), true), 'cipi_cache_post_pages adds pages');
+    $w['filters'] = [];
+
+    $w['multisite'] = true;
+    $ok(Rules::forPost($w['posts'][10])[0] === 'https://blog.example.com/hello-world/*' && Rules::path('https://blog.example.com/x/') === 'https://blog.example.com/x/', 'multisite: whole URLs, so another site of the app is not purged');
+    $ok(Rules::prefix('https://blog.example.com/') === 'https://blog.example.com/', 'multisite: its home page is exact too');
+    $w['multisite'] = false;
+
+    echo "--- pages as the helper takes them\n";
+    $n = fn (string $p) => Purger::normalize($p);
+    $ok($n('/hello/?utm_source=x#top') === '/hello/' && $n('  /a//b/ ') === '/a/b/' && $n('/news/*') === '/news/*' && $n('/news/**') === '/news/*', 'query strings and fragments go (the path purges those variants); doubled slashes and stars too');
+    $ok($n('/caffè latte/') === '/caff%C3%A8%20latte/' && $n('/caff%C3%A8/') === '/caff%C3%A8/', 'what a browser encodes is encoded; what is encoded stays');
+    $ok($n('HTTPS://Blog.Example.com/X/') === 'https://blog.example.com/X/' && $n('https://blog.example.com') === 'https://blog.example.com/', 'a URL: scheme and host in lower case, the path as it is');
+    $ok($n('') === null && $n('hello') === null && $n('https://bad_host/x') === null && $n('/' . str_repeat('a', 2100)) === null, 'not a page: empty, no leading /, a bad host, too long');
+    $ok(Purger::normalize("/x'; rm -rf \$(id) /") === "/x%27;%20rm%20-rf%20%24%28id%29%20/", 'quotes, spaces, $( ) become what a browser would send (a ; is a path character); and no shell reads them anyway');
+
+    echo "--- one call to Cipi, at the end of the request\n";
+    $ran = [];
+    $runner = function (array $argv) use (&$ran): array { $ran[] = $argv; return [0, "Page cache of 'blog': 7 file(s) purged for " . (count($argv) - 4) . ' page(s)']; };
+    $purger = new Purger('blog', $runner);
+    $settings = new Settings();
+    $w['actions'] = [];
+    (new Hooks($purger, $settings))->register();
+
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('post_updated', 10, $w['posts'][10], $w['posts'][10]);
+    $ok($ran === [], 'nothing runs while the request is going on');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 0, 4) === ['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog'] && in_array('/hello-world/*', $ran[0], true), 'at shutdown: one sudo -n call, the app, then the pages');
+    $ok(count($ran[0]) === count(array_unique($ran[0])), 'each page once, though two hooks named it');
+    $log = $settings->log();
+    $ok($log[0]['ok'] === true && $log[0]['count'] === count($ran[0]) - 4 && str_contains(implode(' ', $log[0]['reasons']), 'post hello-world updated'), 'the purge is in the log, with why');
+
+    $ran = [];
+    do_action('transition_post_status', 'draft', 'draft', $w['posts'][11]);
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][41]);
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][40]);
+    do_action('shutdown');
+    $ok($ran === [], 'a draft, a revision, a type that is not public: nothing to purge, nothing runs');
+
+    $ran = [];
+    do_action('transition_post_status', 'draft', 'publish', $w['posts'][10]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/hello-world/*', $ran[0], true), 'unpublished: its page and its listings go');
+
+    // A change of slug: the old address is purged too.
+    $ran = [];
+    do_action('pre_post_update', 10);
+    $w['posts'][10]->post_name = 'hello-again';
+    do_action('post_updated', 10, $w['posts'][10], $w['posts'][10]);
+    do_action('shutdown');
+    $ok(in_array('/hello-world/*', $ran[0], true) && in_array('/hello-again/*', $ran[0], true) && ! isset($w['meta'][10]['_cipi_cache_old_link']), 'a new slug: the old address and the new one, and the note of the old one is gone');
+    $w['posts'][10]->post_name = 'hello-world';
+
+    $ran = [];
+    do_action('wp_trash_post', 10);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/category/news/*', $ran[0], true) && in_array('/hello-world/*', $ran[0], true), 'trashed: purged from before it went');
+
+    $ran = [];
+    do_action('wp_insert_comment', 5, (object) ['comment_post_ID' => 10, 'comment_approved' => '1']);
+    do_action('wp_insert_comment', 6, (object) ['comment_post_ID' => 10, 'comment_approved' => '0']);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['/comments/feed/*', '/hello-world/*'], 'an approved comment: the post and the comments feed only; one waiting for moderation, nothing');
+
+    $ran = [];
+    do_action('edited_term', 2, 2, 'category');
+    do_action('shutdown');
+    $ok(in_array('/category/news/*', $ran[0], true) && in_array('/', $ran[0], true), 'a term: itself, under its parent\'s prefix, and the listings');
+
+    $ran = [];
+    do_action('wp_update_nav_menu', 3);
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, 'a menu: every page — one call with no page, the posts of the same request inside it');
+
+    $ran = [];
+    do_action('updated_option', 'blogname');
+    do_action('updated_option', 'widget_text');
+    do_action('updated_option', 'theme_mods_twentytwentyfive');
+    do_action('updated_option', '_transient_x');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, 'the title, a widget, the theme\'s settings: every page; a transient: nothing');
+    $ran = [];
+    do_action('updated_option', '_transient_x');
+    do_action('shutdown');
+    $ok($ran === [], 'an option nobody sees changes nothing');
+
+    $ran = [];
+    do_action('woocommerce_product_set_stock', new class {
+        public function get_id(): int { return 31; }
+        public function get_parent_id(): int { return 30; }
+    });
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $ran[0], true) && in_array('/shop/*', $ran[0], true), 'stock of a variation: its product, the shop');
+
+    echo "--- settings\n";
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/']];
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, '"every page on any change": one clear');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'always' => ['/landing/']];
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][20]);
+    do_action('shutdown');
+    $ok(in_array('/landing/', $ran[0], true), 'the pages to purge every time are added');
+    $s = Settings::sanitize(['enabled' => '1', 'mode' => 'weird', 'always' => "/a/\n\n /b/* \nnot a page\n/a/"]);
+    $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*']], 'the form: pages cleaned, once, a mode it knows');
+
+    $w['options'][Settings::OPTION] = ['enabled' => false];
+    $w['actions'] = [];
+    $ran = [];
+    (new Hooks($purger, $settings))->register();
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    $purger->add('/by-code/');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['/by-code/'], 'events off: changes purge nothing, what code asks for is still purged');
+    $w['options'][Settings::OPTION] = [];
+
+    echo "--- many pages, a failure, a wrong app\n";
+    $ran = [];
+    $p = new Purger('blog', $runner);
+    for ($i = 0; $i < 1200; $i++) {
+        $p->add("/p{$i}/");
+    }
+    $r = $p->flush();
+    $ok(count($ran) === 3 && count($ran[0]) === 504 && count($ran[2]) === 204 && $r['ok'], '1200 pages: three calls of 500 at most');
+    $ran = [];
+    for ($i = 0; $i < 1600; $i++) {
+        $p->add("/p{$i}/");
+    }
+    $r = $p->flush();
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $r['everything'], 'past 1500 pages: one clear of everything is cheaper');
+
+    $bad = new Purger('blog', fn (array $a) => [1, 'sudo: a password is required']);
+    $bad->add('/x/');
+    $r = $bad->flush();
+    $ok($r['ok'] === false && $r['output'] === 'sudo: a password is required', 'a failure is reported with what sudo said');
+    $ran = [];
+    $wrong = new Purger('www-data', $runner);
+    $wrong->add('/x/');
+    $r = $wrong->flush();
+    $ok($ran === [] && $r['ok'] === false && str_contains($r['output'], 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
+    $ok(Purger::detectApp() !== '', 'the app is the user PHP runs as, unless CIPI_CACHE_APP says otherwise');
+
+    echo "\n=== {$pass} passed, {$fail} failed ===\n";
+    exit($fail === 0 ? 0 : 1);
+}
