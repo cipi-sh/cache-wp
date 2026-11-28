@@ -1,10 +1,18 @@
 name: release
 
-# A tag v1.2.3 makes the zip WordPress installs: cipi-cache.zip, with the
-# plugin in a cipi-cache/ folder, attached to the GitHub release.
+# A tag makes the zip WordPress installs — cipi-cache.zip, the plugin in a
+# cipi-cache/ folder — and attaches it to the GitHub release of that tag,
+# created when there is none. Tags as the other Cipi repositories write
+# them, 1.2.3, or v1.2.3. For a tag already pushed (or a zip to build
+# again): Actions → release → Run workflow, with the tag.
 on:
   push:
-    tags: ['v*']
+    tags: ['[0-9]*.[0-9]*.[0-9]*', 'v[0-9]*.[0-9]*.[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag to build the zip for (1.2.3)'
+        required: true
 
 permissions:
   contents: write
@@ -12,19 +20,25 @@ permissions:
 jobs:
   zip:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-      - name: Version matches the tag
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          grep -q "^ \* Version: *${v}$" cipi-cache.php || { echo "cipi-cache.php says another version than ${v}"; exit 1; }
-          grep -q "^Stable tag: ${v}$" readme.txt || { echo "readme.txt says another stable tag than ${v}"; exit 1; }
-      - name: Build the zip
-        run: |
-          mkdir -p build/cipi-cache
-          cp -r cipi-cache.php readme.txt README.md LICENSE src build/cipi-cache/
-          cd build && zip -r ../cipi-cache.zip cipi-cache
-      - uses: softprops/action-gh-release@v2
         with:
-          files: cipi-cache.zip
-          generate_release_notes: true
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Build the zip (the version must be the tag's)
+        run: scripts/build-zip.sh "$TAG"
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" cipi-cache.zip --clobber
+          else
+            gh release create "$TAG" cipi-cache.zip --title "$TAG" --generate-notes --verify-tag
+          fi
+          echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/cipi-cache.zip"
