@@ -74,16 +74,16 @@ final class Admin
         $target = wp_unslash((string) ($_GET['target'] ?? ''));
         switch ($what) {
             case 'all':
-                $this->purger->everything('by hand');
+                $this->purger->everything(Reason::of('by_hand'));
                 break;
             case 'post':
                 $post = get_post((int) $target);
                 if ($post instanceof \WP_Post) {
-                    $this->purger->addMany(Rules::forPost($post), 'by hand: ' . $post->post_name);
+                    $this->purger->addMany(Rules::forPost($post), Reason::of('by_hand_post', $post->post_name));
                 }
                 break;
             case 'page':
-                $this->purger->add($target, 'by hand');
+                $this->purger->add($target, Reason::of('by_hand'));
                 break;
         }
         $result = $this->purger->flush();
@@ -100,7 +100,7 @@ final class Admin
         }
         check_admin_referer('cipi_cache_check');
         // A page that does not exist: nothing is deleted, and the answer says whether Cipi was reached.
-        $this->purger->add('/cipi-cache-check-' . wp_generate_password(8, false) . '/', 'connection check');
+        $this->purger->add('/cipi-cache-check-' . wp_generate_password(8, false) . '/', Reason::of('connection_check'));
         $result = $this->purger->flush();
         set_transient('cipi_cache_notice_' . get_current_user_id(), $result + ['check' => true], 60);
         wp_safe_redirect(admin_url('tools.php?page=cipi-cache'));
@@ -188,7 +188,7 @@ final class Admin
                     <?php foreach ($log as $row) { ?>
                         <tr>
                             <td><?php echo esc_html(wp_date('Y-m-d H:i:s', (int) $row['time'])); ?></td>
-                            <td><?php echo esc_html(implode('; ', (array) $row['reasons'])); ?></td>
+                            <td><?php echo esc_html(Reason::labels((array) $row['reasons'])); ?></td>
                             <td><?php echo esc_html($row['everything'] ? __('every page', 'cipi-cache') : self::loggedPages($row)); ?></td>
                             <td><?php echo ($row['ok'] ? '' : '<strong>' . esc_html__('failed:', 'cipi-cache') . '</strong> ') . esc_html((string) $row['output']); ?></td>
                         </tr>

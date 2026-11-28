@@ -55,18 +55,26 @@ final class Hooks
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
 
-        foreach (['wp_update_nav_menu', 'wp_delete_nav_menu', 'switch_theme', 'customize_save_after', 'update_option_sidebars_widgets'] as $hook) {
-            add_action($hook, fn () => $this->purger->everything($hook));
-        }
-        // Block themes: templates, template parts, global styles and navigation are on every page.
-        foreach (['wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation'] as $type) {
-            add_action("save_post_{$type}", fn () => $this->purger->everything("{$type} saved"));
+        $everywhere = [
+            'wp_update_nav_menu' => 'menu_updated',
+            'wp_delete_nav_menu' => 'menu_deleted',
+            'switch_theme' => 'theme_switched',
+            'customize_save_after' => 'customizer_saved',
+            'update_option_sidebars_widgets' => 'widgets_changed',
+            // Block themes: templates, template parts, global styles and navigation are on every page.
+            'save_post_wp_template' => 'template_saved',
+            'save_post_wp_template_part' => 'template_part_saved',
+            'save_post_wp_global_styles' => 'global_styles_saved',
+            'save_post_wp_navigation' => 'navigation_saved',
+            'upgrader_process_complete' => 'upgrade',
+        ];
+        foreach ($everywhere as $hook => $code) {
+            add_action($hook, fn () => $this->purger->everything(Reason::of($code)));
         }
         add_action('updated_option', [$this, 'onOption'], 10, 1);
-        add_action('upgrader_process_complete', fn () => $this->purger->everything('an update of WordPress, a plugin or a theme'));
         // A plugin turned on or off can change every page: its scripts, styles, widgets, shortcodes.
-        add_action('activated_plugin', fn (string $plugin) => $this->purger->everything("plugin {$plugin} activated"));
-        add_action('deactivated_plugin', fn (string $plugin) => $this->purger->everything("plugin {$plugin} deactivated"));
+        add_action('activated_plugin', fn (string $plugin) => $this->purger->everything(Reason::of('plugin_activated', $plugin)));
+        add_action('deactivated_plugin', fn (string $plugin) => $this->purger->everything(Reason::of('plugin_deactivated', $plugin)));
 
         // WooCommerce: stock and price change without the product being saved.
         foreach (['woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status'] as $hook) {
@@ -134,25 +142,25 @@ final class Hooks
         }
     }
 
-    public function onTerm(int $termId, int $ttId, string $taxonomy): void
+    public function onTerm(int $termId, int $ttId, string $taxonomy, string $why = 'term_edited'): void
     {
         $tax = get_taxonomy($taxonomy);
         $term = get_term($termId, $taxonomy);
         if ($tax !== false && ! empty($tax->public) && $term instanceof \WP_Term) {
-            $this->purger->addMany(Rules::forTerm($term), "term {$term->slug} edited");
+            $this->purger->addMany(Rules::forTerm($term), Reason::of($why, $taxonomy, $term->slug));
         }
     }
 
     public function onTermGoing(int $termId, string $taxonomy): void
     {
-        $this->onTerm($termId, 0, $taxonomy);
+        $this->onTerm($termId, 0, $taxonomy, 'term_deleted');
     }
 
     public function onOption(string $option): void
     {
         foreach (self::SITE_OPTIONS as $o) {
             if ($option === $o || (str_ends_with($o, '_') && str_starts_with($option, $o)) || str_starts_with($option, 'widget_')) {
-                $this->purger->everything("option {$option}");
+                $this->purger->everything(Reason::of('option', $option));
 
                 return;
             }
@@ -178,7 +186,7 @@ final class Hooks
             return;
         }
         if ($this->settings->enabled() && $this->settings->mode() === Settings::MODE_ALL) {
-            $this->purger->everything('everything on every change (settings)');
+            $this->purger->everything(Reason::of('mode_all'));
         }
         $this->purger->addMany($this->settings->alwaysPurge());
         $this->settings->record($this->purger->flush());
@@ -186,7 +194,7 @@ final class Hooks
 
     private function post(\WP_Post $post, string $why): void
     {
-        $this->purger->addMany(Rules::forPost($post), "{$post->post_type} {$post->post_name} {$why}");
+        $this->purger->addMany(Rules::forPost($post), Reason::of("post_{$why}", $post->post_type, $post->post_name));
     }
 
     private function commentPost(int $postId): void
@@ -195,7 +203,7 @@ final class Hooks
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
             $link = get_permalink($post);
             if (is_string($link)) {
-                $this->purger->add(Rules::prefix($link), "comment on {$post->post_name}");
+                $this->purger->add(Rules::prefix($link), Reason::of('comment', $post->post_name));
                 $this->purger->add(Rules::path(home_url('/comments/feed/')) . '*');
             }
         }

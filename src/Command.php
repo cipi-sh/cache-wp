@@ -80,7 +80,7 @@ final class Command
         $r = $this->purger->flush();
         \WP_CLI::line('Cipi:     ' . ($r['ok'] ? $r['output'] : 'not reached — ' . $r['output']));
         foreach (array_slice($this->settings->log(), 0, 5) as $row) {
-            \WP_CLI::line(sprintf('  %s  %s  %s', wp_date('Y-m-d H:i', (int) $row['time']), $row['everything'] ? 'every page' : $row['count'] . ' page(s)', implode('; ', (array) $row['reasons'])));
+            \WP_CLI::line(sprintf('  %s  %s  %s', wp_date('Y-m-d H:i', (int) $row['time']), $row['everything'] ? 'every page' : $row['count'] . ' page(s)', Reason::labels((array) $row['reasons'])));
         }
     }
 }
