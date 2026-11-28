@@ -20,3 +20,16 @@ jobs:
         run: for f in cipi-cache.php src/*.php tests/*.php; do php -l "$f"; done
       - name: Tests
         run: php tests/run.php
+
+  # The zip a release attaches builds, with the plugin where WordPress looks.
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Build the zip
+        run: |
+          scripts/build-zip.sh "$(sed -n 's/^Stable tag: //p' readme.txt)"

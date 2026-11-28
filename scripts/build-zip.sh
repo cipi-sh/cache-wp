@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Builds cipi-cache.zip — the zip WordPress installs: the plugin in a
+# cipi-cache/ folder, nothing else (no tests, no CI, no Composer files).
+#   scripts/build-zip.sh [version]   the version, when given, must be the
+#                                    plugin's (cipi-cache.php and readme.txt)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+v="${1:-}"
+v="${v#v}"
+if [[ -n "$v" ]]; then
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version: ${v} (1.2.3, or v1.2.3)"; exit 1; }
+    grep -qE "^ \* Version: +${v//./\\.}$" cipi-cache.php || { echo "cipi-cache.php says another version than ${v}"; exit 1; }
+    grep -qE "^Stable tag: ${v//./\\.}$" readme.txt || { echo "readme.txt says another stable tag than ${v}"; exit 1; }
+    grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" cipi-cache.php || { echo "CIPI_CACHE_VERSION is not ${v}"; exit 1; }
+fi
+
+rm -rf build cipi-cache.zip
+mkdir -p build/cipi-cache
+cp -r cipi-cache.php readme.txt README.md LICENSE src build/cipi-cache/
+(cd build && zip -qr -X ../cipi-cache.zip cipi-cache)
+rm -rf build
+
+# What WordPress needs is there, at the top of the folder.
+unzip -Z1 cipi-cache.zip | grep -qx 'cipi-cache/cipi-cache.php' || { echo "cipi-cache.php is not in cipi-cache/"; exit 1; }
+for f in $(unzip -Z1 cipi-cache.zip | grep '\.php$'); do
+    unzip -p cipi-cache.zip "$f" | php -l >/dev/null || { echo "PHP error in ${f}"; exit 1; }
+done
+echo "cipi-cache.zip: $(unzip -Z1 cipi-cache.zip | grep -vc '/$') files"
