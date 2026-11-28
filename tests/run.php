@@ -300,6 +300,15 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $ran[0], true) && in_array('/shop/*', $ran[0], true), 'stock of a variation: its product, the shop');
 
+    $ran = [];
+    do_action('activated_plugin', 'contact-form/contact-form.php');
+    do_action('activated_plugin', 'seo/seo.php');
+    do_action('deactivated_plugin', 'old-slider/old-slider.php');
+    do_action('shutdown');
+    $log = $settings->log();
+    $ok(count($ran) === 1 && count($ran[0]) === 4, 'plugins activated or deactivated: every page, once for all of them');
+    $ok($log[0]['reasons'] === ['plugin contact-form/contact-form.php activated', 'plugin seo/seo.php activated', 'plugin old-slider/old-slider.php deactivated'], 'the log says which plugins, and whether on or off');
+
     echo "--- settings\n";
     $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/']];
     $ran = [];

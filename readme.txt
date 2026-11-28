@@ -18,7 +18,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * a comment: its post and the comments feed;
 * a term: itself, its parents and the listings;
 * WooCommerce stock: the product, its categories, the shop;
-* a menu, widgets, the theme, block templates, the site's settings, an update: every page.
+* a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
 
 Everything a request changes is sent to Cipi once, at its end. Tools → Cipi Cache shows the connection, the settings and the last purges; the toolbar has Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
 
