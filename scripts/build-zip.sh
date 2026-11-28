@@ -17,12 +17,12 @@ fi
 
 rm -rf build cipi-cache.zip
 mkdir -p build/cipi-cache
-cp -r cipi-cache.php readme.txt README.md LICENSE src build/cipi-cache/
+cp -r cipi-cache.php readme.txt README.md LICENSE src languages build/cipi-cache/
 (cd build && zip -qr -X ../cipi-cache.zip cipi-cache)
 rm -rf build
 
 # What WordPress needs is there, at the top of the folder.
-unzip -Z1 cipi-cache.zip | grep -qx 'cipi-cache/cipi-cache.php' || { echo "cipi-cache.php is not in cipi-cache/"; exit 1; }
+unzip -Z1 cipi-cache.zip | grep -x 'cipi-cache/cipi-cache.php' >/dev/null || { echo "cipi-cache.php is not in cipi-cache/"; exit 1; }
 for f in $(unzip -Z1 cipi-cache.zip | grep '\.php$'); do
     unzip -p cipi-cache.zip "$f" | php -l >/dev/null || { echo "PHP error in ${f}"; exit 1; }
 done

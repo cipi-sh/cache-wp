@@ -131,6 +131,7 @@ namespace {
     function wp_is_post_autosave($p): bool { return false; }
     function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
+    function __(string $text, string $domain = 'default'): string { return $text; }
 }
 
 namespace Cipi\Cache\Tests {

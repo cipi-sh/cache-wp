@@ -11,6 +11,7 @@
  * License:           MIT
  * License URI:       https://opensource.org/licenses/MIT
  * Text Domain:       cipi-cache
+ * Domain Path:       /languages
  */
 
 if (! defined('ABSPATH')) {
@@ -25,6 +26,11 @@ require_once __DIR__ . '/src/Settings.php';
 require_once __DIR__ . '/src/Hooks.php';
 require_once __DIR__ . '/src/Admin.php';
 require_once __DIR__ . '/src/Command.php';
+
+// The plugin's translations, from languages/ — those in wp-content/languages/plugins/ come first.
+add_action('init', static function (): void {
+    load_plugin_textdomain('cipi-cache', false, dirname(plugin_basename(__FILE__)) . '/languages');
+});
 
 add_action('plugins_loaded', static function (): void {
     $app = (string) apply_filters('cipi_cache_app', Cipi\Cache\Purger::detectApp());
