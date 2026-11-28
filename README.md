@@ -141,6 +141,8 @@ Every site's domain has to be a domain or an alias of the same Cipi app. In a ne
 
 ## Troubleshooting
 
+**Tools → Site Health** asks Cipi too: it shows a critical issue when the site cannot reach Cipi, and a recommendation when the page cache of the app is off or *Purge when content changes* is off — each with what to do.
+
 | It says | Meaning |
 | --- | --- |
 | `sudo: a password is required` | The app was created before purging by page existed: `sudo cipi self-update` on the server adds the rule |
