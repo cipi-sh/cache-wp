@@ -35,7 +35,7 @@ export default function Settings( { saved, onSaved } ) {
 	const [ mode, setMode ] = useState( saved.mode );
 	const [ always, setAlways ] = useState( saved.always.join( '\n' ) );
 	const [ saving, setSaving ] = useState( false );
-	const { createNotice } = useDispatch( noticesStore );
+	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
 	const value = { enabled, mode, always: linesOf( always ) };
 	const changed = ! same( value, saved );
 
@@ -46,6 +46,7 @@ export default function Settings( { saved, onSaved } ) {
 	};
 
 	const save = () => {
+		removeAllNotices();
 		setSaving( true );
 		apiFetch( {
 			path: '/wp/v2/settings',

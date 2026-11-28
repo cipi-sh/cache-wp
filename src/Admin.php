@@ -218,7 +218,10 @@ final class Admin
                 }
                 break;
             case 'page':
-                $this->purger->add($target, Reason::of('by_hand'));
+                $page = Purger::normalize($target);
+                if ($page !== null) {
+                    $this->purger->add($page, Reason::of('by_hand_page', $page));
+                }
                 break;
         }
         $result = $this->purger->flush();

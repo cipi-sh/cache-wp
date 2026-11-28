@@ -8,6 +8,7 @@ import Log from './Log';
 import NeverCached from './NeverCached';
 import Notices from './Notices';
 import PageCache from './PageCache';
+import PurgeAddress from './PurgeAddress';
 import Settings from './Settings';
 import Status from './Status';
 
@@ -25,12 +26,14 @@ export default function App( { boot } ) {
 	const [ cache, setCache ] = useState( boot.cache );
 	const [ connection, setConnection ] = useState( null );
 	const [ checking, setChecking ] = useState( false );
-	const [ purging, setPurging ] = useState( false );
-	const { createNotice } = useDispatch( noticesStore );
+	// What is being purged: 'all', 'page', or nothing.
+	const [ purging, setPurging ] = useState( null );
+	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
 	const failed = ( err ) =>
 		createNotice( 'error', err.message || 'The request failed.' );
 
 	const check = () => {
+		removeAllNotices();
 		setChecking( true );
 		apiFetch( { path: '/cipi-cache/v1/check', method: 'POST' } )
 			.then( ( res ) => {
@@ -46,9 +49,20 @@ export default function App( { boot } ) {
 			.finally( () => setChecking( false ) );
 	};
 
-	const purge = () => {
-		setPurging( true );
-		apiFetch( { path: '/cipi-cache/v1/purge', method: 'POST' } )
+	/**
+	 * Purges every page, or one address.
+	 *
+	 * @param {string} [page] a path, a prefix (/x/*) or a URL of the site
+	 * @return {Promise<boolean>} whether Cipi purged it
+	 */
+	const purge = ( page ) => {
+		removeAllNotices();
+		setPurging( page ? 'page' : 'all' );
+		return apiFetch( {
+			path: '/cipi-cache/v1/purge',
+			method: 'POST',
+			data: page ? { page } : {},
+		} )
 			.then( ( res ) => {
 				setLog( res.log );
 				// On the settings page the log is not in sight: the notice leads to it.
@@ -60,9 +74,13 @@ export default function App( { boot } ) {
 					type: res.ok ? 'snackbar' : 'default',
 					actions,
 				} );
+				return res.ok;
 			} )
-			.catch( failed )
-			.finally( () => setPurging( false ) );
+			.catch( ( err ) => {
+				failed( err );
+				return false;
+			} )
+			.finally( () => setPurging( null ) );
 	};
 
 	return (
@@ -70,9 +88,9 @@ export default function App( { boot } ) {
 			<Header
 				version={ boot.version }
 				checking={ checking }
-				purging={ purging }
+				purging={ purging === 'all' }
 				onCheck={ check }
-				onPurge={ purge }
+				onPurge={ () => purge() }
 			/>
 			<div className="cipi-body">
 				<Notices />
@@ -90,7 +108,16 @@ export default function App( { boot } ) {
 							and leaves the rest of the cache warm.
 						</p>
 						<div className="cipi-grid">
-							<Status boot={ boot } connection={ connection } />
+							<div className="cipi-column">
+								<Status
+									boot={ boot }
+									connection={ connection }
+								/>
+								<PurgeAddress
+									busy={ purging === 'page' }
+									onPurge={ purge }
+								/>
+							</div>
 							<Settings saved={ saved } onSaved={ setSaved } />
 						</div>
 						<PageCache rows={ cache } />
