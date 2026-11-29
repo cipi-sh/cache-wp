@@ -114,7 +114,8 @@ final class Purger
         $this->reasons = [];
 
         if (! self::validApp($this->app)) {
-            return ['ok' => false, 'everything' => $everything, 'pages' => $pages, 'output' => "Not an app name: '{$this->app}'", 'reasons' => $reasons];
+            /* translators: %s: the Linux user PHP runs as, which should be the Cipi app's name. */
+            return ['ok' => false, 'everything' => $everything, 'pages' => $pages, 'output' => sprintf(__("Not an app name: '%s'", 'cipi-cache'), $this->app), 'reasons' => $reasons];
         }
 
         $outputs = [];
@@ -230,6 +231,6 @@ final class Purger
             return [$code, implode("\n", $lines)];
         }
 
-        return [127, 'PHP may not run commands here (proc_open and exec are disabled)'];
+        return [127, __('PHP may not run commands here (proc_open and exec are disabled)', 'cipi-cache')];
     }
 }

@@ -1,0 +1,214 @@
+# Copyright (C) 2026 Cipi
+# This file is distributed under the MIT.
+msgid ""
+msgstr ""
+"Project-Id-Version: Cipi Cache 1.0.0\n"
+"Report-Msgid-Bugs-To: https://github.com/cipi-sh/cache-wp/issues\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-11-28T18:12:00+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: cipi-cache\n"
+
+#. Plugin Name of the plugin
+#: cipi-cache.php
+msgid "Cipi Cache"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: cipi-cache.php
+msgid "https://github.com/cipi-sh/cache-wp"
+msgstr ""
+
+#. Description of the plugin
+#: cipi-cache.php
+msgid "Purges the pages of Cipi's nginx page cache that a change touches — the post, its archives, the home page, the feeds — and leaves the rest warm."
+msgstr ""
+
+#. Author of the plugin
+#: cipi-cache.php
+msgid "Cipi"
+msgstr ""
+
+#. Author URI of the plugin
+#: cipi-cache.php
+msgid "https://cipi.sh"
+msgstr ""
+
+#: src/Admin.php:47
+msgid "Purge this page"
+msgstr ""
+
+#: src/Admin.php:49
+#: src/Admin.php:161
+msgid "Purge every page"
+msgstr ""
+
+#: src/Admin.php:56
+msgid "Purge from cache"
+msgstr ""
+
+#: src/Admin.php:70
+#: src/Admin.php:99
+msgid "You are not allowed to do this."
+msgstr ""
+
+#. translators: %s: the error Cipi or the server returned.
+#: src/Admin.php:122
+#, php-format
+msgid "Cipi could not be reached: %s"
+msgstr ""
+
+#. translators: %s: the command that turns the page cache on, e.g. "cipi cache blog on".
+#: src/Admin.php:125
+#, php-format
+msgid "Cipi answers, and the page cache of this app is off: turn it on with %s (or from the Cipi panel)."
+msgstr ""
+
+#: src/Admin.php:127
+msgid "Cipi answers: this site can purge its pages."
+msgstr ""
+
+#: src/Admin.php:131
+msgid "Every cached page was purged."
+msgstr ""
+
+#. translators: %d: the number of pages purged.
+#: src/Admin.php:133
+#, php-format
+msgid "%d page purged from the cache."
+msgid_plural "%d pages purged from the cache."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %s: the error Cipi or the server returned.
+#: src/Admin.php:136
+#, php-format
+msgid "The cache could not be purged: %s"
+msgstr ""
+
+#: src/Admin.php:150
+msgid "This site's pages are kept by nginx on the Cipi server, and visitors get them without PHP running. When something changes in WordPress, this plugin purges <em>the pages that change touches</em> — the post, its categories and tags, its author, its archives, the home page, the feeds, the sitemaps — and leaves the rest of the cache warm."
+msgstr ""
+
+#: src/Admin.php:154
+msgid "Cipi app"
+msgstr ""
+
+#: src/Admin.php:154
+msgid "<strong>not an app name</strong>: define <code>CIPI_CACHE_APP</code> in wp-config.php"
+msgstr ""
+
+#: src/Admin.php:155
+msgid "Command"
+msgstr ""
+
+#: src/Admin.php:156
+msgid "PHP may run it"
+msgstr ""
+
+#: src/Admin.php:156
+msgid "yes"
+msgstr ""
+
+#: src/Admin.php:156
+msgid "<strong>no</strong> — proc_open and exec are disabled for this site"
+msgstr ""
+
+#: src/Admin.php:160
+msgid "Check the connection"
+msgstr ""
+
+#: src/Admin.php:166
+msgid "Settings"
+msgstr ""
+
+#: src/Admin.php:168
+msgid "Purge on changes"
+msgstr ""
+
+#: src/Admin.php:168
+msgid "Purge when content changes"
+msgstr ""
+
+#: src/Admin.php:169
+msgid "What to purge"
+msgstr ""
+
+#: src/Admin.php:170
+msgid "The pages a change touches"
+msgstr ""
+
+#: src/Admin.php:170
+msgid "(recommended)"
+msgstr ""
+
+#: src/Admin.php:171
+msgid "Every page, on any change"
+msgstr ""
+
+#: src/Admin.php:171
+msgid "(simple; for a small site)"
+msgstr ""
+
+#: src/Admin.php:173
+msgid "Also purge, every time"
+msgstr ""
+
+#: src/Admin.php:175
+msgid "One per line: a path (<code>/shop/</code>), every page under one (<code>/events/*</code>). For pages that show content from elsewhere — a block of latest posts on a landing page."
+msgstr ""
+
+#: src/Admin.php:181
+msgid "Last purges"
+msgstr ""
+
+#: src/Admin.php:183
+msgid "Nothing purged yet."
+msgstr ""
+
+#: src/Admin.php:186
+msgid "When"
+msgstr ""
+
+#: src/Admin.php:186
+msgid "Why"
+msgstr ""
+
+#: src/Admin.php:186
+msgid "Purged"
+msgstr ""
+
+#: src/Admin.php:186
+msgid "Cipi said"
+msgstr ""
+
+#: src/Admin.php:192
+msgid "every page"
+msgstr ""
+
+#: src/Admin.php:193
+msgid "failed:"
+msgstr ""
+
+#. translators: 1: the number of pages purged, 2: the first of them, separated by spaces.
+#: src/Admin.php:214
+#, php-format
+msgid "%1$d page: %2$s"
+msgid_plural "%1$d pages: %2$s"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %s: the Linux user PHP runs as, which should be the Cipi app's name.
+#: src/Purger.php:118
+#, php-format
+msgid "Not an app name: '%s'"
+msgstr ""
+
+#: src/Purger.php:234
+msgid "PHP may not run commands here (proc_open and exec are disabled)"
+msgstr ""
