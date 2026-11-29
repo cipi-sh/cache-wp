@@ -25,6 +25,7 @@ require_once __DIR__ . '/src/Status.php';
 require_once __DIR__ . '/src/Rules.php';
 require_once __DIR__ . '/src/Settings.php';
 require_once __DIR__ . '/src/Hooks.php';
+require_once __DIR__ . '/src/NoCache.php';
 require_once __DIR__ . '/src/Admin.php';
 require_once __DIR__ . '/src/Command.php';
 
@@ -34,6 +35,7 @@ add_action('plugins_loaded', static function (): void {
     $settings = new Cipi\Cache\Settings();
 
     (new Cipi\Cache\Hooks($purger, $settings))->register();
+    (new Cipi\Cache\NoCache())->register();
     (new Cipi\Cache\Admin($purger, $settings))->register();
     if (defined('WP_CLI') && WP_CLI) {
         WP_CLI::add_command('cipi-cache', new Cipi\Cache\Command($purger, $settings));
