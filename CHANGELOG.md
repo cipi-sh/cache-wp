@@ -7,6 +7,14 @@
   - `wp cipi-cache status` says it in one line (`Cache:`), and the paths never cached in another (`Excluded:`).
   - A Cipi from before `--status` says on or off and nothing more: the plugin shows that, and `sudo cipi self-update`. Purging is the same on both.
   - What Cipi answers is shown as text, each field only when it is what it should be — a time, a size, a path, a number.
+- **A page that asks not to be cached is not** (#7, by Davide Prevosto). WooCommerce and many plugins define `DONOTCACHEPAGE` on a page that must not be cached — a form with a one-time token, a page made for one visitor. nginx cannot read a PHP constant, so on Cipi the page was cached all the same, and one visitor's page went to the others. The page is now held from `template_redirect` and, when the constant is defined by the time it is sent (even by a shortcode or the footer), goes out with WordPress's no-cache headers: Cipi never keeps such a response.
+  - It says so: `X-Cipi-Cache: not cached (DONOTCACHEPAGE)` in the response, to be seen with `curl -I`. A plugin that defines the constant on every page turns the cache off without a word — this is where it shows.
+  - `add_filter('cipi_cache_donotcachepage', '__return_false')` turns it off.
+- **Multisite: *every page* is every page of that site.** The sites of a network are one Cipi app with one cache, and what is on every page — a menu, the theme, widgets, a setting, *Purge every page*, `cipi_cache_purge(true)`, *every page on any change* — emptied the cache of every site: the administrator of one site emptied the others'. It now purges `https://that-site/*`, asked for when the change happens (a request can move between sites).
+  - What changes every site still purges them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network.
+  - `wp cipi-cache purge --all` is the site; `--network` is every site. The log says *every page of this site*.
+  - Past 1500 pages in one request, the one clear that replaces them is of the site too.
+- **Site Health detects the page cache before WordPress 7.0** (#8, by Davide Prevosto): WordPress learned Cipi's `X-Cache-Status` header in 7.0; the plugin adds it to the test on the versions before.
 - A plugin activated or deactivated purges every page, as an update of one already did: the scripts and styles it adds, its widgets, its shortcodes can be on any page, and the cached ones kept showing the site as it was until they expired. The log says which plugin, and whether on or off; several at once (a bulk action) are one call to Cipi. Off with *Purge on changes*, as the other events.
 - **The log says why in words**: *Updated: Post “hello-world”*, *Deleted: Category “news”*, *Plugin activated: akismet/akismet.php*, *Setting changed: blogname*, *Purged by hand*. A reason is saved as a code and what it is about, and put into words when it is shown; a command (`wp cipi-cache purge --all`), `cipi_cache_purge()` and the rows logged before this are shown as they were.
   - Each reason once. A post is on twenty pages and its reason came with each of them: the twenty places for reasons filled with the same one, and what else the request changed was not said.
@@ -14,6 +22,7 @@
 - Notices and the log count pages as English does — *1 page purged from the cache*, *3 pages: /a/ /b/ /c/* — in place of *page(s)*.
 - The notice of a connection check, with the cache off, names the command as it is run: `sudo cipi cache <app> on`.
 - A purge or a connection check asked by a user who may not manage the site is refused with *You are not allowed to do this.*
+- Every file of `src/` stops at once when it is asked for by its address, outside WordPress (`ABSPATH`). They only declared classes; now they do not even do that.
 
 ## [1.0.0] — 2026-11-28
 

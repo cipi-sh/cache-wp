@@ -392,6 +392,91 @@ namespace Cipi\Cache\Tests {
     $ok($ran === [] && $r['ok'] === false && str_contains($r['output'], 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
     $ok(Purger::detectApp() !== '', 'the app is the user PHP runs as, unless CIPI_CACHE_APP says otherwise');
 
+    echo "--- a multisite: every page is every page of this site\n";
+    // The sites of a multisite share the app and its cache. cipi-cache.php gives the purger this:
+    $siteOf = fn (): string => Rules::path(home_url('/')) . '*';
+    $w['multisite'] = true;
+    $ran = [];
+    $net = new Purger('blog', $runner, $siteOf);
+    $net->everything(Reason::of('menu_updated'));
+    $ok($net->pending() && ! $net->wantsEverything(), 'a menu saved on a site of a multisite: something to purge, and not the whole app');
+    $r = $net->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'] && $r['everything'] === false && $r['sites'] === ['https://blog.example.com/*'] && $r['pages'] === ['https://blog.example.com/*'], '…every page of that site, as one prefix on its own host: the other sites keep their cache');
+    $ran = [];
+    $net->everything('a');
+    $net->add('https://blog.example.com/hello/');          // under a site that goes whole
+    $w['home'] = 'https://shop.example.com';               // the request moves to another site (switch_to_blog)
+    $net->everything('b');
+    $net->add('https://other.example.com/y/');
+    $r = $net->flush();
+    $w['home'] = 'https://blog.example.com';
+    $ok(array_slice($ran[0], 4) === ['https://blog.example.com/*', 'https://shop.example.com/*', 'https://other.example.com/y/'] && $r['sites'] === ['https://blog.example.com/*', 'https://shop.example.com/*'], 'two sites changed in one request: each whole, asked when the change happened; a page under one of them is not sent again');
+    $w['home'] = 'https://example.com/team';               // a network in sub-folders
+    $ran = [];
+    $net->everything('x');
+    $net->flush();
+    $w['home'] = 'https://blog.example.com';
+    $ok(array_slice($ran[0], 4) === ['https://example.com/team/*'], 'a site in a sub-folder: the pages under its folder');
+    $ran = [];
+    $net->everything(Reason::of('upgrade'), true);
+    $r = $net->flush();
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $r['everything'] === true && $r['sites'] === [], 'what changes every site (an update): the whole app');
+    $ran = [];
+    $net->everything('a menu');
+    $net->everything('an update', true);
+    $r = $net->flush();
+    $ok(count($ran[0]) === 4 && $r['everything'] === true && $r['sites'] === [] && $r['pages'] === [], 'a site and the network in one request: the whole app, once');
+    $ran = [];
+    for ($i = 0; $i < 1600; $i++) {
+        $net->add("https://blog.example.com/p{$i}/");
+    }
+    $r = $net->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'] && ! $r['everything'], 'past 1500 pages on a multisite: one clear of this site, not of the app');
+    // The events: a site's, or the network's.
+    $w['options'][Settings::OPTION] = ['enabled' => true];
+    $w['actions'] = [];
+    (new Hooks($net, $settings))->register();
+    $ran = [];
+    do_action('wp_update_nav_menu', 3);
+    do_action('activated_plugin', 'seo/seo.php', false);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'a menu, a plugin activated for one site: that site');
+    $log = $settings->log();
+    $ok($log[0]['everything'] === false && $log[0]['sites'] === 1 && $log[0]['count'] === 1, '…and the log knows the site went whole');
+    $ran = [];
+    do_action('activated_plugin', 'seo/seo.php', true);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, 'a plugin activated for the network: every site');
+    $ran = [];
+    do_action('deactivated_plugin', 'seo/seo.php', true);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, '…deactivated for the network: every site');
+    $ran = [];
+    do_action('upgrader_process_complete');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $settings->log()[0]['everything'] === true, 'an update of WordPress, a plugin or a theme: every site runs those files');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all'];
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], '"every page on any change" on a multisite: every page of this site');
+    $w['options'][Settings::OPTION] = [];
+    // A scope that is not a prefix on a host is not trusted with "every page of this site".
+    foreach (['/*', '*', '', 'https://blog.example.com/', 'not a url*'] as $bad) {
+        $ran = [];
+        $odd = new Purger('blog', $runner, fn () => $bad);
+        $odd->everything('x');
+        $odd->flush();
+        $ok(count($ran) === 1 && count($ran[0]) === 4, 'a site prefix that is not one (' . ($bad === '' ? 'empty' : $bad) . '): the whole app, as on a single site');
+    }
+    $w['multisite'] = false;
+    $w['actions'] = [];
+    $ran = [];
+    $one = new Purger('blog', $runner, null);
+    $one->everything('x');
+    $r = $one->flush();
+    $ok(count($ran[0]) === 4 && $r['everything'] === true && $r['sites'] === [], 'a single site: every page is the whole app, as before');
+
     echo "--- how the cache is set up\n";
     $answer = '{"app":"blog","cipi":"5.20.1","supported":true,"kind":"fastcgi","enabled":true,"active":true,"ttl":"10m","ttl_seconds":600,"size":"256m","storage":"disk","in_memory":false,"clear_on_deploy":true,"exclude":["/cart*","/feed"],"exclude_max":50,"files":412,"bytes":9175040,"suspended":false}';
     $asked = [];
@@ -460,6 +545,15 @@ namespace Cipi\Cache\Tests {
     $ok($asked === [] && $st->state() === Status::FAILED && str_contains($st->output(), 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
     $ok(Status::duration('1s') === '1 second' && Status::duration('30s') === '30 seconds' && Status::duration('1d') === '1 day' && Status::duration('7d') === '7 days' && Status::size('16m') === '16 MB'
         && Status::bytes(0) === '0 B' && Status::bytes(2048) === '2 KB' && Status::bytes(1073741824 * 3) === '3.0 GB', 'seconds, days, megabytes, bytes: in words');
+
+    echo "--- the files of the plugin\n";
+    $unguarded = [];
+    foreach ((array) glob(__DIR__ . '/../src/*.php') as $file) {
+        if (! preg_match('/^namespace Cipi\\\\Cache;\n\nif \(! defined\(\'ABSPATH\'\)\) \{\n    exit;\n\}\n/m', (string) file_get_contents($file))) {
+            $unguarded[] = basename($file);
+        }
+    }
+    $ok($unguarded === [], 'every file of src/ does nothing when it is asked for by its address, outside WordPress' . ($unguarded === [] ? '' : ': ' . implode(' ', $unguarded)));
 
     echo "--- the admin's words\n";
     $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');

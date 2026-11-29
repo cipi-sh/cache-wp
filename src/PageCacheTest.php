@@ -8,6 +8,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class PageCacheTest
 {
     public function register(): void

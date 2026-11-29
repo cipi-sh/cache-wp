@@ -20,7 +20,9 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * WooCommerce stock: the product, its categories, the shop;
 * a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
 
-A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it.
+A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`).
+
+On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network.
 
 Everything a request changes is sent to Cipi once, at its end. Tools → Cipi Cache shows the connection, how Cipi caches the site (on or off, how long a page is kept, the size, on disk or in memory, the paths never cached — each with the `cipi cache` command that changes it on the server), the settings and the last purges; the toolbar has Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
 
@@ -37,6 +39,9 @@ The plugin is in English.
 = 1.1.0 =
 * Tools → Cipi Cache shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds, the paths never cached — each with the `cipi cache` command that changes it on the server. `wp cipi-cache status` says it in one line. Needs a current Cipi (`sudo cipi self-update`).
 * A plugin activated or deactivated purges every page, as an update of one already did. The log says which plugin; several at once are one call to Cipi.
+* A page that defines `DONOTCACHEPAGE` is not cached: it is sent with no-cache headers, and a header says why (`X-Cipi-Cache`). Filter `cipi_cache_donotcachepage` to turn it off.
+* Multisite: a menu, a theme, widgets, Purge every page purge every page of that site, no longer of every site of the network. `wp cipi-cache purge --network` for all of them.
+* Site Health detects the page cache on WordPress before 7.0.
 * The log says why in words ("Updated: Post “hello-world”", "Plugin activated: …"), each reason once; a deleted term says Deleted, not edited.
 * Notices and the log count pages as English does: "1 page purged", "3 pages purged".
 

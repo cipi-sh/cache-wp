@@ -12,6 +12,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class NoCache
 {
     /** @var callable(): void */
@@ -27,6 +31,8 @@ final class NoCache
             // nginx would take X-Accel-Expires before Cache-Control.
             header_remove('X-Accel-Expires');
             nocache_headers();
+            // Seen with curl -I: why this page is never a HIT.
+            header('X-Cipi-Cache: not cached (DONOTCACHEPAGE)');
         };
     }
 
