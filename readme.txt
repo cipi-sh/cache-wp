@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -29,6 +29,10 @@ Everything a request changes is sent to Cipi once, at its end. Tools → Cipi Ca
 3. Tools → Cipi Cache → Check the connection.
 
 == Changelog ==
+
+= 1.1.0 =
+* A plugin activated or deactivated purges every page, as an update of one already did. The log says which plugin; several at once are one call to Cipi.
+* Notices and the log count pages as English does: "1 page purged", "3 pages purged".
 
 = 1.0.0 =
 * First release.

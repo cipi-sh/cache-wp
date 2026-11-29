@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0] — 2026-11-29
+
+- A plugin activated or deactivated purges every page, as an update of one already did: the scripts and styles it adds, its widgets, its shortcodes can be on any page, and the cached ones kept showing the site as it was until they expired. The log says which plugin, and whether on or off; several at once (a bulk action) are one call to Cipi. Off with *Purge on changes*, as the other events.
+- Notices and the log count pages as English does — *1 page purged from the cache*, *3 pages: /a/ /b/ /c/* — in place of *page(s)*.
+- A purge or a connection check asked by a user who may not manage the site is refused with *You are not allowed to do this.*
+
 ## [1.0.0] — 2026-11-28
 
 First release.
