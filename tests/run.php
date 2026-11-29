@@ -131,10 +131,10 @@ namespace {
     function wp_is_post_autosave($p): bool { return false; }
     function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
-    function __(string $text, string $domain = 'default'): string { return $text; }
 }
 
 namespace Cipi\Cache\Tests {
+    use Cipi\Cache\Admin;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\Purger;
     use Cipi\Cache\Rules;
@@ -144,6 +144,7 @@ namespace Cipi\Cache\Tests {
     require __DIR__ . '/../src/Rules.php';
     require __DIR__ . '/../src/Settings.php';
     require __DIR__ . '/../src/Hooks.php';
+    require __DIR__ . '/../src/Admin.php';
 
     $pass = 0;
     $fail = 0;
@@ -359,6 +360,17 @@ namespace Cipi\Cache\Tests {
     $r = $wrong->flush();
     $ok($ran === [] && $r['ok'] === false && str_contains($r['output'], 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
     $ok(Purger::detectApp() !== '', 'the app is the user PHP runs as, unless CIPI_CACHE_APP says otherwise');
+
+    echo "--- the admin's words\n";
+    $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');
+    // The plugin is in English, as the rest of Cipi: nothing goes through a text domain, and no translation ships.
+    $translated = [];
+    foreach (array_merge([__DIR__ . '/../cipi-cache.php'], (array) glob(__DIR__ . '/../src/*.php')) as $file) {
+        if (preg_match('/\b(?:__|_e|_n|_x|_ex|_nx|esc_html__|esc_html_e|esc_attr__|esc_attr_e|load_plugin_textdomain)\s*\(/', (string) file_get_contents($file))) {
+            $translated[] = basename($file);
+        }
+    }
+    $ok($translated === [] && ! is_dir(__DIR__ . '/../languages'), 'English only: no translation calls in the code, no languages/ in the plugin');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);

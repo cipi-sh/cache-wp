@@ -108,17 +108,7 @@ Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a c
 
 WordPress 6.0+, PHP 8.1+, on a Cipi server whose apps can purge by page — a current Cipi (`sudo cipi self-update`).
 
-## Translations
-
-The plugin speaks the site's language where a translation exists: Italian comes with it, in `languages/`. A translation in `wp-content/languages/plugins/` (`cipi-cache-<locale>.mo`) takes the place of the one in the plugin.
-
-For another language, start from `languages/cipi-cache.pot`. After a string changes in the code, make it again, then the files WordPress reads:
-
-```bash
-wp i18n make-pot . languages/cipi-cache.pot --exclude=tests,scripts,build
-wp i18n update-po languages/cipi-cache.pot languages/
-wp i18n make-mo languages && wp i18n make-php languages
-```
+The plugin is in English, as the rest of Cipi, whatever the language of the site.
 
 ## Tests
 
