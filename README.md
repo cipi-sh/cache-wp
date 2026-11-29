@@ -130,6 +130,7 @@ Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a c
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
+| Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements
 
