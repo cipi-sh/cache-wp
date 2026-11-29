@@ -545,11 +545,15 @@ namespace Cipi\Cache\Tests {
     echo "--- the files of the plugin\n";
     $unguarded = [];
     foreach ((array) glob(__DIR__ . '/../src/*.php') as $file) {
-        if (! preg_match('/^namespace Cipi\\\\Cache;\n\nif \(! defined\(\'ABSPATH\'\)\) \{\n    exit;\n\}\n/m', (string) file_get_contents($file))) {
+        if (! preg_match('/^namespace Cipi\\\\Cache;\n\n(\/\/[^\n]*\n)*if \(! defined\(\'ABSPATH\'\)\) \{\n    return;\n\}\n/m', (string) file_get_contents($file))) {
             $unguarded[] = basename($file);
         }
     }
     $ok($unguarded === [], 'every file of src/ does nothing when it is asked for by its address, outside WordPress' . ($unguarded === [] ? '' : ': ' . implode(' ', $unguarded)));
+    // Bedrock loads Composer's autoloader before WordPress: a class asked for there must not end the process.
+    $php = escapeshellarg(PHP_BINARY);
+    $code = escapeshellarg('require ' . var_export(__DIR__ . '/../vendor/autoload.php', true) . '; foreach (glob(' . var_export(__DIR__ . '/../src/*.php', true) . ') as $f) { if (! class_exists("Cipi\\\\Cache\\\\" . basename($f, ".php"))) { echo "missing ", basename($f), " "; } } echo "alive";');
+    $ok(shell_exec("{$php} -r {$code}") === 'alive', 'every class loaded by the autoloader before WordPress: defined, and the process goes on');
 
     echo "--- the admin's words\n";
     $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');
