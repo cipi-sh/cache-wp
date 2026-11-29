@@ -43,6 +43,9 @@ final class Reason
         if (str_starts_with($code, 'term_') && isset($about[0])) {
             $about[0] = self::taxonomy($about[0]);
         }
+        if ($code === 'option' && isset($about[0])) {
+            $about[0] = self::option($about[0]);
+        }
         $words = self::words($code);
         if ($words === null) {
             return trim($code . ' ' . implode(' ', $about));
@@ -94,6 +97,38 @@ final class Reason
             'by_hand_post' => 'Purged by hand: “%s”',
             'connection_check' => 'Connection check',
             default => null,
+        };
+    }
+
+    /**
+     * A setting that is on every page, by its name in Settings or Appearance: "Site title", not
+     * "blogname". An option this does not know keeps the name WordPress stores it under.
+     */
+    private static function option(string $option): string
+    {
+        if (str_starts_with($option, 'theme_mods_')) {
+            return 'Theme customizations “' . substr($option, strlen('theme_mods_')) . '”';
+        }
+        if (str_starts_with($option, 'widget_')) {
+            return 'Widgets “' . substr($option, strlen('widget_')) . '”';
+        }
+
+        return match ($option) {
+            'blogname' => 'Site title',
+            'blogdescription' => 'Tagline',
+            'permalink_structure' => 'Permalink structure',
+            'category_base' => 'Category base',
+            'tag_base' => 'Tag base',
+            'show_on_front' => 'What the home page shows',
+            'page_on_front' => 'Home page',
+            'page_for_posts' => 'Posts page',
+            'posts_per_page' => 'Posts per page',
+            'sidebars_widgets' => 'Widgets',
+            'site_icon' => 'Site icon',
+            'date_format' => 'Date format',
+            'time_format' => 'Time format',
+            'WPLANG' => 'Site language',
+            default => $option,
         };
     }
 

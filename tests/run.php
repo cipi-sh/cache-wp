@@ -567,7 +567,12 @@ namespace Cipi\Cache\Tests {
 
     // Why, in the log.
     $ok(Reason::label('wp cipi-cache purge --all') === 'wp cipi-cache purge --all', 'a reason that is a string (a command, an old log) is shown as it is');
-    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: blogname', 'a code with what it is about');
+    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: Site title', 'a code with what it is about: a setting by its name in Settings, not blogname');
+    $ok(Reason::label(['option', 'WPLANG']) === 'Setting changed: Site language' && Reason::label(['option', 'posts_per_page']) === 'Setting changed: Posts per page', 'every setting that is on every page has a name');
+    $ok(Reason::label(['option', 'theme_mods_twentytwentyfive']) === 'Setting changed: Theme customizations “twentytwentyfive”' && Reason::label(['option', 'widget_block']) === 'Setting changed: Widgets “block”', 'the theme\'s customizations and a kind of widget: with the theme and the kind');
+    $unnamed = array_filter(Hooks::SITE_OPTIONS, fn (string $o) => Reason::label(['option', $o . (str_ends_with($o, '_') ? 'x' : '')]) === 'Setting changed: ' . $o . (str_ends_with($o, '_') ? 'x' : ''));
+    $ok($unnamed === [], 'each option that purges every page has a name to show' . ($unnamed ? ': not ' . implode(', ', $unnamed) : ''));
+    $ok(Reason::label(['option', 'my_plugin_option']) === 'Setting changed: my_plugin_option', 'an option it does not know: the name WordPress stores it under');
     $ok(Reason::label(['term_deleted', 'category', 'news']) === 'Deleted: Category “news”', 'a built-in taxonomy is shown in English');
     $ok(Reason::label(['term_deleted', 'custom_taxonomy', 'news']) === 'Deleted: custom_taxonomy “news”', 'a custom taxonomy uses its name');
     $ok(Reason::label(['post_updated', 'gone', 'x']) === 'Updated: gone “x”', 'a post type that is gone: its name');
