@@ -1,6 +1,8 @@
 <?php
 /**
- * Tools → Cipi Cache, the toolbar menu, and the purge buttons.
+ * Tools → Cipi Cache — the connection, how Cipi caches the site, the
+ * plugin's settings, the last purges — the toolbar menu, and the purge
+ * buttons.
  */
 
 namespace Cipi\Cache;
@@ -118,7 +120,7 @@ final class Admin
         $class = $result['ok'] ? 'notice-success' : 'notice-error';
         if (! empty($result['check'])) {
             $text = $result['ok']
-                ? (str_contains($result['output'], 'is off') ? 'Cipi answers, and the page cache of this app is off: turn it on with cipi cache ' . $this->purger->app() . ' on (or from the Cipi panel).' : 'Cipi answers: this site can purge its pages.')
+                ? (str_contains($result['output'], 'is off') ? 'Cipi answers, and the page cache of this app is off: turn it on with sudo cipi cache ' . $this->purger->app() . ' on (or from the Cipi panel).' : 'Cipi answers: this site can purge its pages.')
                 : 'Cipi could not be reached: ' . $result['output'];
         } elseif ($result['ok']) {
             $text = $result['everything'] ? 'Every cached page was purged.' : self::pages(count($result['pages'])) . ' purged from the cache.';
@@ -149,6 +151,21 @@ final class Admin
                 <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=cipi_cache_check'), 'cipi_cache_check')); ?>">Check the connection</a>
                 <a class="button" href="<?php echo esc_url(self::purgeUrl('all')); ?>">Purge every page</a>
             </p>
+
+            <h2>The page cache</h2>
+            <p>How Cipi caches this site. None of it is set in WordPress: each line is changed on the server, with the command next to it, or from the Cipi panel.</p>
+            <table class="widefat striped" style="max-width:1100px">
+                <thead><tr><th style="width:180px"></th><th>Now</th><th style="width:420px">To change it, on the server</th></tr></thead>
+                <tbody>
+                <?php foreach ($this->purger->status()->rows($app) as $row) { ?>
+                    <tr>
+                        <th><?php echo esc_html($row['label']); ?></th>
+                        <td><?php echo $row['attention'] ? '<strong>' . esc_html($row['value']) . '</strong>' : esc_html($row['value']); ?></td>
+                        <td><?php foreach ($row['commands'] as $command) { ?><code style="white-space:nowrap"><?php echo esc_html($command); ?></code><br><?php } ?><?php if ($row['hint'] !== '') { ?><span class="description"><?php echo esc_html($row['hint']); ?></span><?php } ?></td>
+                    </tr>
+                <?php } ?>
+                </tbody>
+            </table>
 
             <form method="post" action="options.php">
                 <?php settings_fields('cipi_cache'); ?>

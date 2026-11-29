@@ -21,6 +21,7 @@ define('CIPI_CACHE_VERSION', '1.1.0');
 
 require_once __DIR__ . '/src/Purger.php';
 require_once __DIR__ . '/src/Reason.php';
+require_once __DIR__ . '/src/Status.php';
 require_once __DIR__ . '/src/Rules.php';
 require_once __DIR__ . '/src/Settings.php';
 require_once __DIR__ . '/src/Hooks.php';

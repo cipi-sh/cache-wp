@@ -140,9 +140,11 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Reason;
     use Cipi\Cache\Rules;
     use Cipi\Cache\Settings;
+    use Cipi\Cache\Status;
 
     require __DIR__ . '/../src/Purger.php';
     require __DIR__ . '/../src/Reason.php';
+    require __DIR__ . '/../src/Status.php';
     require __DIR__ . '/../src/Rules.php';
     require __DIR__ . '/../src/Settings.php';
     require __DIR__ . '/../src/Hooks.php';
@@ -278,6 +280,27 @@ namespace Cipi\Cache\Tests {
     do_action('edited_term', 2, 2, 'category');
     do_action('shutdown');
     $ok(in_array('/category/news/*', $ran[0], true) && in_array('/', $ran[0], true), 'a term: itself, under its parent\'s prefix, and the listings');
+    $ok($settings->log()[0]['reasons'] === [['term_edited', 'category', 'tech']], 'the log: the term was edited');
+
+    $ran = [];
+    do_action('pre_delete_term', 3, 'post_tag');
+    do_action('shutdown');
+    $ok(in_array('/tag/php/*', $ran[0], true) && $settings->log()[0]['reasons'] === [['term_deleted', 'post_tag', 'php']] && Reason::labels($settings->log()[0]['reasons']) === 'Deleted: Tag “php”', 'a term deleted: its pages, and the log says deleted — not edited');
+
+    // A post is on twenty pages and its reason comes with each: kept once, the others of the request have room.
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('edited_term', 2, 2, 'category');
+    do_action('wp_insert_comment', 5, (object) ['comment_post_ID' => 10, 'comment_approved' => '1']);
+    do_action('shutdown');
+    $ok($settings->log()[0]['reasons'] === [['post_updated', 'post', 'hello-world'], ['term_edited', 'category', 'tech'], ['comment', 'hello-world']], 'each reason once in the log, and every one of the request');
+    $many = new Purger('blog', $runner);
+    for ($i = 0; $i < 30; $i++) {
+        $many->add("/a{$i}/", 'thirty pages, one reason');
+    }
+    $many->everything('and the menu');
+    $many->everything('and the menu');
+    $ok($many->flush()['reasons'] === ['thirty pages, one reason', 'and the menu'], 'thirty pages with one reason do not push the next one out');
 
     $ran = [];
     do_action('wp_update_nav_menu', 3);
@@ -364,6 +387,75 @@ namespace Cipi\Cache\Tests {
     $r = $wrong->flush();
     $ok($ran === [] && $r['ok'] === false && str_contains($r['output'], 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
     $ok(Purger::detectApp() !== '', 'the app is the user PHP runs as, unless CIPI_CACHE_APP says otherwise');
+
+    echo "--- how the cache is set up\n";
+    $answer = '{"app":"blog","cipi":"5.20.1","supported":true,"kind":"fastcgi","enabled":true,"active":true,"ttl":"10m","ttl_seconds":600,"size":"256m","storage":"disk","in_memory":false,"clear_on_deploy":true,"exclude":["/cart*","/feed"],"exclude_max":50,"files":412,"bytes":9175040,"suspended":false}';
+    $asked = [];
+    $cipi = function (int $code, string $out) use (&$asked): Purger {
+        return new Purger('blog', function (array $argv) use (&$asked, $code, $out) { $asked[] = $argv; return [$code, $out]; });
+    };
+    $find = function (array $rows, string $label): array {
+        foreach ($rows as $row) {
+            if ($row['label'] === $label) {
+                return $row;
+            }
+        }
+        return ['label' => '', 'value' => '', 'commands' => [], 'hint' => '', 'attention' => false];
+    };
+
+    $st = $cipi(0, $answer)->status();
+    $ok($asked === [['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog', '--status']], 'one call: sudo -n cipi-cache-clear <app> --status, and nothing else');
+    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'exclude' => ['/cart*', '/feed'], 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
+    $rows = $st->rows('blog');
+    $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
+    $ok($find($rows, 'A page is kept')['value'] === '10 minutes' && $find($rows, 'Size')['value'] === 'up to 256 MB' && $find($rows, 'Where')['value'] === 'on disk' && $find($rows, 'It holds')['value'] === '412 pages, 8.8 MB' && $find($rows, 'After a deploy')['value'] === 'emptied' && $find($rows, 'Cipi')['value'] === '5.20.1', '…in words: 10 minutes, up to 256 MB, on disk, 412 pages, 8.8 MB');
+    $ok(str_starts_with($find($rows, 'Never cached')['value'], '/cart* /feed — and what Cipi never caches'), '…the paths of its own, and what Cipi keeps out for every app');
+    $ok($find($rows, 'Page cache')['commands'] === ['sudo cipi cache blog off'] && $find($rows, 'A page is kept')['commands'] === ['sudo cipi cache blog ttl <time>'] && $find($rows, 'Size')['commands'] === ['sudo cipi cache blog size <size>']
+        && $find($rows, 'Where')['commands'] === ['sudo cipi cache blog storage memory'] && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --no-deploy-clear']
+        && $find($rows, 'Never cached')['commands'] === ['sudo cipi cache blog exclude add <path>', 'sudo cipi cache blog exclude remove <path>'] && $find($rows, 'It holds')['commands'] === [], 'each with the cipi cache command that changes it, on the server');
+    $ok(! array_filter(array_column($rows, 'attention')), 'nothing to look at when everything is as asked');
+    $ok($st->line() === 'on — a page is kept 10 minutes, up to 256 MB on disk; now 412 pages, 8.8 MB', 'wp cipi-cache status: the same in one line');
+
+    $with = fn (array $change) => $cipi(0, (string) json_encode(array_merge(json_decode($answer, true), $change)))->status();
+    $rows = $with(['storage' => 'memory', 'in_memory' => true, 'exclude' => [], 'clear_on_deploy' => false, 'ttl' => '1h', 'size' => '2g', 'files' => 1])->rows('blog');
+    $ok(str_starts_with($find($rows, 'Where')['value'], 'in memory') && $find($rows, 'Where')['commands'] === ['sudo cipi cache blog storage disk'] && $find($rows, 'A page is kept')['value'] === '1 hour' && $find($rows, 'Size')['value'] === 'up to 2 GB'
+        && $find($rows, 'After a deploy')['value'] === 'not emptied' && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --deploy-clear'] && str_starts_with($find($rows, 'Never cached')['value'], "no path of this site's own") && str_starts_with($find($rows, 'It holds')['value'], '1 page,'), 'in memory, an hour, 2 GB, not emptied after a deploy, no path of its own');
+    $row = $find($with(['storage' => 'memory', 'in_memory' => false])->rows('blog'), 'Where');
+    $ok($row['attention'] && str_contains($row['value'], 'not mounted') && $row['commands'] === ['sudo cipi cache blog storage memory'], 'memory asked for and not mounted: said, with what to run');
+    $rows = $with(['enabled' => false, 'active' => false, 'files' => 0, 'bytes' => 0])->rows('blog');
+    $ok(array_column($rows, 'label') === ['Page cache', 'Cipi'] && $rows[0]['attention'] && str_starts_with($rows[0]['value'], 'off') && $rows[0]['commands'] === ['sudo cipi cache blog on'], 'the cache off: said first, with the command that turns it on — and no setting of a cache that is not there');
+    $ok($with(['enabled' => false])->line() === 'off', '…in one line: off');
+    $row = $with(['suspended' => true, 'active' => false])->rows('blog')[0];
+    $ok($row['attention'] && str_contains($row['value'], 'suspended') && $row['commands'] === ['sudo cipi app unsuspend blog'], 'a suspended app: no page is served, and how to bring it back');
+    $row = $with(['active' => false])->rows('blog')[0];
+    $ok($row['attention'] && str_contains($row['value'], 'nginx is not caching') && $row['commands'] === ['sudo cipi cache blog on'], 'on in the settings and not in nginx: said');
+
+    // What Cipi says is shown as text of the kind it should be, and nothing else of it.
+    $st = $with(['ttl' => '10m; rm -rf /', 'size' => '<b>big</b>', 'exclude' => ['/ok*', '<script>', "/x'y", 7, '/feed'], 'files' => '12', 'bytes' => -5, 'cipi' => '5.20.1 <i>', 'storage' => 'tape', 'extra' => 'x']);
+    $ok($st->state() === Status::OK && $st->data()['ttl'] === '' && $st->data()['size'] === '' && $st->data()['exclude'] === ['/ok*', '/feed'] && $st->data()['files'] === 0 && $st->data()['bytes'] === 0 && $st->data()['cipi'] === '' && $st->data()['storage'] === 'disk' && ! isset($st->data()['extra']), 'a field that is not what it should be is left out: a time, a size, a path, a number, a version');
+    $ok(array_column($st->rows('blog'), 'label') === ['Page cache', 'Where', 'It holds', 'After a deploy', 'Never cached'], '…and so is its line');
+    $st = $cipi(0, "sudo: unable to resolve host box\n{$answer}")->status();
+    $ok($st->state() === Status::OK && $st->data()['files'] === 412, 'a warning of sudo next to the answer does not hide it');
+
+    // A Cipi from before --status: a page it does not know, or nothing to empty.
+    $st = $cipi(2, "cipi-cache-clear: not a page of 'blog': --status")->status();
+    $rows = $st->rows('blog');
+    $ok($st->state() === Status::OLDER && $rows[0]['value'] === 'on' && $rows[1]['commands'] === ['sudo cipi self-update'] && $rows[1]['attention'] && count($rows) === 2, 'an older Cipi, the cache on: on, and update Cipi to see the rest');
+    $st = $cipi(0, "The page cache of 'blog' is off — nothing to empty (cipi cache blog on)")->status();
+    $rows = $st->rows('blog');
+    $ok($st->state() === Status::OLDER && str_starts_with($rows[0]['value'], 'off') && $rows[0]['commands'] === ['sudo cipi cache blog on'] && $rows[1]['commands'] === ['sudo cipi self-update'], 'an older Cipi, the cache off: off, how to turn it on, and update Cipi');
+    $ok(! preg_grep('/[0-9]+\.[0-9]+/', array_merge(array_column($rows, 'value'), [$st->line()])), '…without naming a version to update to');
+    $st = $cipi(1, 'sudo: a password is required')->status();
+    $ok($st->state() === Status::FAILED && $st->rows('blog')[0]['attention'] && str_contains($st->rows('blog')[0]['value'], 'sudo: a password is required') && str_contains($st->line(), 'unknown'), 'Cipi not reached: what sudo said, and nothing made up');
+    $st = $cipi(0, '{"enabled":"yes"}')->status();
+    $ok($st->state() === Status::FAILED, 'an answer that is not one: not read as a status');
+    $st = $cipi(1, $answer)->status();
+    $ok($st->state() === Status::FAILED, 'a command that failed is not believed, whatever it printed');
+    $asked = [];
+    $st = (new Purger('www-data', function (array $argv) use (&$asked) { $asked[] = $argv; return [0, '{}']; }))->status();
+    $ok($asked === [] && $st->state() === Status::FAILED && str_contains($st->output(), 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
+    $ok(Status::duration('1s') === '1 second' && Status::duration('30s') === '30 seconds' && Status::duration('1d') === '1 day' && Status::duration('7d') === '7 days' && Status::size('16m') === '16 MB'
+        && Status::bytes(0) === '0 B' && Status::bytes(2048) === '2 KB' && Status::bytes(1073741824 * 3) === '3.0 GB', 'seconds, days, megabytes, bytes: in words');
 
     echo "--- the admin's words\n";
     $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');
