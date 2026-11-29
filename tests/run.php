@@ -131,10 +131,12 @@ namespace {
     function wp_is_post_autosave($p): bool { return false; }
     function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
+    function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
 }
 
 namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
+    use Cipi\Cache\Api;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\NoCache;
     use Cipi\Cache\PageCacheTest;
@@ -541,6 +543,31 @@ namespace Cipi\Cache\Tests {
     $ok($asked === [] && $st->state() === Status::FAILED && str_contains($st->output(), 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
     $ok(Status::duration('1s') === '1 second' && Status::duration('30s') === '30 seconds' && Status::duration('1d') === '1 day' && Status::duration('7d') === '7 days' && Status::size('16m') === '16 MB'
         && Status::bytes(0) === '0 B' && Status::bytes(2048) === '2 KB' && Status::bytes(1073741824 * 3) === '3.0 GB', 'seconds, days, megabytes, bytes: in words');
+
+    echo "--- the Cipi Cache page\n";
+    $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
+    $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*']], 'the settings from the REST API: the pages as a list, cleaned the same way');
+    $ok(Settings::sanitize(['always' => "/a/\n/b/"])['always'] === ['/a/', '/b/'], '…or as lines of text, as before');
+    $ok(Settings::sanitize(null) === ['enabled' => false, 'mode' => 'smart', 'always' => []], 'nothing sent: a valid option, not an error');
+    $ok(Settings::schema()['properties']['mode']['enum'] === ['smart', 'all'] && Settings::schema()['additionalProperties'] === false, 'the REST schema takes the modes it knows, nothing else');
+
+    $ok(Admin::checked(['ok' => true, 'output' => "Page cache of 'blog': 0 file(s) purged"], 'blog')['state'] === 'ok', 'a check: Cipi answers');
+    $off = Admin::checked(['ok' => true, 'output' => "The page cache of 'blog' is off"], 'blog');
+    $ok($off['state'] === 'off' && str_contains($off['text'], 'sudo cipi cache blog on'), 'a check: the page cache is off, and how to turn it on');
+    $ok(Admin::checked(['ok' => false, 'output' => 'sudo: a password is required'], 'blog')['state'] === 'error', 'a check: Cipi not reached');
+    $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
+    $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
+
+    $ran = [];
+    $w['options'][Settings::LOG_OPTION] = [];
+    $api = new Api(new Purger('blog', $runner), $settings);
+    $r = $api->check();
+    $ok($r['ok'] && $r['state'] === 'ok' && count($ran) === 2 && str_starts_with($ran[0][4], '/cipi-cache-check-') && $ran[1][4] === '--status' && $settings->log() === [], 'the page checks with a page that does not exist, then asks Cipi how it caches the site; the check is not logged');
+    $ok(is_array($r['cache']) && $r['cache'] !== [] && isset($r['cache'][0]['label'], $r['cache'][0]['commands']), '…and gets the lines of "The page cache" back, to show them again');
+    $ran = [];
+    $r = $api->purge();
+    $ok($r['ok'] && count($ran) === 1 && count($ran[0]) === 4 && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
+    $ok(Admin::MARK !== '' && str_contains(Admin::markSvg('#fff'), 'fill-rule="evenodd"'), "Cipi's mark, one path, for the menu and the toolbar");
 
     echo "--- the files of the plugin\n";
     $unguarded = [];

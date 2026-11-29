@@ -16,9 +16,14 @@ if [[ -n "$v" ]]; then
     grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" cipi-cache.php || { echo "CIPI_CACHE_VERSION is not ${v}"; exit 1; }
 fi
 
+# The page in wp-admin, built from js/ (npm run build) and committed.
+for f in page.js page.css page-rtl.css page.asset.php; do
+    [[ -f "assets/$f" ]] || { echo "assets/$f is missing: npm ci && npm run build"; exit 1; }
+done
+
 rm -rf build cipi-cache.zip
 mkdir -p build/cipi-cache
-cp -r cipi-cache.php readme.txt README.md LICENSE composer.json src build/cipi-cache/
+cp -r cipi-cache.php readme.txt README.md LICENSE composer.json src assets build/cipi-cache/
 # Only the autoloader: the plugin has no dependencies to install.
 composer dump-autoload --quiet --no-dev --classmap-authoritative --working-dir=build/cipi-cache
 rm build/cipi-cache/composer.json

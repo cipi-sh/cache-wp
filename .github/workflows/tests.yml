@@ -35,3 +35,21 @@ jobs:
       - name: Build the zip
         run: |
           scripts/build-zip.sh "$(sed -n 's/^Stable tag: //p' readme.txt)"
+
+  # The page in wp-admin: js/ is linted, and assets/ is what js/ builds to.
+  # assets/ is committed, so that a Composer install from git has it too.
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        run: npm run lint:js && npm run lint:css
+      - name: assets/ is up to date with js/
+        run: |
+          npm run build
+          git diff --exit-code -- assets || { echo "assets/ is not what js/ builds: run npm run build and commit assets/"; exit 1; }

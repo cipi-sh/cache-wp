@@ -1,7 +1,7 @@
 <?php
 /**
  * The plugin's settings (one option, `cipi_cache`) and the log of the last
- * purges, shown under Tools → Cipi Cache.
+ * purges, shown on the Cipi Cache page.
  */
 
 namespace Cipi\Cache;
@@ -56,13 +56,34 @@ final class Settings
     }
 
     /**
-     * @param  array<string, mixed>  $input  from the settings form
+     * The option as the REST API shows and takes it (`/wp/v2/settings`), for the settings page.
+     *
+     * @return array<string, mixed>
+     */
+    public static function schema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'enabled' => ['type' => 'boolean'],
+                'mode' => ['type' => 'string', 'enum' => [self::MODE_SMART, self::MODE_ALL]],
+                'always' => ['type' => 'array', 'items' => ['type' => 'string']],
+            ],
+            'additionalProperties' => false,
+        ];
+    }
+
+    /**
+     * @param  mixed  $input  from the settings page: `always` as a list, or as lines of text
      * @return array{enabled: bool, mode: string, always: list<string>}
      */
-    public static function sanitize(array $input): array
+    public static function sanitize($input): array
     {
+        $input = is_array($input) ? $input : [];
+        $lines = $input['always'] ?? [];
+        $lines = is_array($lines) ? array_map('strval', $lines) : (preg_split('/\R/', (string) $lines) ?: []);
         $always = [];
-        foreach (preg_split('/\R/', (string) ($input['always'] ?? '')) ?: [] as $line) {
+        foreach ($lines as $line) {
             $page = Purger::normalize($line);
             if ($page !== null && ! in_array($page, $always, true) && count($always) < 50) {
                 $always[] = $page;

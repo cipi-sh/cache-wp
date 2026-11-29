@@ -7,7 +7,7 @@
  * answers with one line of JSON — on or off, how long a page is kept, the
  * size, on disk or in memory, the paths kept out, the pages held now — and
  * changes nothing. This class reads that answer and puts it into words, for
- * Tools → Cipi Cache and `wp cipi-cache status`. Nothing here is a setting
+ * Cipi Cache → Settings and `wp cipi-cache status`. Nothing here is a setting
  * of the plugin: each one is changed on the server, with the `cipi cache`
  * command shown next to it (or from the Cipi panel).
  *
