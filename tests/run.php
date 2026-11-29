@@ -136,6 +136,7 @@ namespace {
 namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
     use Cipi\Cache\Hooks;
+    use Cipi\Cache\PageCacheTest;
     use Cipi\Cache\Purger;
     use Cipi\Cache\Reason;
     use Cipi\Cache\Rules;
@@ -149,6 +150,7 @@ namespace Cipi\Cache\Tests {
     require __DIR__ . '/../src/Settings.php';
     require __DIR__ . '/../src/Hooks.php';
     require __DIR__ . '/../src/Admin.php';
+    require __DIR__ . '/../src/PageCacheTest.php';
 
     $pass = 0;
     $fail = 0;
@@ -480,6 +482,15 @@ namespace Cipi\Cache\Tests {
     $p->addMany(['/a/', '/b/', '/c/'], Reason::of('comment', 'x'));
     $p->everything(Reason::of('menu_updated'));
     $ok($p->flush()['reasons'] === [['comment', 'x'], ['menu_updated']], 'each reason once, in the order it came');
+
+    echo "--- Site Health's page cache test\n";
+    (new PageCacheTest())->register();
+    $h = apply_filters('site_status_page_cache_supported_cache_headers', ['cache-control' => null]);
+    $hit = $h['x-cache-status'] ?? null;
+    $ok(array_key_exists('cache-control', $h) && is_callable($hit), 'WordPress before 7.0: X-Cache-Status is added, the other headers kept');
+    $ok($hit('HIT') && $hit('hit') && ! $hit('MISS') && ! $hit('BYPASS') && ! $hit('EXPIRED') && ! $hit('NO-HIT'), 'only HIT says the page came from the cache');
+    $own = static fn (string $v): bool => true;
+    $ok(PageCacheTest::headers(['x-cache-status' => $own])['x-cache-status'] === $own, 'WordPress 7.0 and later: its own check is kept');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
