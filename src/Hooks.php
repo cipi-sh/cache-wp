@@ -64,6 +64,9 @@ final class Hooks
         }
         add_action('updated_option', [$this, 'onOption'], 10, 1);
         add_action('upgrader_process_complete', fn () => $this->purger->everything('an update of WordPress, a plugin or a theme'));
+        // A plugin turned on or off can change every page: its scripts, styles, widgets, shortcodes.
+        add_action('activated_plugin', fn (string $plugin) => $this->purger->everything("plugin {$plugin} activated"));
+        add_action('deactivated_plugin', fn (string $plugin) => $this->purger->everything("plugin {$plugin} deactivated"));
 
         // WooCommerce: stock and price change without the product being saved.
         foreach (['woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status'] as $hook) {

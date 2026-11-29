@@ -34,7 +34,7 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | A comment approved, edited, removed | The post and the comments feed |
 | A category, tag or other term edited or deleted | The term, its parents, the listings |
 | WooCommerce: stock or stock status of a product or a variation | The product, its categories, the shop |
-| A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin or a theme | Every page — they are on every page |
+| A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin or a theme, a plugin activated or deactivated | Every page — they are on every page |
 | A draft, a revision, an autosave, a type that is not public | Nothing |
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.
