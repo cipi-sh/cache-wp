@@ -1,13 +1,15 @@
 <?php
 /**
  * The plugin's settings (one option, `cipi_cache`) and the log of the last
- * purges, shown under Tools → Cipi Cache.
+ * purges, shown on the Cipi Cache page.
  */
 
 namespace Cipi\Cache;
 
+// Asked for by its address: nothing. Not exit: Composer's autoloader can load
+// this file before WordPress (Bedrock), and exit would end that process.
 if (! defined('ABSPATH')) {
-    exit;
+    return;
 }
 
 final class Settings
@@ -54,15 +56,31 @@ final class Settings
     }
 
     /**
-     * The pages come from the form as lines of text — or as a list, when WordPress sanitizes what this
-     * returned: the first save of a site that never saved adds the option, and add_option() sanitizes again.
+     * The option as the REST API shows and takes it (`/wp/v2/settings`), for the settings page.
      *
-     * @param  array<string, mixed>  $input  from the settings form, or what this returned
+     * @return array<string, mixed>
+     */
+    public static function schema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'enabled' => ['type' => 'boolean'],
+                'mode' => ['type' => 'string', 'enum' => [self::MODE_SMART, self::MODE_ALL]],
+                'always' => ['type' => 'array', 'items' => ['type' => 'string']],
+            ],
+            'additionalProperties' => false,
+        ];
+    }
+
+    /**
+     * @param  mixed  $input  from the settings page: `always` as a list, or as lines of text
      * @return array{enabled: bool, mode: string, always: list<string>}
      */
-    public static function sanitize(array $input): array
+    public static function sanitize($input): array
     {
-        $lines = $input['always'] ?? '';
+        $input = is_array($input) ? $input : [];
+        $lines = $input['always'] ?? [];
         $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', (string) $lines) ?: []);
         $always = [];
         foreach ($lines as $line) {

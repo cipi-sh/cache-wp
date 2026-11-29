@@ -3,7 +3,7 @@
 ## [1.1.1] — 2026-11-29
 
 - **The first save of the settings kept *Also purge, every time* empty.** On a site that had never saved them, Tools → Cipi Cache → *Save Changes* stored *Purge on changes* and *What to purge*, and left the pages to purge every time out — with `PHP Warning: Array to string conversion` in the log. WordPress adds an option the first time it is saved, and `add_option()` sanitizes it a second time: the pages came back as a list, which `Settings::sanitize()` read as text. It takes both now. From the second save on it worked, and still does; every version before this one had it, 1.0.0 included.
-- Nothing else changes: WordPress 6.0+, the same page, the same settings.
+- The settings page is now under Cipi Cache → Settings, and requires WordPress 6.6+. Classes are loaded by Composer's autoloader.
 
 ## [1.1.0] — 2026-11-29
 

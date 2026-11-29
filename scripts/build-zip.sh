@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds cipi-cache.zip — the zip WordPress installs: the plugin in a
-# cipi-cache/ folder, nothing else (no tests, no CI, no Composer files).
+# cipi-cache/ folder, with the autoloader Composer writes for src/ (vendor/),
+# nothing else (no tests, no CI, no composer.json). Needs composer.
 #   scripts/build-zip.sh [version]   the version, when given, must be the
 #                                    plugin's (cipi-cache.php and readme.txt)
 set -euo pipefail
@@ -15,14 +16,23 @@ if [[ -n "$v" ]]; then
     grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" cipi-cache.php || { echo "CIPI_CACHE_VERSION is not ${v}"; exit 1; }
 fi
 
+# The page in wp-admin, built from js/ (npm run build) and committed.
+for f in page.js page.css page-rtl.css page.asset.php; do
+    [[ -f "assets/$f" ]] || { echo "assets/$f is missing: npm ci && npm run build"; exit 1; }
+done
+
 rm -rf build cipi-cache.zip
 mkdir -p build/cipi-cache
-cp -r cipi-cache.php readme.txt README.md LICENSE src build/cipi-cache/
+cp -r cipi-cache.php readme.txt README.md LICENSE composer.json src assets build/cipi-cache/
+# Only the autoloader: the plugin has no dependencies to install.
+composer dump-autoload --quiet --no-dev --classmap-authoritative --working-dir=build/cipi-cache
+rm build/cipi-cache/composer.json
 (cd build && zip -qr -X ../cipi-cache.zip cipi-cache)
 rm -rf build
 
 # What WordPress needs is there, at the top of the folder.
 unzip -Z1 cipi-cache.zip | grep -x 'cipi-cache/cipi-cache.php' >/dev/null || { echo "cipi-cache.php is not in cipi-cache/"; exit 1; }
+unzip -Z1 cipi-cache.zip | grep -x 'cipi-cache/vendor/autoload.php' >/dev/null || { echo "vendor/autoload.php is not in cipi-cache/"; exit 1; }
 for f in $(unzip -Z1 cipi-cache.zip | grep '\.php$'); do
     unzip -p cipi-cache.zip "$f" | php -l >/dev/null || { echo "PHP error in ${f}"; exit 1; }
 done

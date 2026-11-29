@@ -131,10 +131,12 @@ namespace {
     function wp_is_post_autosave($p): bool { return false; }
     function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
+    function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
 }
 
 namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
+    use Cipi\Cache\Api;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\NoCache;
     use Cipi\Cache\PageCacheTest;
@@ -144,15 +146,11 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Settings;
     use Cipi\Cache\Status;
 
-    require __DIR__ . '/../src/Purger.php';
-    require __DIR__ . '/../src/Reason.php';
-    require __DIR__ . '/../src/Status.php';
-    require __DIR__ . '/../src/Rules.php';
-    require __DIR__ . '/../src/Settings.php';
-    require __DIR__ . '/../src/Hooks.php';
-    require __DIR__ . '/../src/Admin.php';
-    require __DIR__ . '/../src/NoCache.php';
-    require __DIR__ . '/../src/PageCacheTest.php';
+    if (! is_readable(__DIR__ . '/../vendor/autoload.php')) {
+        fwrite(STDERR, "Run composer dump-autoload first: it writes the autoloader the classes are loaded by.\n");
+        exit(1);
+    }
+    require __DIR__ . '/../vendor/autoload.php';
 
     $pass = 0;
     $fail = 0;
@@ -554,14 +552,43 @@ namespace Cipi\Cache\Tests {
     $ok(Status::duration('1s') === '1 second' && Status::duration('30s') === '30 seconds' && Status::duration('1d') === '1 day' && Status::duration('7d') === '7 days' && Status::size('16m') === '16 MB'
         && Status::bytes(0) === '0 B' && Status::bytes(2048) === '2 KB' && Status::bytes(1073741824 * 3) === '3.0 GB', 'seconds, days, megabytes, bytes: in words');
 
+    echo "--- the Cipi Cache page\n";
+    $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
+    $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*']], 'the settings from the REST API: the pages as a list, cleaned the same way');
+    $ok(Settings::sanitize(['always' => "/a/\n/b/"])['always'] === ['/a/', '/b/'], '…or as lines of text, as before');
+    $ok(Settings::sanitize(null) === ['enabled' => false, 'mode' => 'smart', 'always' => []], 'nothing sent: a valid option, not an error');
+    $ok(Settings::schema()['properties']['mode']['enum'] === ['smart', 'all'] && Settings::schema()['additionalProperties'] === false, 'the REST schema takes the modes it knows, nothing else');
+
+    $ok(Admin::checked(['ok' => true, 'output' => "Page cache of 'blog': 0 file(s) purged"], 'blog')['state'] === 'ok', 'a check: Cipi answers');
+    $off = Admin::checked(['ok' => true, 'output' => "The page cache of 'blog' is off"], 'blog');
+    $ok($off['state'] === 'off' && str_contains($off['text'], 'sudo cipi cache blog on'), 'a check: the page cache is off, and how to turn it on');
+    $ok(Admin::checked(['ok' => false, 'output' => 'sudo: a password is required'], 'blog')['state'] === 'error', 'a check: Cipi not reached');
+    $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
+    $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
+
+    $ran = [];
+    $w['options'][Settings::LOG_OPTION] = [];
+    $api = new Api(new Purger('blog', $runner), $settings);
+    $r = $api->check();
+    $ok($r['ok'] && $r['state'] === 'ok' && count($ran) === 2 && str_starts_with($ran[0][4], '/cipi-cache-check-') && $ran[1][4] === '--status' && $settings->log() === [], 'the page checks with a page that does not exist, then asks Cipi how it caches the site; the check is not logged');
+    $ok(is_array($r['cache']) && $r['cache'] !== [] && isset($r['cache'][0]['label'], $r['cache'][0]['commands']), '…and gets the lines of "The page cache" back, to show them again');
+    $ran = [];
+    $r = $api->purge();
+    $ok($r['ok'] && count($ran) === 1 && count($ran[0]) === 4 && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
+    $ok(Admin::MARK !== '' && str_contains(Admin::markSvg('#fff'), 'fill-rule="evenodd"'), "Cipi's mark, one path, for the menu and the toolbar");
+
     echo "--- the files of the plugin\n";
     $unguarded = [];
     foreach ((array) glob(__DIR__ . '/../src/*.php') as $file) {
-        if (! preg_match('/^namespace Cipi\\\\Cache;\n\nif \(! defined\(\'ABSPATH\'\)\) \{\n    exit;\n\}\n/m', (string) file_get_contents($file))) {
+        if (! preg_match('/^namespace Cipi\\\\Cache;\n\n(\/\/[^\n]*\n)*if \(! defined\(\'ABSPATH\'\)\) \{\n    return;\n\}\n/m', (string) file_get_contents($file))) {
             $unguarded[] = basename($file);
         }
     }
     $ok($unguarded === [], 'every file of src/ does nothing when it is asked for by its address, outside WordPress' . ($unguarded === [] ? '' : ': ' . implode(' ', $unguarded)));
+    // Bedrock loads Composer's autoloader before WordPress: a class asked for there must not end the process.
+    $php = escapeshellarg(PHP_BINARY);
+    $code = escapeshellarg('require ' . var_export(__DIR__ . '/../vendor/autoload.php', true) . '; foreach (glob(' . var_export(__DIR__ . '/../src/*.php', true) . ') as $f) { if (! class_exists("Cipi\\\\Cache\\\\" . basename($f, ".php"))) { echo "missing ", basename($f), " "; } } echo "alive";');
+    $ok(shell_exec("{$php} -r {$code}") === 'alive', 'every class loaded by the autoloader before WordPress: defined, and the process goes on');
 
     echo "--- the admin's words\n";
     $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');
@@ -575,7 +602,12 @@ namespace Cipi\Cache\Tests {
 
     // Why, in the log.
     $ok(Reason::label('wp cipi-cache purge --all') === 'wp cipi-cache purge --all', 'a reason that is a string (a command, an old log) is shown as it is');
-    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: blogname', 'a code with what it is about');
+    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: Site title', 'a code with what it is about: a setting by its name in Settings, not blogname');
+    $ok(Reason::label(['option', 'WPLANG']) === 'Setting changed: Site language' && Reason::label(['option', 'posts_per_page']) === 'Setting changed: Posts per page', 'every setting that is on every page has a name');
+    $ok(Reason::label(['option', 'theme_mods_twentytwentyfive']) === 'Setting changed: Theme customizations “twentytwentyfive”' && Reason::label(['option', 'widget_block']) === 'Setting changed: Widgets “block”', 'the theme\'s customizations and a kind of widget: with the theme and the kind');
+    $unnamed = array_filter(Hooks::SITE_OPTIONS, fn (string $o) => Reason::label(['option', $o . (str_ends_with($o, '_') ? 'x' : '')]) === 'Setting changed: ' . $o . (str_ends_with($o, '_') ? 'x' : ''));
+    $ok($unnamed === [], 'each option that purges every page has a name to show' . ($unnamed ? ': not ' . implode(', ', $unnamed) : ''));
+    $ok(Reason::label(['option', 'my_plugin_option']) === 'Setting changed: my_plugin_option', 'an option it does not know: the name WordPress stores it under');
     $ok(Reason::label(['term_deleted', 'category', 'news']) === 'Deleted: Category “news”', 'a built-in taxonomy is shown in English');
     $ok(Reason::label(['term_deleted', 'custom_taxonomy', 'news']) === 'Deleted: custom_taxonomy “news”', 'a custom taxonomy uses its name');
     $ok(Reason::label(['post_updated', 'gone', 'x']) === 'Updated: gone “x”', 'a post type that is gone: its name');
