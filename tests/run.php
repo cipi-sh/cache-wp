@@ -355,6 +355,14 @@ namespace Cipi\Cache\Tests {
     $ok(in_array('/landing/', $ran[0], true), 'the pages to purge every time are added');
     $s = Settings::sanitize(['enabled' => '1', 'mode' => 'weird', 'always' => "/a/\n\n /b/* \nnot a page\n/a/"]);
     $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*']], 'the form: pages cleaned, once, a mode it knows');
+    // The first save of a site that never saved: WordPress adds the option, and add_option() sanitizes again
+    // what the first pass returned — `always` as a list. It came back empty, with "Array to string conversion".
+    $warnings = [];
+    set_error_handler(static function (int $no, string $message) use (&$warnings): bool { $warnings[] = $message; return true; });
+    $twice = Settings::sanitize($s);
+    restore_error_handler();
+    $ok($twice === $s && $warnings === [], 'sanitized again, as at the first save of a site: the pages kept, no warning' . ($warnings === [] ? '' : ': ' . implode(' ', $warnings)));
+    $ok(Settings::sanitize(['always' => ['/a/', ' /b/* ', 'not a page', '/a/', ['x'], 3]])['always'] === ['/a/', '/b/*'], 'the pages as a list: cleaned the same way, what is not a page left out');
 
     $w['options'][Settings::OPTION] = ['enabled' => false];
     $w['actions'] = [];

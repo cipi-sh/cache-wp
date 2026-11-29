@@ -54,13 +54,18 @@ final class Settings
     }
 
     /**
-     * @param  array<string, mixed>  $input  from the settings form
+     * The pages come from the form as lines of text — or as a list, when WordPress sanitizes what this
+     * returned: the first save of a site that never saved adds the option, and add_option() sanitizes again.
+     *
+     * @param  array<string, mixed>  $input  from the settings form, or what this returned
      * @return array{enabled: bool, mode: string, always: list<string>}
      */
     public static function sanitize(array $input): array
     {
+        $lines = $input['always'] ?? '';
+        $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', (string) $lines) ?: []);
         $always = [];
-        foreach (preg_split('/\R/', (string) ($input['always'] ?? '')) ?: [] as $line) {
+        foreach ($lines as $line) {
             $page = Purger::normalize($line);
             if ($page !== null && ! in_array($page, $always, true) && count($always) < 50) {
                 $always[] = $page;
