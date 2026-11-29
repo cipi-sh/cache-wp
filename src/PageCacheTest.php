@@ -8,8 +8,10 @@
 
 namespace Cipi\Cache;
 
+// Asked for by its address: nothing. Not exit: Composer's autoloader can load
+// this file before WordPress (Bedrock), and exit would end that process.
 if (! defined('ABSPATH')) {
-    exit;
+    return;
 }
 
 final class PageCacheTest

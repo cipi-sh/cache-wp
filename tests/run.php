@@ -146,16 +146,11 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Settings;
     use Cipi\Cache\Status;
 
-    require __DIR__ . '/../src/Purger.php';
-    require __DIR__ . '/../src/Reason.php';
-    require __DIR__ . '/../src/Status.php';
-    require __DIR__ . '/../src/Rules.php';
-    require __DIR__ . '/../src/Settings.php';
-    require __DIR__ . '/../src/Hooks.php';
-    require __DIR__ . '/../src/Admin.php';
-    require __DIR__ . '/../src/Api.php';
-    require __DIR__ . '/../src/NoCache.php';
-    require __DIR__ . '/../src/PageCacheTest.php';
+    if (! is_readable(__DIR__ . '/../vendor/autoload.php')) {
+        fwrite(STDERR, "Run composer dump-autoload first: it writes the autoloader the classes are loaded by.\n");
+        exit(1);
+    }
+    require __DIR__ . '/../vendor/autoload.php';
 
     $pass = 0;
     $fail = 0;
@@ -577,11 +572,15 @@ namespace Cipi\Cache\Tests {
     echo "--- the files of the plugin\n";
     $unguarded = [];
     foreach ((array) glob(__DIR__ . '/../src/*.php') as $file) {
-        if (! preg_match('/^namespace Cipi\\\\Cache;\n\nif \(! defined\(\'ABSPATH\'\)\) \{\n    exit;\n\}\n/m', (string) file_get_contents($file))) {
+        if (! preg_match('/^namespace Cipi\\\\Cache;\n\n(\/\/[^\n]*\n)*if \(! defined\(\'ABSPATH\'\)\) \{\n    return;\n\}\n/m', (string) file_get_contents($file))) {
             $unguarded[] = basename($file);
         }
     }
     $ok($unguarded === [], 'every file of src/ does nothing when it is asked for by its address, outside WordPress' . ($unguarded === [] ? '' : ': ' . implode(' ', $unguarded)));
+    // Bedrock loads Composer's autoloader before WordPress: a class asked for there must not end the process.
+    $php = escapeshellarg(PHP_BINARY);
+    $code = escapeshellarg('require ' . var_export(__DIR__ . '/../vendor/autoload.php', true) . '; foreach (glob(' . var_export(__DIR__ . '/../src/*.php', true) . ') as $f) { if (! class_exists("Cipi\\\\Cache\\\\" . basename($f, ".php"))) { echo "missing ", basename($f), " "; } } echo "alive";');
+    $ok(shell_exec("{$php} -r {$code}") === 'alive', 'every class loaded by the autoloader before WordPress: defined, and the process goes on');
 
     echo "--- the admin's words\n";
     $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');
@@ -595,7 +594,12 @@ namespace Cipi\Cache\Tests {
 
     // Why, in the log.
     $ok(Reason::label('wp cipi-cache purge --all') === 'wp cipi-cache purge --all', 'a reason that is a string (a command, an old log) is shown as it is');
-    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: blogname', 'a code with what it is about');
+    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: Site title', 'a code with what it is about: a setting by its name in Settings, not blogname');
+    $ok(Reason::label(['option', 'WPLANG']) === 'Setting changed: Site language' && Reason::label(['option', 'posts_per_page']) === 'Setting changed: Posts per page', 'every setting that is on every page has a name');
+    $ok(Reason::label(['option', 'theme_mods_twentytwentyfive']) === 'Setting changed: Theme customizations “twentytwentyfive”' && Reason::label(['option', 'widget_block']) === 'Setting changed: Widgets “block”', 'the theme\'s customizations and a kind of widget: with the theme and the kind');
+    $unnamed = array_filter(Hooks::SITE_OPTIONS, fn (string $o) => Reason::label(['option', $o . (str_ends_with($o, '_') ? 'x' : '')]) === 'Setting changed: ' . $o . (str_ends_with($o, '_') ? 'x' : ''));
+    $ok($unnamed === [], 'each option that purges every page has a name to show' . ($unnamed ? ': not ' . implode(', ', $unnamed) : ''));
+    $ok(Reason::label(['option', 'my_plugin_option']) === 'Setting changed: my_plugin_option', 'an option it does not know: the name WordPress stores it under');
     $ok(Reason::label(['term_deleted', 'category', 'news']) === 'Deleted: Category “news”', 'a built-in taxonomy is shown in English');
     $ok(Reason::label(['term_deleted', 'custom_taxonomy', 'news']) === 'Deleted: custom_taxonomy “news”', 'a custom taxonomy uses its name');
     $ok(Reason::label(['post_updated', 'gone', 'x']) === 'Updated: gone “x”', 'a post type that is gone: its name');

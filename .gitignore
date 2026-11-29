@@ -1,3 +1,5 @@
 /cipi-cache.zip
 /build/
+/vendor/
+/composer.lock
 /node_modules/

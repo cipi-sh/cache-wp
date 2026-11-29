@@ -167,14 +167,17 @@ npm run lint:js && npm run lint:css
 ## Tests
 
 ```bash
+composer dump-autoload    # once, and after adding a class: the classes in src/ are loaded by it
 php tests/run.php
 ```
 
 WordPress is stood in for, and every command the plugin would run is recorded instead.
 
+A class goes in `src/`, one per file, named as the file (`Cipi\Cache\NoCache` → `src/NoCache.php`): nothing else lists it. The plugin has no dependencies; Composer only writes the autoloader, kept out of git (`vendor/`) and put in the zip.
+
 ## Releasing
 
-Set the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`), `readme.txt` (`Stable tag`) and `CHANGELOG.md`, then push a tag with that version — `1.2.3`, or `v1.2.3`. The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
+Set the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`), `readme.txt` (`Stable tag`) and `CHANGELOG.md`, then push a tag with that version — `1.2.3`, or `v1.2.3`. The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder with its autoloader, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
 
 ## License
 
