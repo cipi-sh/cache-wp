@@ -66,6 +66,10 @@ sudo /usr/local/bin/cipi-cache-clear blog --status     # one line of JSON; nothi
 
 What needs a look is in bold: the cache off, memory asked for and not mounted, the app suspended. A Cipi from before `--status` says on or off and nothing more: the plugin shows that, and `sudo cipi self-update`.
 
+## Pages that ask not to be cached
+
+WooCommerce and many plugins define `DONOTCACHEPAGE` on a page that must not be cached: a form with a one-time token, a page made for one visitor. Page cache plugins read it in PHP; nginx cannot. So the plugin holds the page from `template_redirect` and, if the constant is defined by the time it is sent — even by a shortcode or the footer — sends WordPress's no-cache headers with it (`Cache-Control: no-store, private…`). Cipi never keeps such a response: the page is made by PHP for every visitor. To turn it off: `add_filter('cipi_cache_donotcachepage', '__return_false');`
+
 ## Settings
 
 **Tools → Cipi Cache**:
@@ -111,7 +115,7 @@ add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
 }, 10, 2);
 ```
 
-Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name).
+Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`).
 
 ## Multisite
 

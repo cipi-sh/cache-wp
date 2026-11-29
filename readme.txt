@@ -20,6 +20,8 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * WooCommerce stock: the product, its categories, the shop;
 * a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
 
+A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it.
+
 Everything a request changes is sent to Cipi once, at its end. Tools → Cipi Cache shows the connection, how Cipi caches the site (on or off, how long a page is kept, the size, on disk or in memory, the paths never cached — each with the `cipi cache` command that changes it on the server), the settings and the last purges; the toolbar has Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
 
 The plugin is in English.

@@ -136,6 +136,7 @@ namespace {
 namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
     use Cipi\Cache\Hooks;
+    use Cipi\Cache\NoCache;
     use Cipi\Cache\Purger;
     use Cipi\Cache\Reason;
     use Cipi\Cache\Rules;
@@ -149,6 +150,7 @@ namespace Cipi\Cache\Tests {
     require __DIR__ . '/../src/Settings.php';
     require __DIR__ . '/../src/Hooks.php';
     require __DIR__ . '/../src/Admin.php';
+    require __DIR__ . '/../src/NoCache.php';
 
     $pass = 0;
     $fail = 0;
@@ -480,6 +482,27 @@ namespace Cipi\Cache\Tests {
     $p->addMany(['/a/', '/b/', '/c/'], Reason::of('comment', 'x'));
     $p->everything(Reason::of('menu_updated'));
     $ok($p->flush()['reasons'] === [['comment', 'x'], ['menu_updated']], 'each reason once, in the order it came');
+
+    echo "--- DONOTCACHEPAGE\n";
+    // A page, as WordPress sends it: the buffer opened on template_redirect, closed at the end.
+    $page = function (callable $making) use ($w): string {
+        $GLOBALS['wp']['actions']['template_redirect'] = [];
+        $sent = 0;
+        (new NoCache(function () use (&$sent): void { $sent++; }))->register();
+        ob_start();
+        do_action('template_redirect');
+        $making();
+        while (ob_get_level() > 1) {
+            ob_end_flush();
+        }
+        return ob_get_clean() . "|{$sent}";
+    };
+    $ok($page(function (): void { echo '<p>hi</p>'; }) === '<p>hi</p>|0', 'a page without DONOTCACHEPAGE: sent as it is, no headers');
+    $ok($page(function (): void { echo '<p>cart</p>'; define('DONOTCACHEPAGE', true); }) === '<p>cart</p>|1', 'DONOTCACHEPAGE defined while the page is made: the no-cache headers, the page unchanged');
+    $GLOBALS['wp']['filters']['cipi_cache_donotcachepage'] = [fn () => false];
+    $ok($page(function (): void { echo 'x'; }) === 'x|0', 'the filter returns false: the page is not held, no headers');
+    $GLOBALS['wp']['filters']['cipi_cache_donotcachepage'] = [];
+    $ok(NoCache::asked(), 'DONOTCACHEPAGE true is asked');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
