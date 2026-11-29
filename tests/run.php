@@ -144,15 +144,11 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Settings;
     use Cipi\Cache\Status;
 
-    require __DIR__ . '/../src/Purger.php';
-    require __DIR__ . '/../src/Reason.php';
-    require __DIR__ . '/../src/Status.php';
-    require __DIR__ . '/../src/Rules.php';
-    require __DIR__ . '/../src/Settings.php';
-    require __DIR__ . '/../src/Hooks.php';
-    require __DIR__ . '/../src/Admin.php';
-    require __DIR__ . '/../src/NoCache.php';
-    require __DIR__ . '/../src/PageCacheTest.php';
+    if (! is_readable(__DIR__ . '/../vendor/autoload.php')) {
+        fwrite(STDERR, "Run composer dump-autoload first: it writes the autoloader the classes are loaded by.\n");
+        exit(1);
+    }
+    require __DIR__ . '/../vendor/autoload.php';
 
     $pass = 0;
     $fail = 0;

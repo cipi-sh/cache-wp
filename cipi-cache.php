@@ -19,18 +19,23 @@ if (! defined('ABSPATH')) {
 
 define('CIPI_CACHE_VERSION', '1.1.0');
 
-require_once __DIR__ . '/src/Purger.php';
-require_once __DIR__ . '/src/Reason.php';
-require_once __DIR__ . '/src/Status.php';
-require_once __DIR__ . '/src/Rules.php';
-require_once __DIR__ . '/src/Settings.php';
-require_once __DIR__ . '/src/Hooks.php';
-require_once __DIR__ . '/src/NoCache.php';
-require_once __DIR__ . '/src/PageCacheTest.php';
-require_once __DIR__ . '/src/Admin.php';
-require_once __DIR__ . '/src/Command.php';
+// The classes in src/ are loaded by Composer's autoloader: the zip has its own, in vendor/;
+// installed with `composer require`, the site's loads them.
+if (is_readable(__DIR__ . '/vendor/autoload.php')) {
+    require_once __DIR__ . '/vendor/autoload.php';
+}
 
 add_action('plugins_loaded', static function (): void {
+    if (! class_exists(Cipi\Cache\Purger::class)) {
+        add_action('admin_notices', static function (): void {
+            if (current_user_can('activate_plugins')) {
+                echo '<div class="notice notice-error"><p>Cipi Cache does nothing: its classes are not loaded. Install the zip of a release, or run <code>composer dump-autoload</code> in the plugin’s folder.</p></div>';
+            }
+        });
+
+        return;
+    }
+
     $app = (string) apply_filters('cipi_cache_app', Cipi\Cache\Purger::detectApp());
     // A multisite's sites share the app and its cache: "every page" is every
     // page of the site WordPress is on — https://shop.example.com/* — asked

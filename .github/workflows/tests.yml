@@ -19,7 +19,9 @@ jobs:
       - name: Lint
         run: for f in cipi-cache.php src/*.php tests/*.php; do php -l "$f"; done
       - name: Tests
-        run: php tests/run.php
+        run: |
+          composer dump-autoload --no-dev
+          php tests/run.php
 
   # The zip a release attaches builds, with the plugin where WordPress looks.
   zip:
