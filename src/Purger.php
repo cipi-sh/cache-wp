@@ -6,7 +6,8 @@
  * Cipi keeps the pages of an app in nginx's cache, as files that belong to
  * nginx. The app's own user may ask root for one thing about them, without a
  * password: `sudo /usr/local/bin/cipi-cache-clear <app> [<page>…]`. That is
- * what this class runs — with every page of the request in one call.
+ * what this class runs — with every page of the request in one call. The
+ * same command with `--status` says how the cache is set up, and only reads.
  *
  * A page is a path (`/hello-world/`: every domain of the app, http and https,
  * with its `?utm_…` variants), a prefix (`/category/news/*`), or a full URL
@@ -95,6 +96,21 @@ final class Purger
         }
     }
 
+    /**
+     * How Cipi has this app's cache set up — on or off, how long a page is
+     * kept, the size, on disk or in memory, the paths kept out, the pages it
+     * holds now: `sudo cipi-cache-clear <app> --status`, which only reads.
+     */
+    public function status(): Status
+    {
+        if (! self::validApp($this->app)) {
+            return Status::fromAnswer(2, "Not an app name: '{$this->app}'");
+        }
+        [$code, $out] = ($this->runner)(['sudo', '-n', self::HELPER, $this->app, '--status']);
+
+        return Status::fromAnswer((int) $code, (string) $out);
+    }
+
     public function pending(): bool
     {
         return $this->everything || $this->pages !== [];
@@ -129,8 +145,7 @@ final class Purger
         $this->reasons = [];
 
         if (! self::validApp($this->app)) {
-            /* translators: %s: the Linux user PHP runs as, which should be the Cipi app's name. */
-            return ['ok' => false, 'everything' => $everything, 'pages' => $pages, 'output' => sprintf(__("Not an app name: '%s'", 'cipi-cache'), $this->app), 'reasons' => $reasons];
+            return ['ok' => false, 'everything' => $everything, 'pages' => $pages, 'output' => "Not an app name: '{$this->app}'", 'reasons' => $reasons];
         }
 
         $outputs = [];
@@ -246,6 +261,6 @@ final class Purger
             return [$code, implode("\n", $lines)];
         }
 
-        return [127, __('PHP may not run commands here (proc_open and exec are disabled)', 'cipi-cache')];
+        return [127, 'PHP may not run commands here (proc_open and exec are disabled)'];
     }
 }

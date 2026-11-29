@@ -65,7 +65,8 @@ final class Command
     }
 
     /**
-     * Where the plugin stands: the app, whether Cipi answers, the last purges.
+     * Where the plugin stands: the app, whether Cipi answers, how the cache
+     * is set up on the server, the last purges.
      *
      * @param  list<string>  $args
      * @param  array<string, string>  $assoc
@@ -79,6 +80,11 @@ final class Command
         $this->purger->add('/cipi-cache-check/', 'status');
         $r = $this->purger->flush();
         \WP_CLI::line('Cipi:     ' . ($r['ok'] ? $r['output'] : 'not reached — ' . $r['output']));
+        $status = $this->purger->status();
+        \WP_CLI::line('Cache:    ' . $status->line());
+        if ($status->state() === Status::OK && $status->data()['exclude'] !== []) {
+            \WP_CLI::line('Excluded: ' . implode(' ', $status->data()['exclude']));
+        }
         foreach (array_slice($this->settings->log(), 0, 5) as $row) {
             \WP_CLI::line(sprintf('  %s  %s  %s', wp_date('Y-m-d H:i', (int) $row['time']), $row['everything'] ? 'every page' : $row['count'] . ' page(s)', Reason::labels((array) $row['reasons'])));
         }

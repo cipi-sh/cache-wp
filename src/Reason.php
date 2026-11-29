@@ -2,7 +2,7 @@
 /**
  * Why a purge happened, as the log keeps it: a code and what it is about
  * (`['post_updated', 'post', 'hello-world']`), put into words only when it
- * is shown — in the language of whoever reads it, not of whoever saved.
+ * is shown, in English, not when saved.
  *
  * A reason may also be a plain string: a command (`wp cipi-cache purge --all`),
  * a function (`cipi_cache_purge()`), or a log written before reasons had codes.
@@ -64,60 +64,54 @@ final class Reason
     private static function words(string $code): ?string
     {
         return match ($code) {
-            /* translators: 1: a post type, as "Post" or "Page"; 2: the post's slug. */
-            'post_published' => __('Published: %1$s “%2$s”', 'cipi-cache'),
-            /* translators: 1: a post type, as "Post" or "Page"; 2: the post's slug. */
-            'post_updated' => __('Updated: %1$s “%2$s”', 'cipi-cache'),
-            /* translators: 1: a post type, as "Post" or "Page"; 2: the post's slug. */
-            'post_unpublished' => __('Unpublished: %1$s “%2$s”', 'cipi-cache'),
-            /* translators: 1: a post type, as "Post" or "Page"; 2: the post's slug. */
-            'post_removed' => __('Trashed or deleted: %1$s “%2$s”', 'cipi-cache'),
-            /* translators: 1: a post type, as "Product"; 2: the product's slug. */
-            'post_stock' => __('Stock changed: %1$s “%2$s”', 'cipi-cache'),
-            /* translators: %s: the slug of the post the comment is on. */
-            'comment' => __('Comment on “%s”', 'cipi-cache'),
-            /* translators: 1: a taxonomy, as "Category" or "Tag"; 2: the term's slug. */
-            'term_edited' => __('Edited: %1$s “%2$s”', 'cipi-cache'),
-            /* translators: 1: a taxonomy, as "Category" or "Tag"; 2: the term's slug. */
-            'term_deleted' => __('Deleted: %1$s “%2$s”', 'cipi-cache'),
-            'menu_updated' => __('A menu was saved', 'cipi-cache'),
-            'menu_deleted' => __('A menu was deleted', 'cipi-cache'),
-            'theme_switched' => __('The theme was switched', 'cipi-cache'),
-            'customizer_saved' => __('The Customizer was saved', 'cipi-cache'),
-            'widgets_changed' => __('The widgets were changed', 'cipi-cache'),
-            'template_saved' => __('A template was saved', 'cipi-cache'),
-            'template_part_saved' => __('A template part was saved', 'cipi-cache'),
-            'global_styles_saved' => __('The global styles were saved', 'cipi-cache'),
-            'navigation_saved' => __('A navigation menu was saved', 'cipi-cache'),
-            'upgrade' => __('WordPress, a plugin or a theme was updated', 'cipi-cache'),
-            /* translators: %s: the plugin's file, as "akismet/akismet.php". */
-            'plugin_activated' => __('Plugin activated: %s', 'cipi-cache'),
-            /* translators: %s: the plugin's file, as "akismet/akismet.php". */
-            'plugin_deactivated' => __('Plugin deactivated: %s', 'cipi-cache'),
-            /* translators: %s: the name of the option, as stored by WordPress (blogname, permalink_structure…). */
-            'option' => __('Setting changed: %s', 'cipi-cache'),
-            'mode_all' => __('Every page on any change, as set in the settings', 'cipi-cache'),
-            'by_hand' => __('Purged by hand', 'cipi-cache'),
-            /* translators: %s: the slug of the post purged by hand. */
-            'by_hand_post' => __('Purged by hand: “%s”', 'cipi-cache'),
-            'connection_check' => __('Connection check', 'cipi-cache'),
+            'post_published' => 'Published: %1$s “%2$s”',
+            'post_updated' => 'Updated: %1$s “%2$s”',
+            'post_unpublished' => 'Unpublished: %1$s “%2$s”',
+            'post_removed' => 'Trashed or deleted: %1$s “%2$s”',
+            'post_stock' => 'Stock changed: %1$s “%2$s”',
+            'comment' => 'Comment on “%s”',
+            'term_edited' => 'Edited: %1$s “%2$s”',
+            'term_deleted' => 'Deleted: %1$s “%2$s”',
+            'menu_updated' => 'A menu was saved',
+            'menu_deleted' => 'A menu was deleted',
+            'theme_switched' => 'The theme was switched',
+            'customizer_saved' => 'The Customizer was saved',
+            'widgets_changed' => 'The widgets were changed',
+            'template_saved' => 'A template was saved',
+            'template_part_saved' => 'A template part was saved',
+            'global_styles_saved' => 'The global styles were saved',
+            'navigation_saved' => 'A navigation menu was saved',
+            'upgrade' => 'WordPress, a plugin or a theme was updated',
+            'plugin_activated' => 'Plugin activated: %s',
+            'plugin_deactivated' => 'Plugin deactivated: %s',
+            'option' => 'Setting changed: %s',
+            'mode_all' => 'Every page on any change, as set in the settings',
+            'by_hand' => 'Purged by hand',
+            'by_hand_post' => 'Purged by hand: “%s”',
+            'connection_check' => 'Connection check',
             default => null,
         };
     }
 
-    /** "Post", "Page", "Product"… in the reader's language; the slug when the type is gone. */
+    /** English names for built-in types; the type name for custom or missing types. */
     private static function postType(string $type): string
     {
-        $object = function_exists('get_post_type_object') ? get_post_type_object($type) : null;
-
-        return is_object($object) && isset($object->labels->singular_name) ? (string) $object->labels->singular_name : $type;
+        return match ($type) {
+            'post' => 'Post',
+            'page' => 'Page',
+            'product' => 'Product',
+            default => $type,
+        };
     }
 
-    /** "Category", "Tag"… in the reader's language; the slug when the taxonomy is gone. */
+    /** English names for built-in taxonomies; the taxonomy name for custom or missing ones. */
     private static function taxonomy(string $taxonomy): string
     {
-        $object = function_exists('get_taxonomy') ? get_taxonomy($taxonomy) : false;
-
-        return is_object($object) && isset($object->labels->singular_name) ? (string) $object->labels->singular_name : $taxonomy;
+        return match ($taxonomy) {
+            'category' => 'Category',
+            'post_tag' => 'Tag',
+            'product_cat' => 'Product category',
+            default => $taxonomy,
+        };
     }
 }

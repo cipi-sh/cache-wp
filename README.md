@@ -54,6 +54,18 @@ That is what the plugin runs, with `proc_open` (no shell) or, where that is disa
 
 The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_CACHE_APP` in `wp-config.php` if it is another.
 
+## How the cache is set up
+
+**Tools → Cipi Cache → The page cache** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it.
+
+None of it is set in WordPress. It is the server's, and the plugin only reads it, with the command it purges with:
+
+```bash
+sudo /usr/local/bin/cipi-cache-clear blog --status     # one line of JSON; nothing is deleted
+```
+
+What needs a look is in bold: the cache off, memory asked for and not mounted, the app suspended. A Cipi from before `--status` says on or off and nothing more: the plugin shows that, and `sudo cipi self-update`.
+
 ## Settings
 
 **Tools → Cipi Cache**:
@@ -71,7 +83,17 @@ The toolbar has **Purge this page** and **Purge every page**; the lists of posts
 wp cipi-cache purge /hello-world/ '/category/news/*'
 wp cipi-cache purge --post=123          # the pages that post is on
 wp cipi-cache purge --all
-wp cipi-cache status
+wp cipi-cache status                    # the app, whether Cipi answers, how the cache is set up, the last purges
+```
+
+```
+$ wp cipi-cache status
+App:      blog
+Enabled:  yes
+Mode:     the pages a change touches
+Cipi:     Page cache of 'blog': 0 file(s) purged for 1 page(s)
+Cache:    on — a page is kept 10 minutes, up to 256 MB on disk; now 412 pages, 8.8 MB
+Excluded: /cart* /feed
 ```
 
 ## From a theme or a plugin
@@ -103,22 +125,13 @@ Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a c
 | `The page cache of 'blog' is off` | Turn it on: `sudo cipi cache blog on`, or from the panel |
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
+| `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
 
 ## Requirements
 
 WordPress 6.0+, PHP 8.1+, on a Cipi server whose apps can purge by page — a current Cipi (`sudo cipi self-update`).
 
-## Translations
-
-The plugin speaks the site's language where a translation exists: Italian comes with it, in `languages/`. A translation in `wp-content/languages/plugins/` (`cipi-cache-<locale>.mo`) takes the place of the one in the plugin.
-
-For another language, start from `languages/cipi-cache.pot`. After a string changes in the code, make it again, then the files WordPress reads:
-
-```bash
-wp i18n make-pot . languages/cipi-cache.pot --exclude=tests,scripts,build
-wp i18n update-po languages/cipi-cache.pot languages/
-wp i18n make-mo languages && wp i18n make-php languages
-```
+The plugin is in English, as the rest of Cipi, whatever the language of the site.
 
 ## Tests
 

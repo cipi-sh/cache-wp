@@ -3,7 +3,7 @@
  * Plugin Name:       Cipi Cache
  * Plugin URI:        https://github.com/cipi-sh/cache-wp
  * Description:       Purges the pages of Cipi's nginx page cache that a change touches — the post, its archives, the home page, the feeds — and leaves the rest warm.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Cipi
@@ -11,27 +11,22 @@
  * License:           MIT
  * License URI:       https://opensource.org/licenses/MIT
  * Text Domain:       cipi-cache
- * Domain Path:       /languages
  */
 
 if (! defined('ABSPATH')) {
     exit;
 }
 
-define('CIPI_CACHE_VERSION', '1.0.0');
+define('CIPI_CACHE_VERSION', '1.1.0');
 
 require_once __DIR__ . '/src/Purger.php';
 require_once __DIR__ . '/src/Reason.php';
+require_once __DIR__ . '/src/Status.php';
 require_once __DIR__ . '/src/Rules.php';
 require_once __DIR__ . '/src/Settings.php';
 require_once __DIR__ . '/src/Hooks.php';
 require_once __DIR__ . '/src/Admin.php';
 require_once __DIR__ . '/src/Command.php';
-
-// The plugin's translations, from languages/ — those in wp-content/languages/plugins/ come first.
-add_action('init', static function (): void {
-    load_plugin_textdomain('cipi-cache', false, dirname(plugin_basename(__FILE__)) . '/languages');
-});
 
 add_action('plugins_loaded', static function (): void {
     $app = (string) apply_filters('cipi_cache_app', Cipi\Cache\Purger::detectApp());

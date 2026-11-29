@@ -17,7 +17,7 @@ fi
 
 rm -rf build cipi-cache.zip
 mkdir -p build/cipi-cache
-cp -r cipi-cache.php readme.txt README.md LICENSE src languages build/cipi-cache/
+cp -r cipi-cache.php readme.txt README.md LICENSE src build/cipi-cache/
 (cd build && zip -qr -X ../cipi-cache.zip cipi-cache)
 rm -rf build
 
