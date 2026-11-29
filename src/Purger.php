@@ -30,7 +30,7 @@ final class Purger
 
     private bool $everything = false;
 
-    /** @var list<string> why, for the log */
+    /** @var list<string|list<string>> why, for the log: a string, or a code and what it is about (see Reason) */
     private array $reasons = [];
 
     /** @var callable(list<string>): array{0: int, 1: string} runs the command: [exit code, output] */
@@ -50,32 +50,47 @@ final class Purger
         return $this->app;
     }
 
-    /** One page, a prefix, or a URL; anything else is dropped. */
-    public function add(string $page, string $reason = ''): void
+    /**
+     * One page, a prefix, or a URL; anything else is dropped.
+     *
+     * @param  string|list<string>  $reason  a string, or Reason::of(…)
+     */
+    public function add(string $page, string|array $reason = ''): void
     {
         $page = self::normalize($page);
         if ($page === null) {
             return;
         }
         $this->pages[$page] = true;
-        if ($reason !== '' && count($this->reasons) < 20) {
-            $this->reasons[] = $reason;
-        }
+        $this->remember($reason);
     }
 
-    /** @param  iterable<string>  $pages */
-    public function addMany(iterable $pages, string $reason = ''): void
+    /**
+     * @param  iterable<string>  $pages
+     * @param  string|list<string>  $reason  a string, or Reason::of(…)
+     */
+    public function addMany(iterable $pages, string|array $reason = ''): void
     {
         foreach ($pages as $page) {
             $this->add((string) $page, $reason);
         }
     }
 
-    /** Every page of the app: a menu, a widget, the theme — what is on every page. */
-    public function everything(string $reason = ''): void
+    /**
+     * Every page of the app: a menu, a widget, the theme — what is on every page.
+     *
+     * @param  string|list<string>  $reason  a string, or Reason::of(…)
+     */
+    public function everything(string|array $reason = ''): void
     {
         $this->everything = true;
-        if ($reason !== '') {
+        $this->remember($reason);
+    }
+
+    /** @param  string|list<string>  $reason */
+    private function remember(string|array $reason): void
+    {
+        if ($reason !== '' && $reason !== [] && count($this->reasons) < 20 && ! in_array($reason, $this->reasons, true)) {
             $this->reasons[] = $reason;
         }
     }
@@ -102,13 +117,13 @@ final class Purger
     /**
      * Asks Cipi to purge what was collected, and forgets it.
      *
-     * @return array{ok: bool, everything: bool, pages: list<string>, output: string, reasons: list<string>}
+     * @return array{ok: bool, everything: bool, pages: list<string>, output: string, reasons: list<string|list<string>>}
      */
     public function flush(): array
     {
         $pages = $this->pages();
         $everything = $this->wantsEverything();
-        $reasons = array_values(array_unique($this->reasons));
+        $reasons = $this->reasons;
         $this->pages = [];
         $this->everything = false;
         $this->reasons = [];

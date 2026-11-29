@@ -137,10 +137,12 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\Purger;
+    use Cipi\Cache\Reason;
     use Cipi\Cache\Rules;
     use Cipi\Cache\Settings;
 
     require __DIR__ . '/../src/Purger.php';
+    require __DIR__ . '/../src/Reason.php';
     require __DIR__ . '/../src/Rules.php';
     require __DIR__ . '/../src/Settings.php';
     require __DIR__ . '/../src/Hooks.php';
@@ -237,7 +239,8 @@ namespace Cipi\Cache\Tests {
     $ok(count($ran) === 1 && array_slice($ran[0], 0, 4) === ['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog'] && in_array('/hello-world/*', $ran[0], true), 'at shutdown: one sudo -n call, the app, then the pages');
     $ok(count($ran[0]) === count(array_unique($ran[0])), 'each page once, though two hooks named it');
     $log = $settings->log();
-    $ok($log[0]['ok'] === true && $log[0]['count'] === count($ran[0]) - 4 && str_contains(implode(' ', $log[0]['reasons']), 'post hello-world updated'), 'the purge is in the log, with why');
+    $ok($log[0]['ok'] === true && $log[0]['count'] === count($ran[0]) - 4 && $log[0]['reasons'] === [['post_updated', 'post', 'hello-world']], 'the purge is in the log, with why: a code, once though two hooks gave it');
+    $ok(Reason::labels($log[0]['reasons']) === 'Updated: Post “hello-world”', 'why is put into words when shown, with the name of the post type');
 
     $ran = [];
     do_action('transition_post_status', 'draft', 'draft', $w['posts'][11]);
@@ -309,7 +312,8 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $log = $settings->log();
     $ok(count($ran) === 1 && count($ran[0]) === 4, 'plugins activated or deactivated: every page, once for all of them');
-    $ok($log[0]['reasons'] === ['plugin contact-form/contact-form.php activated', 'plugin seo/seo.php activated', 'plugin old-slider/old-slider.php deactivated'], 'the log says which plugins, and whether on or off');
+    $ok($log[0]['reasons'] === [['plugin_activated', 'contact-form/contact-form.php'], ['plugin_activated', 'seo/seo.php'], ['plugin_deactivated', 'old-slider/old-slider.php']], 'the log says which plugins, and whether on or off');
+    $ok(Reason::labels($log[0]['reasons']) === 'Plugin activated: contact-form/contact-form.php; Plugin activated: seo/seo.php; Plugin deactivated: old-slider/old-slider.php', 'in words');
 
     echo "--- settings\n";
     $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/']];
@@ -363,7 +367,6 @@ namespace Cipi\Cache\Tests {
 
     echo "--- the admin's words\n";
     $ok(Admin::pages(1) === '1 page' && Admin::pages(0) === '0 pages' && Admin::pages(3) === '3 pages', 'a number of pages reads as English: 1 page, 3 pages');
-    // The plugin is in English, as the rest of Cipi: nothing goes through a text domain, and no translation ships.
     $translated = [];
     foreach (array_merge([__DIR__ . '/../cipi-cache.php'], (array) glob(__DIR__ . '/../src/*.php')) as $file) {
         if (preg_match('/\b(?:__|_e|_n|_x|_ex|_nx|esc_html__|esc_html_e|esc_attr__|esc_attr_e|load_plugin_textdomain)\s*\(/', (string) file_get_contents($file))) {
@@ -371,6 +374,20 @@ namespace Cipi\Cache\Tests {
         }
     }
     $ok($translated === [] && ! is_dir(__DIR__ . '/../languages'), 'English only: no translation calls in the code, no languages/ in the plugin');
+
+    // Why, in the log.
+    $ok(Reason::label('wp cipi-cache purge --all') === 'wp cipi-cache purge --all', 'a reason that is a string (a command, an old log) is shown as it is');
+    $ok(Reason::label(['option', 'blogname']) === 'Setting changed: blogname', 'a code with what it is about');
+    $ok(Reason::label(['term_deleted', 'category', 'news']) === 'Deleted: Category “news”', 'a built-in taxonomy is shown in English');
+    $ok(Reason::label(['term_deleted', 'custom_taxonomy', 'news']) === 'Deleted: custom_taxonomy “news”', 'a custom taxonomy uses its name');
+    $ok(Reason::label(['post_updated', 'gone', 'x']) === 'Updated: gone “x”', 'a post type that is gone: its name');
+    $ok(Reason::label(['some_future_code', 'a']) === 'some_future_code a', 'an unknown code: shown as it was saved');
+    $ok(Reason::label(['post_updated']) === 'post_updated', 'a code missing what it is about: no error');
+    $ok(Reason::label(42) === '' && Reason::labels(['by hand', ['by_hand'], 42]) === 'by hand; Purged by hand', 'anything else: nothing, and the rest of the row is kept');
+    $p = new Purger('blog', fn (array $a) => [0, '']);
+    $p->addMany(['/a/', '/b/', '/c/'], Reason::of('comment', 'x'));
+    $p->everything(Reason::of('menu_updated'));
+    $ok($p->flush()['reasons'] === [['comment', 'x'], ['menu_updated']], 'each reason once, in the order it came');
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
