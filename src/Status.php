@@ -18,6 +18,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class Status
 {
     /** Cipi answered: data() is how the cache is set up. */

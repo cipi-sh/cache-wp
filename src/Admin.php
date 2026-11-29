@@ -7,6 +7,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class Admin
 {
     public const CAP = 'manage_options';
@@ -123,7 +127,8 @@ final class Admin
                 ? (str_contains($result['output'], 'is off') ? 'Cipi answers, and the page cache of this app is off: turn it on with sudo cipi cache ' . $this->purger->app() . ' on (or from the Cipi panel).' : 'Cipi answers: this site can purge its pages.')
                 : 'Cipi could not be reached: ' . $result['output'];
         } elseif ($result['ok']) {
-            $text = $result['everything'] ? 'Every cached page was purged.' : self::pages(count($result['pages'])) . ' purged from the cache.';
+            $text = $result['everything'] ? 'Every cached page was purged.'
+                : (($result['sites'] ?? []) !== [] && count($result['pages']) === count($result['sites']) ? 'Every cached page of this site was purged.' : self::pages(count($result['pages'])) . ' purged from the cache.');
         } else {
             $text = 'The cache could not be purged: ' . $result['output'];
         }
@@ -195,7 +200,7 @@ final class Admin
                         <tr>
                             <td><?php echo esc_html(wp_date('Y-m-d H:i:s', (int) $row['time'])); ?></td>
                             <td><?php echo esc_html(Reason::labels((array) $row['reasons'])); ?></td>
-                            <td><?php echo esc_html($row['everything'] ? 'every page' : self::loggedPages($row)); ?></td>
+                            <td><?php echo esc_html($row['everything'] ? 'every page' : (! empty($row['sites']) && (int) $row['sites'] === (int) $row['count'] ? 'every page of this site' : self::loggedPages($row))); ?></td>
                             <td><?php echo ($row['ok'] ? '' : '<strong>failed:</strong> ') . esc_html((string) $row['output']); ?></td>
                         </tr>
                     <?php } ?>

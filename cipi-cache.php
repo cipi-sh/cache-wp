@@ -25,15 +25,23 @@ require_once __DIR__ . '/src/Status.php';
 require_once __DIR__ . '/src/Rules.php';
 require_once __DIR__ . '/src/Settings.php';
 require_once __DIR__ . '/src/Hooks.php';
+require_once __DIR__ . '/src/NoCache.php';
+require_once __DIR__ . '/src/PageCacheTest.php';
 require_once __DIR__ . '/src/Admin.php';
 require_once __DIR__ . '/src/Command.php';
 
 add_action('plugins_loaded', static function (): void {
     $app = (string) apply_filters('cipi_cache_app', Cipi\Cache\Purger::detectApp());
-    $purger = new Cipi\Cache\Purger($app);
+    // A multisite's sites share the app and its cache: "every page" is every
+    // page of the site WordPress is on — https://shop.example.com/* — asked
+    // when the change happens, since a request can move between sites.
+    $site = is_multisite() ? static fn (): string => Cipi\Cache\Rules::path(home_url('/')) . '*' : null;
+    $purger = new Cipi\Cache\Purger($app, null, $site);
     $settings = new Cipi\Cache\Settings();
 
     (new Cipi\Cache\Hooks($purger, $settings))->register();
+    (new Cipi\Cache\NoCache())->register();
+    (new Cipi\Cache\PageCacheTest())->register();
     (new Cipi\Cache\Admin($purger, $settings))->register();
     if (defined('WP_CLI') && WP_CLI) {
         WP_CLI::add_command('cipi-cache', new Cipi\Cache\Command($purger, $settings));
@@ -48,7 +56,7 @@ add_action('plugins_loaded', static function (): void {
 
 /**
  * Purge pages from code: paths (/x/), prefixes (/x/*) or URLs of the site.
- * Pass true to purge every page.
+ * Pass true to purge every page — of this site, on a multisite.
  *
  * @param  list<string>|string|true  $pages
  */

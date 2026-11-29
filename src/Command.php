@@ -4,11 +4,15 @@
  *
  *   wp cipi-cache purge /hello-world/ '/category/news/*'
  *   wp cipi-cache purge --post=123
- *   wp cipi-cache purge --all
+ *   wp cipi-cache purge --all                 (a multisite: this site; --network: every site)
  *   wp cipi-cache status
  */
 
 namespace Cipi\Cache;
+
+if (! defined('ABSPATH')) {
+    exit;
+}
 
 final class Command
 {
@@ -28,12 +32,17 @@ final class Command
      * [--all]
      * : Every page of the site.
      *
+     * [--network]
+     * : On a multisite: every page of every site (the whole app).
+     *
      * @param  list<string>  $args
      * @param  array<string, string>  $assoc
      */
     public function purge(array $args, array $assoc): void
     {
-        if (isset($assoc['all'])) {
+        if (isset($assoc['network'])) {
+            $this->purger->everything('wp cipi-cache purge --network', true);
+        } elseif (isset($assoc['all'])) {
             $this->purger->everything('wp cipi-cache purge --all');
         }
         if (isset($assoc['post'])) {
@@ -50,7 +59,7 @@ final class Command
             $this->purger->add($page, 'wp cipi-cache purge');
         }
         if (! $this->purger->pending()) {
-            \WP_CLI::error('Nothing to purge: name a page, --post=<id> or --all');
+            \WP_CLI::error('Nothing to purge: name a page, --post=<id>, --all or --network');
         }
         $pages = $this->purger->pages();
         $result = $this->purger->flush();

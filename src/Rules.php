@@ -14,6 +14,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class Rules
 {
     /** @return list<string> the pages a post is on — its own first */

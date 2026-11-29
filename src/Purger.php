@@ -16,6 +16,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class Purger
 {
     public const HELPER = '/usr/local/bin/cipi-cache-clear';
@@ -31,19 +35,29 @@ final class Purger
 
     private bool $everything = false;
 
+    /** @var array<string, true> on a multisite: the sites whose every page goes, each as one prefix */
+    private array $sites = [];
+
     /** @var list<string|list<string>> why, for the log: a string, or a code and what it is about (see Reason) */
     private array $reasons = [];
 
     /** @var callable(list<string>): array{0: int, 1: string} runs the command: [exit code, output] */
     private $runner;
 
+    /** @var (callable(): ?string)|null on a multisite: every page of the site a change is on, as one prefix */
+    private $site;
+
     /**
      * @param  string  $app  the app's name on the server (its Linux user)
      * @param  callable|null  $runner  for tests; the default runs the command with proc_open or exec
+     * @param  callable|null  $site  on a multisite: gives `https://shop.example.com/*`, every page of the
+     *                               site WordPress is on when it is called (the sites share one Cipi app,
+     *                               and one cache); null on a single site
      */
-    public function __construct(private string $app, ?callable $runner = null)
+    public function __construct(private string $app, ?callable $runner = null, ?callable $site = null)
     {
         $this->runner = $runner ?? [self::class, 'run'];
+        $this->site = $site;
     }
 
     public function app(): string
@@ -78,14 +92,36 @@ final class Purger
     }
 
     /**
-     * Every page of the app: a menu, a widget, the theme — what is on every page.
+     * Every page: a menu, a widget, the theme — what is on every page. Of the
+     * app; on a multisite, of the site the change is on, unless $network.
      *
      * @param  string|list<string>  $reason  a string, or Reason::of(…)
      */
-    public function everything(string|array $reason = ''): void
+    public function everything(string|array $reason = '', bool $network = false): void
     {
-        $this->everything = true;
+        // On a multisite the sites share the app's cache: a menu saved on one
+        // site is every page of that site, not of the others. $network is for
+        // what changes them all — an update, a plugin activated for the network.
+        $scope = $network ? null : $this->siteScope();
+        if ($scope !== null) {
+            $this->sites[$scope] = true;
+        } else {
+            $this->everything = true;
+        }
         $this->remember($reason);
+    }
+
+    /** Every page of the site WordPress is on now, as one prefix — null on a single site. */
+    private function siteScope(): ?string
+    {
+        if ($this->site === null) {
+            return null;
+        }
+        $scope = ($this->site)();
+        $scope = is_string($scope) ? self::normalize($scope) : null;
+
+        // A prefix on a host of its own, or nothing: never a bare "/*", which is every site.
+        return $scope !== null && str_ends_with($scope, '*') && preg_match('#^https?://#', $scope) ? $scope : null;
     }
 
     /** @param  string|list<string>  $reason */
@@ -113,7 +149,7 @@ final class Purger
 
     public function pending(): bool
     {
-        return $this->everything || $this->pages !== [];
+        return $this->everything || $this->sites !== [] || $this->pages !== [];
     }
 
     /** @return list<string> */
@@ -125,27 +161,52 @@ final class Purger
         return $pages;
     }
 
+    /** Whether what was collected is every page of the app. */
     public function wantsEverything(): bool
     {
-        return $this->everything || count($this->pages) > self::CLEAR_ABOVE;
+        return $this->everything || (count($this->pages) > self::CLEAR_ABOVE && $this->siteScope() === null);
     }
 
     /**
      * Asks Cipi to purge what was collected, and forgets it.
      *
-     * @return array{ok: bool, everything: bool, pages: list<string>, output: string, reasons: list<string|list<string>>}
+     * `everything`: every page of the app. `sites`: on a multisite, the sites
+     * whose every page went (each a prefix, also in `pages`).
+     *
+     * @return array{ok: bool, everything: bool, sites: list<string>, pages: list<string>, output: string, reasons: list<string|list<string>>}
      */
     public function flush(): array
     {
         $pages = $this->pages();
         $everything = $this->wantsEverything();
+        $sites = array_keys($this->sites);
+        if (! $everything && count($pages) > self::CLEAR_ABOVE && ($scope = $this->siteScope()) !== null && ! in_array($scope, $sites, true)) {
+            // Past that many pages one clear is cheaper: of this site, on a multisite.
+            $sites[] = $scope;
+        }
+        if ($everything) {
+            $sites = [];
+        } elseif ($sites !== []) {
+            // A site that goes whole takes its pages along: they are not sent again.
+            $pages = array_values(array_filter($pages, static function (string $page) use ($sites): bool {
+                foreach ($sites as $site) {
+                    if (str_starts_with($page, substr($site, 0, -1))) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }));
+            $pages = array_merge($sites, $pages);
+        }
         $reasons = $this->reasons;
         $this->pages = [];
+        $this->sites = [];
         $this->everything = false;
         $this->reasons = [];
 
         if (! self::validApp($this->app)) {
-            return ['ok' => false, 'everything' => $everything, 'pages' => $pages, 'output' => "Not an app name: '{$this->app}'", 'reasons' => $reasons];
+            return ['ok' => false, 'everything' => $everything, 'sites' => $sites, 'pages' => $pages, 'output' => "Not an app name: '{$this->app}'", 'reasons' => $reasons];
         }
 
         $outputs = [];
@@ -157,7 +218,7 @@ final class Purger
             $ok = $ok && $code === 0;
         }
 
-        return ['ok' => $ok, 'everything' => $everything, 'pages' => $everything ? [] : $pages, 'output' => implode("\n", array_filter($outputs)), 'reasons' => $reasons];
+        return ['ok' => $ok, 'everything' => $everything, 'sites' => $sites, 'pages' => $everything ? [] : $pages, 'output' => implode("\n", array_filter($outputs)), 'reasons' => $reasons];
     }
 
     /**

@@ -6,6 +6,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class Settings
 {
     public const OPTION = 'cipi_cache';
@@ -79,6 +83,7 @@ final class Settings
             'time' => time(),
             'ok' => $result['ok'],
             'everything' => $result['everything'],
+            'sites' => count($result['sites'] ?? []),
             'pages' => array_slice($result['pages'], 0, 30),
             'count' => count($result['pages']),
             'output' => mb_substr($result['output'], 0, 500),

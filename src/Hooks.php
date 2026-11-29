@@ -21,6 +21,10 @@
 
 namespace Cipi\Cache;
 
+if (! defined('ABSPATH')) {
+    exit;
+}
+
 final class Hooks
 {
     /** Options whose change shows on every page. */
@@ -66,15 +70,17 @@ final class Hooks
             'save_post_wp_template_part' => 'template_part_saved',
             'save_post_wp_global_styles' => 'global_styles_saved',
             'save_post_wp_navigation' => 'navigation_saved',
-            'upgrader_process_complete' => 'upgrade',
         ];
         foreach ($everywhere as $hook => $code) {
             add_action($hook, fn () => $this->purger->everything(Reason::of($code)));
         }
+        // The files of WordPress, of a plugin or of a theme: on a multisite every site runs them.
+        add_action('upgrader_process_complete', fn () => $this->purger->everything(Reason::of('upgrade'), true));
         add_action('updated_option', [$this, 'onOption'], 10, 1);
         // A plugin turned on or off can change every page: its scripts, styles, widgets, shortcodes.
-        add_action('activated_plugin', fn (string $plugin) => $this->purger->everything(Reason::of('plugin_activated', $plugin)));
-        add_action('deactivated_plugin', fn (string $plugin) => $this->purger->everything(Reason::of('plugin_deactivated', $plugin)));
+        // For one site of a multisite, that site; for the network, every site.
+        add_action('activated_plugin', fn (string $plugin, $network = false) => $this->purger->everything(Reason::of('plugin_activated', $plugin), (bool) $network), 10, 2);
+        add_action('deactivated_plugin', fn (string $plugin, $network = false) => $this->purger->everything(Reason::of('plugin_deactivated', $plugin), (bool) $network), 10, 2);
 
         // WooCommerce: stock and price change without the product being saved.
         foreach (['woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status'] as $hook) {

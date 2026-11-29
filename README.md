@@ -66,6 +66,14 @@ sudo /usr/local/bin/cipi-cache-clear blog --status     # one line of JSON; nothi
 
 What needs a look is in bold: the cache off, memory asked for and not mounted, the app suspended. A Cipi from before `--status` says on or off and nothing more: the plugin shows that, and `sudo cipi self-update`.
 
+## Pages that ask not to be cached
+
+WooCommerce and many plugins define `DONOTCACHEPAGE` on a page that must not be cached: a form with a one-time token, a page made for one visitor. Page cache plugins read it in PHP; nginx cannot. So the plugin holds the page from `template_redirect` and, if the constant is defined by the time it is sent — even by a shortcode or the footer — sends WordPress's no-cache headers with it (`Cache-Control: no-store, private…`). Cipi never keeps such a response: the page is made by PHP for every visitor. To turn it off: `add_filter('cipi_cache_donotcachepage', '__return_false');`
+
+Such a page says so, in a header of its own: `curl -sI https://example.com/page/ | grep -i x-cipi-cache` → `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`. When every page of a site says it, a plugin defines the constant everywhere, and the cache is off without anything having turned it off: that header is where it shows.
+
+The constant is one way to keep a page out. What nginx cannot know is that a page differs from visitor to visitor without a cookie it has heard of — a price by country, a language by browser, an A/B test, a cookie of your own: such a page, cached, is one visitor's version given to the others. Define `DONOTCACHEPAGE` on it, send `Cache-Control: private` (`nocache_headers()`), or keep its path out on the server: `sudo cipi cache blog exclude add '/pricing*'`. The same for a landing page that reads `utm_…` or `gclid` in PHP: a link with tracking parameters shares one cached copy, made for the first click.
+
 ## Settings
 
 **Tools → Cipi Cache**:
@@ -82,7 +90,8 @@ The toolbar has **Purge this page** and **Purge every page**; the lists of posts
 ```bash
 wp cipi-cache purge /hello-world/ '/category/news/*'
 wp cipi-cache purge --post=123          # the pages that post is on
-wp cipi-cache purge --all
+wp cipi-cache purge --all               # every page of the site
+wp cipi-cache purge --network           # a multisite: every page of every site
 wp cipi-cache status                    # the app, whether Cipi answers, how the cache is set up, the last purges
 ```
 
@@ -100,7 +109,7 @@ Excluded: /cart* /feed
 
 ```php
 cipi_cache_purge(['/landing/', '/events/*']);   // purged with the rest, at the end of the request
-cipi_cache_purge(true);                          // every page
+cipi_cache_purge(true);                          // every page (of this site, on a multisite)
 
 // More pages for a post: a custom listing that shows it
 add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
@@ -111,11 +120,15 @@ add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
 }, 10, 2);
 ```
 
-Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name).
+Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`).
 
 ## Multisite
 
-Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a change on one site leaves the cache of the others. Every site's domain has to be a domain or an alias of the same Cipi app.
+The sites of a network are one Cipi app, with one cache. Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a change on one site leaves the cache of the others — and so does what is on every page of one site: a menu, its theme, its widgets, *Purge every page*, `cipi_cache_purge(true)` purge **every page of that site** (`https://shop.example.com/*`), not of the network. A site's administrator cannot empty the cache of the others.
+
+Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`.
+
+Every site's domain has to be a domain or an alias of the same Cipi app. In a network in sub-folders the main site's pages are a prefix of the others' (`https://example.com/*`): its *every page* takes theirs along.
 
 ## Troubleshooting
 
@@ -126,6 +139,8 @@ Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a c
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
+| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Tools → Cipi Cache → Never cached**) |
+| Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements
 
