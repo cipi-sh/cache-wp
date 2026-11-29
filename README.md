@@ -177,7 +177,7 @@ A class goes in `src/`, one per file, named as the file (`Cipi\Cache\NoCache` �
 
 ## Releasing
 
-Set the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`), `readme.txt` (`Stable tag`) and `CHANGELOG.md`, then push a tag with that version — `1.2.3`, or `v1.2.3`. The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder with its autoloader, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
+Set the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`), `readme.txt` (`Stable tag`) and `CHANGELOG.md`, then push a tag with that version — `1.2.3`, or `v1.2.3`. The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder with its autoloader and its page as `assets/` holds it, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
 
 ## License
 
