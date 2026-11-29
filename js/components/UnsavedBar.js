@@ -1,0 +1,57 @@
+import { Button } from '@wordpress/components';
+import { createPortal, useEffect } from '@wordpress/element';
+
+/**
+ * The bar that comes up as soon as a setting changes: what is not saved yet,
+ * and the two ways out. While it is there, leaving the page asks first.
+ *
+ * @param {Object}     props
+ * @param {boolean}    props.saving
+ * @param {() => void} props.onUndo
+ * @param {() => void} props.onSave
+ */
+export default function UnsavedBar( { saving, onUndo, onSave } ) {
+	useEffect( () => {
+		const ask = ( event ) => {
+			event.preventDefault();
+			// Older browsers show the dialog only when a value is returned.
+			event.returnValue = '';
+		};
+		window.addEventListener( 'beforeunload', ask );
+		return () => window.removeEventListener( 'beforeunload', ask );
+	}, [] );
+
+	return createPortal(
+		<div
+			className="cipi-unsaved"
+			role="region"
+			aria-label={ 'Unsaved changes' }
+		>
+			<span className="cipi-unsaved__text">
+				<span className="cipi-unsaved__dot" aria-hidden="true" />
+				{ 'Unsaved changes' }
+			</span>
+			<div className="cipi-unsaved__actions">
+				<Button
+					__next40pxDefaultSize
+					variant="tertiary"
+					className="cipi-unsaved__undo"
+					onClick={ onUndo }
+					disabled={ saving }
+				>
+					{ 'Undo' }
+				</Button>
+				<Button
+					__next40pxDefaultSize
+					variant="primary"
+					onClick={ onSave }
+					isBusy={ saving }
+					disabled={ saving }
+				>
+					{ 'Save changes' }
+				</Button>
+			</div>
+		</div>,
+		document.body
+	);
+}

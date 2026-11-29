@@ -1,0 +1,544 @@
+/*
+ * The Cipi Cache page. WordPress's components bring their own look;
+ * this lays them out.
+ */
+
+.cipi-cache-wrap {
+	margin: 0 0 0 -20px;
+}
+
+.cipi-header {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 24px;
+	align-items: center;
+	justify-content: space-between;
+	padding: 16px 32px;
+	background: #fff;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.cipi-header__title {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+}
+
+.cipi-header__title h2 {
+	margin: 0;
+	font-size: 20px;
+	font-weight: 600;
+}
+
+.cipi-header__logo {
+	width: 32px;
+	height: 32px;
+}
+
+.cipi-header__logo .is-ink {
+	fill: #14201a;
+}
+
+.cipi-header__logo .is-signal {
+	fill: #84cc16;
+}
+
+.cipi-header__logo .is-prompt {
+	stroke: #14201a;
+}
+
+.cipi-header__logo .is-prompt-fill {
+	fill: #14201a;
+}
+
+.cipi-header__version {
+	padding: 2px 8px;
+	border-radius: 10px;
+	background: #f0f0f1;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.cipi-header__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.cipi-body {
+	max-width: 1200px;
+	padding: 24px 32px 48px;
+}
+
+.cipi-body > .components-notice {
+	margin: 0 0 16px;
+}
+
+.cipi-intro {
+	max-width: 760px;
+	margin: 0 0 24px;
+	color: #50575e;
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.cipi-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+	gap: 24px;
+	align-items: start;
+	margin-bottom: 24px;
+}
+
+.cipi-card.components-card {
+	border-radius: 8px;
+	overflow: hidden;
+}
+
+.cipi-card h3 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+/* Status: term on the left, value on the right. */
+.cipi-facts {
+	margin: 0;
+}
+
+.cipi-facts__row {
+	display: grid;
+	grid-template-columns: 140px 1fr;
+	gap: 16px;
+	padding: 10px 0;
+	border-top: 1px solid #f0f0f1;
+}
+
+.cipi-facts__row:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.cipi-facts dt {
+	color: #50575e;
+}
+
+.cipi-facts dd {
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.cipi-warning {
+	margin: 6px 0 0;
+	color: #b32d2e;
+}
+
+.cipi-badge {
+	display: inline-flex;
+	gap: 6px;
+	align-items: baseline;
+	padding: 2px 10px;
+	border-radius: 12px;
+	font-size: 12px;
+	line-height: 1.6;
+	background: #f0f0f1;
+	color: #1e1e1e;
+}
+
+.cipi-badge::before {
+	content: "";
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentcolor;
+	transform: translateY(-1px);
+}
+
+.cipi-badge.is-success {
+	background: #edfaef;
+	color: #00701a;
+}
+
+.cipi-badge.is-warning {
+	background: #fcf9e8;
+	color: #8a6100;
+}
+
+.cipi-badge.is-error {
+	background: #fcf0f1;
+	color: #b32d2e;
+}
+
+.cipi-badge.is-neutral {
+	color: #50575e;
+}
+
+/* Settings */
+.cipi-settings > * + * {
+	margin-top: 24px;
+}
+
+.cipi-always textarea {
+	font-family: Menlo, Consolas, monaco, monospace;
+}
+
+
+/*
+ * The bar of unsaved changes: at the bottom, in the middle of the column
+ * of cards (.cipi-body: at most 1264px with its padding, from the admin
+ * menu, which is 160px wide, 36px folded, gone on a phone).
+ */
+.cipi-unsaved {
+	position: fixed;
+	bottom: 24px;
+	left: calc(160px + min(100% - 160px, 1264px) / 2);
+	z-index: 100000;
+	display: flex;
+	gap: 24px;
+	align-items: center;
+	padding: 8px 8px 8px 16px;
+	border-radius: 8px;
+	background: #1e1e1e;
+	color: #fff;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+	transform: translateX(-50%);
+	animation: cipi-unsaved-in 0.16s ease-out;
+}
+
+.folded .cipi-unsaved {
+	left: calc(36px + min(100% - 36px, 1264px) / 2);
+}
+
+.cipi-unsaved__text {
+	display: inline-flex;
+	gap: 8px;
+	align-items: center;
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.cipi-unsaved__dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #f0b849;
+}
+
+.cipi-unsaved__actions {
+	display: flex;
+	gap: 8px;
+}
+
+.cipi-unsaved .cipi-unsaved__undo.components-button {
+	color: #fff;
+}
+
+.cipi-unsaved .cipi-unsaved__undo.components-button:hover:not(:disabled) {
+	background: rgba(255, 255, 255, 0.1);
+	color: #fff;
+}
+
+@keyframes cipi-unsaved-in {
+
+	from {
+		opacity: 0;
+		transform: translate(-50%, 8px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	.cipi-unsaved {
+		animation: none;
+	}
+}
+
+/* Log */
+.cipi-log .components-card__header {
+	justify-content: flex-start;
+	gap: 8px;
+}
+
+.cipi-count {
+	padding: 0 8px;
+	border-radius: 10px;
+	background: #f0f0f1;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.cipi-empty {
+	margin: 0;
+	color: #50575e;
+}
+
+.cipi-table-wrap {
+	overflow-x: auto;
+}
+
+.cipi-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.cipi-table th,
+.cipi-table td {
+	padding: 12px 16px;
+	text-align: left;
+	vertical-align: top;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.cipi-table th {
+	color: #50575e;
+	font-size: 11px;
+	font-weight: 500;
+	text-transform: uppercase;
+	background: #f6f7f7;
+}
+
+.cipi-table th:first-child,
+.cipi-table td:first-child {
+	padding-left: 24px;
+}
+
+.cipi-table th:last-child,
+.cipi-table td:last-child {
+	padding-right: 24px;
+}
+
+.cipi-table tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.cipi-table tbody tr:hover {
+	background: #f6f7f7;
+}
+
+.cipi-table__state {
+	width: 8px;
+	padding-right: 0 !important;
+}
+
+.cipi-table__when {
+	white-space: nowrap;
+	color: #50575e;
+	font-variant-numeric: tabular-nums;
+}
+
+.cipi-table__pages {
+	font-family: Menlo, Consolas, monaco, monospace;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.cipi-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-top: 6px;
+	border-radius: 50%;
+}
+
+.cipi-dot.is-success {
+	background: #00a32a;
+}
+
+.cipi-dot.is-error {
+	background: #d63638;
+}
+
+/* The page cache: how Cipi caches the site, with the commands. */
+.cipi-page-cache {
+	margin-bottom: 24px;
+}
+
+.cipi-card__intro {
+	margin: 0;
+	color: #50575e;
+}
+
+.cipi-table--cache tbody th {
+	width: 160px;
+	color: #50575e;
+	font-size: 13px;
+	font-weight: 400;
+	text-transform: none;
+	background: none;
+}
+
+.cipi-table__commands code {
+	display: block;
+	width: fit-content;
+	margin: 0 0 4px;
+	white-space: nowrap;
+}
+
+.cipi-table__commands code:last-child {
+	margin-bottom: 0;
+}
+
+/* The first command on the line of its name (its padding lowered it). */
+.cipi-table__commands code:first-child {
+	margin-top: -2.5px;
+}
+
+.cipi-hint {
+	display: block;
+	color: #50575e;
+}
+
+.cipi-snackbars {
+	position: fixed;
+	bottom: 24px;
+	left: 184px;
+	z-index: 100000;
+}
+
+.folded .cipi-snackbars {
+	left: 60px;
+}
+
+@media (max-width: 782px) {
+
+	.cipi-cache-wrap {
+		margin-left: -10px;
+	}
+
+	.cipi-header,
+	.cipi-body {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+
+	.cipi-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.cipi-facts__row {
+		grid-template-columns: 1fr;
+		gap: 4px;
+	}
+
+	.cipi-snackbars {
+		left: 16px;
+		right: 16px;
+	}
+
+	/* On a phone: the words above, the two buttons side by side below. */
+	.cipi-unsaved {
+		right: 16px;
+		left: 16px;
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 12px 8px 8px;
+		transform: none;
+	}
+
+	.cipi-unsaved__text {
+		width: 100%;
+		padding: 0 8px;
+	}
+
+	.cipi-unsaved__actions {
+		width: 100%;
+	}
+
+	.cipi-unsaved__actions .components-button {
+		flex: 1;
+		justify-content: center;
+	}
+
+	@keyframes cipi-unsaved-in {
+
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+	}
+
+	/* The log: one block per purge, each value under its name. */
+	.cipi-table thead {
+		display: none;
+	}
+
+	.cipi-table th:first-child,
+	.cipi-table td:first-child,
+	.cipi-table th:last-child,
+	.cipi-table td:last-child {
+		padding-left: 0;
+		padding-right: 0;
+	}
+
+	.cipi-table tr {
+		display: block;
+		position: relative;
+		padding: 12px 24px 12px 40px;
+		border-bottom: 1px solid #f0f0f1;
+	}
+
+	.cipi-table td {
+		display: block;
+		padding: 2px 0;
+		border: 0;
+	}
+
+	.cipi-table td[data-label]::before {
+		content: attr(data-label);
+		display: block;
+		color: #50575e;
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+		font-size: 11px;
+		text-transform: uppercase;
+	}
+
+	.cipi-table td + td {
+		margin-top: 6px;
+	}
+
+	.cipi-table .cipi-table__state {
+		position: absolute;
+		top: 12px;
+		left: 24px;
+		padding: 0 !important;
+	}
+
+	.cipi-table .cipi-table__state + td {
+		margin-top: 0;
+	}
+
+	/* The page cache: the name of each line above it, then its values. */
+	.cipi-table--cache tr {
+		padding-left: 24px;
+		padding-right: 24px;
+	}
+
+	.cipi-table--cache tbody th {
+		display: block;
+		width: auto;
+		padding: 0 0 4px;
+		border: 0;
+		color: #1e1e1e;
+		font-weight: 600;
+	}
+
+	.cipi-table--cache .cipi-table__commands code {
+		white-space: normal;
+	}
+
+	.cipi-table--cache .cipi-table__commands code:first-child {
+		margin-top: 0;
+	}
+
+	.cipi-nobr {
+		white-space: nowrap;
+	}
+
+	/* A line Cipi has no command for: no empty heading. */
+	.cipi-table--cache td:empty {
+		display: none;
+	}
+}

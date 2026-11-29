@@ -22,7 +22,7 @@ wp cipi-cache status               # Cipi: … file(s) purged — the connection
 
 Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-wp/releases/latest/download/cipi-cache.zip), then **Plugins → Add New → Upload Plugin**, and activate it. With Composer (Bedrock): `composer require cipi-sh/cache-wp`.
 
-**Tools → Cipi Cache → Check the connection** says whether the site reaches Cipi. That is all: there is nothing to configure.
+**Cipi Cache → Check the connection** (its own menu in wp-admin, or the toolbar) says whether the site reaches Cipi. That is all: there is nothing to configure.
 
 ## What is purged, and when
 
@@ -56,7 +56,7 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 ## How the cache is set up
 
-**Tools → Cipi Cache → The page cache** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it.
+**Cipi Cache → Settings → The page cache** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it.
 
 None of it is set in WordPress. It is the server's, and the plugin only reads it, with the command it purges with:
 
@@ -76,14 +76,17 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 
 ## Settings
 
-**Tools → Cipi Cache**:
+**Cipi Cache → Settings**, in its own menu of wp-admin:
 
 - **Purge on changes** — off, and only what you purge by hand (or code asks for) is purged.
 - **What to purge** — the pages a change touches (default), or every page on any change: simpler, and fine for a small site.
 - **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`).
-- **Last purges** — when, why, what, and what Cipi answered.
 
-The toolbar has **Purge this page** and **Purge every page**; the lists of posts and pages have **Purge from cache**.
+**Cipi Cache → Log** shows the last purges: when, why, what, and what Cipi answered.
+
+The toolbar has **Cipi Cache**, on every page of the admin and of the site, with **Settings**, **Log**, **Purge this page** and **Purge every page**; the lists of posts and pages have **Purge from cache**.
+
+The page is React with WordPress's own components (`@wordpress/components`). It saves the settings through `/wp/v2/settings`, and purges and checks through `/wp-json/cipi-cache/v1/`, for who may manage options only.
 
 ## WP-CLI
 
@@ -139,14 +142,27 @@ Every site's domain has to be a domain or an alias of the same Cipi app. In a ne
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
-| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Tools → Cipi Cache → Never cached**) |
+| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Cipi Cache → Settings → Never cached**) |
 | Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements
 
-WordPress 6.0+, PHP 8.1+, on a Cipi server whose apps can purge by page — a current Cipi (`sudo cipi self-update`).
+WordPress 6.6+, PHP 8.1+, on a Cipi server whose apps can purge by page — a current Cipi (`sudo cipi self-update`).
 
 The plugin is in English, as the rest of Cipi, whatever the language of the site.
+
+## The page in wp-admin
+
+Its source is in `js/`: React components with JSX, built with [`@wordpress/scripts`](https://developer.wordpress.org/block-editor/reference-guides/packages/packages-scripts/), as WordPress's guides do it. The `@wordpress/*` packages are not bundled: they are the scripts WordPress already has, listed by the build in `assets/page.asset.php`.
+
+```bash
+npm ci
+npm start                          # builds again on every change
+npm run build                      # js/ → assets/
+npm run lint:js && npm run lint:css
+```
+
+`assets/` is committed, built: a Composer install, and the release zip, take it as it is. CI checks that it is what `js/` builds to.
 
 ## Tests
 

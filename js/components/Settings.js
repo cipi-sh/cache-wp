@@ -1,0 +1,123 @@
+import apiFetch from '@wordpress/api-fetch';
+import {
+	Card,
+	CardBody,
+	CardHeader,
+	RadioControl,
+	TextareaControl,
+	ToggleControl,
+} from '@wordpress/components';
+import { useDispatch } from '@wordpress/data';
+import { useState } from '@wordpress/element';
+import { store as noticesStore } from '@wordpress/notices';
+
+import UnsavedBar from './UnsavedBar';
+
+const linesOf = ( text ) =>
+	text
+		.split( /\r?\n/ )
+		.map( ( line ) => line.trim() )
+		.filter( Boolean );
+
+const same = ( a, b ) => JSON.stringify( a ) === JSON.stringify( b );
+
+/**
+ * The settings, saved through WordPress's own /wp/v2/settings: the server
+ * cleans the pages, and what it kept is shown back. A change brings up the
+ * bar that saves it or undoes it (UnsavedBar).
+ *
+ * @param {Object}     props
+ * @param {Object}     props.saved   the settings as stored: { enabled, mode, always }
+ * @param {() => void} props.onSaved
+ */
+export default function Settings( { saved, onSaved } ) {
+	const [ enabled, setEnabled ] = useState( saved.enabled );
+	const [ mode, setMode ] = useState( saved.mode );
+	const [ always, setAlways ] = useState( saved.always.join( '\n' ) );
+	const [ saving, setSaving ] = useState( false );
+	const { createNotice } = useDispatch( noticesStore );
+	const value = { enabled, mode, always: linesOf( always ) };
+	const changed = ! same( value, saved );
+
+	const undo = () => {
+		setEnabled( saved.enabled );
+		setMode( saved.mode );
+		setAlways( saved.always.join( '\n' ) );
+	};
+
+	const save = () => {
+		setSaving( true );
+		apiFetch( {
+			path: '/wp/v2/settings',
+			method: 'POST',
+			data: { cipi_cache: value },
+		} )
+			.then( ( res ) => {
+				const stored = res.cipi_cache;
+				setAlways( stored.always.join( '\n' ) );
+				onSaved( stored );
+				createNotice( 'success', 'Settings saved.', {
+					type: 'snackbar',
+				} );
+			} )
+			.catch( ( err ) =>
+				createNotice(
+					'error',
+					err.message || 'The settings could not be saved.'
+				)
+			)
+			.finally( () => setSaving( false ) );
+	};
+
+	return (
+		<Card className="cipi-card">
+			<CardHeader>
+				<h3>{ 'Settings' }</h3>
+			</CardHeader>
+			<CardBody className="cipi-settings">
+				<ToggleControl
+					__nextHasNoMarginBottom
+					label={ 'Purge when content changes' }
+					checked={ enabled }
+					onChange={ setEnabled }
+				/>
+				<RadioControl
+					label={ 'What to purge' }
+					selected={ mode }
+					disabled={ ! enabled }
+					onChange={ setMode }
+					options={ [
+						{
+							value: 'smart',
+							label: 'The pages a change touches (recommended)',
+						},
+						{
+							value: 'all',
+							label: 'Every page, on any change (simple; for a small site)',
+						},
+					] }
+				/>
+				<TextareaControl
+					__nextHasNoMarginBottom
+					className="cipi-always"
+					label={ 'Also purge, every time' }
+					help={
+						<>
+							One per line: a path (<code>/shop/</code>), every
+							page under one (<code>/events/*</code>). For pages
+							that show content from elsewhere — a block of latest
+							posts on a landing page.
+						</>
+					}
+					placeholder={ '/shop/\n/events/*' }
+					rows={ 4 }
+					value={ always }
+					onChange={ setAlways }
+				/>
+			</CardBody>
+			{ ( changed || saving ) && (
+				<UnsavedBar saving={ saving } onUndo={ undo } onSave={ save } />
+			) }
+		</Card>
+	);
+}
