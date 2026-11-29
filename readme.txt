@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -35,6 +35,9 @@ The plugin is in English.
 3. Cipi Cache → Check the connection.
 
 == Changelog ==
+
+= 1.1.1 =
+* The first save of the settings, on a site that had never saved them, kept "Also purge, every time" empty, with a PHP warning ("Array to string conversion"). The pages are now kept. Saving again was the way around it.
 
 = 1.1.0 =
 * Tools → Cipi Cache shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds, the paths never cached — each with the `cipi cache` command that changes it on the server. `wp cipi-cache status` says it in one line. Needs a current Cipi (`sudo cipi self-update`).

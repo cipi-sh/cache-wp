@@ -81,7 +81,7 @@ final class Settings
     {
         $input = is_array($input) ? $input : [];
         $lines = $input['always'] ?? [];
-        $lines = is_array($lines) ? array_map('strval', $lines) : (preg_split('/\R/', (string) $lines) ?: []);
+        $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', (string) $lines) ?: []);
         $always = [];
         foreach ($lines as $line) {
             $page = Purger::normalize($line);
