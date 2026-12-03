@@ -137,8 +137,8 @@ final class Status
             $rows[] = $d['clear_on_deploy']
                 ? $row('After a deploy', 'emptied', ["{$cipi} on --no-deploy-clear"])
                 : $row('After a deploy', 'not emptied', ["{$cipi} on --deploy-clear"]);
-            // Besides what Cipi keeps out for every app.
-            $never = 'what Cipi never caches: signed-in visitors, carts, wp-admin, query strings (tracking ones apart)';
+            // Besides what Cipi keeps out for every app, listed on its own on the page.
+            $never = 'what Cipi never caches on any site (below)';
             $rows[] = $d['exclude'] === []
                 ? $row('Never cached', "no path of this site's own — only {$never}", ["{$cipi} exclude add <path>"], false, "/cart* · /feed")
                 : $row('Never cached', implode(' ', $d['exclude']) . " — and {$never}", ["{$cipi} exclude add <path>", "{$cipi} exclude remove <path>"], false, "/cart* · /feed");
