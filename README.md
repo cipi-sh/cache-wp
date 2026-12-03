@@ -58,6 +58,8 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 **Cipi Cache → Settings → The page cache** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it.
 
+Below it, **What Cipi never caches** lists what Cipi keeps out of every site, whatever its settings: signed-in visitors and carts, wp-admin and the login page, anything but GET and HEAD, query strings (tracking ones apart), a response that sets a cookie or says `private`, `no-cache` or `no-store`. Those rules are Cipi's, in nginx, and always on; a site adds its own paths with `sudo cipi cache <app> exclude add <path>`.
+
 None of it is set in WordPress. It is the server's, and the plugin only reads it, with the command it purges with:
 
 ```bash
@@ -142,7 +144,7 @@ Every site's domain has to be a domain or an alias of the same Cipi app. In a ne
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
-| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Cipi Cache → Settings → Never cached**) |
+| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Cipi Cache → Settings → Never cached**); **What Cipi never caches**, on the same page, lists the rest |
 | Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements

@@ -386,6 +386,43 @@
 	margin-top: -2.5px;
 }
 
+/* What Cipi never caches: short items, side by side. */
+.cipi-never__list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	gap: 20px 32px;
+	margin: 20px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cipi-never__list li {
+	margin: 0;
+	padding-left: 12px;
+	border-left: 2px solid #dcdcde;
+	color: #50575e;
+	line-height: 1.5;
+}
+
+.cipi-never__list strong {
+	display: block;
+	margin-bottom: 2px;
+	color: #1e1e1e;
+	font-weight: 600;
+}
+
+.cipi-never__list .cipi-nobr {
+	white-space: nowrap;
+}
+
+.cipi-never__list code {
+	display: block;
+	width: fit-content;
+	max-width: 100%;
+	margin-top: 6px;
+	font-size: 12px;
+}
+
 .cipi-hint {
 	display: block;
 	color: #50575e;
