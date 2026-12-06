@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.1.1
+Stable tag: 1.1.3
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -35,6 +35,16 @@ The plugin is in English.
 3. Cipi Cache → Check the connection.
 
 == Changelog ==
+
+= 1.1.3 =
+* Purge a path: the card of 1.1.2, named for what it takes — a page (/hello-world/), every page under one (/blog/*), or a URL of this site. The REST route takes `path` (and still `page`).
+* Multisite: a typed path is this site's, no longer that path on every site of the network; a URL of another site is refused.
+* 1.1.2's release has no zip: this one has.
+
+= 1.1.2 =
+* Cipi Cache → Settings has a card to purge one page, every page under one, or a URL of the site, by hand.
+* The log says which page was purged by hand, from the card and from the toolbar's Purge this page.
+* What Cipi never caches: a card that lists what Cipi keeps out of every site, whatever its settings, and how to add paths of your own.
 
 = 1.1.1 =
 * The first save of the settings, on a site that had never saved them, kept "Also purge, every time" empty, with a PHP warning ("Array to string conversion"). The pages are now kept. Saving again was the way around it.

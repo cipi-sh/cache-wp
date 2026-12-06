@@ -84,11 +84,13 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 - **What to purge** — the pages a change touches (default), or every page on any change: simpler, and fine for a small site.
 - **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`).
 
+**Purge a path**, on the same page, purges one path by hand — a page behind a login, a listing, a section — and leaves the rest of the cache warm: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Query strings go, as everywhere; what is not a path is refused, with why, and nothing is purged. The log says which path.
+
 **Cipi Cache → Log** shows the last purges: when, why, what, and what Cipi answered.
 
 The toolbar has **Cipi Cache**, on every page of the admin and of the site, with **Settings**, **Log**, **Purge this page** and **Purge every page**; the lists of posts and pages have **Purge from cache**.
 
-The page is React with WordPress's own components (`@wordpress/components`). It saves the settings through `/wp/v2/settings`, and purges and checks through `/wp-json/cipi-cache/v1/`, for who may manage options only.
+The page is React with WordPress's own components (`@wordpress/components`). It saves the settings through `/wp/v2/settings`, and purges and checks through `/wp-json/cipi-cache/v1/`, for who may manage options only: `POST …/purge` purges every page, or one with `{"path": "/hello-world/"}` (a `400` when it is not a path); `POST …/check` checks the connection.
 
 ## WP-CLI
 
@@ -130,6 +132,8 @@ Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$p
 ## Multisite
 
 The sites of a network are one Cipi app, with one cache. Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a change on one site leaves the cache of the others — and so does what is on every page of one site: a menu, its theme, its widgets, *Purge every page*, `cipi_cache_purge(true)` purge **every page of that site** (`https://shop.example.com/*`), not of the network. A site's administrator cannot empty the cache of the others.
+
+The same for **Purge a path**: a path is this site's (`/hello-world/` is `https://shop.example.com/hello-world/`, `/*` every page of this site), and a URL of another site of the network is refused. In a network in sub-folders, a site's paths are under its folder (`/shop/…`).
 
 Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`.
 

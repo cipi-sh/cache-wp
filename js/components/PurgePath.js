@@ -8,60 +8,61 @@ import {
 import { useState } from '@wordpress/element';
 
 /**
- * Purges one address by hand: a page, every page under one, or a URL of the
+ * Purges one path by hand: a page, every page under one, or a URL of this
  * site. The server checks it; what it does not take, it says why.
  *
  * @param {Object}                             props
- * @param {boolean}                            props.busy
- * @param {(page: string) => Promise<boolean>} props.onPurge
+ * @param {boolean}                            props.busy     this path is being purged
+ * @param {boolean}                            props.canPurge nothing is being purged
+ * @param {(path: string) => Promise<boolean>} props.onPurge
  */
-export default function PurgeAddress( { busy, onPurge } ) {
-	const [ page, setPage ] = useState( '' );
+export default function PurgePath( { busy, canPurge, onPurge } ) {
+	const [ path, setPath ] = useState( '' );
 
 	const submit = ( event ) => {
 		event.preventDefault();
-		if ( page.trim() === '' || busy ) {
+		if ( path.trim() === '' || ! canPurge ) {
 			return;
 		}
-		onPurge( page.trim() ).then( ( purged ) => purged && setPage( '' ) );
+		onPurge( path.trim() ).then( ( purged ) => purged && setPath( '' ) );
 	};
 
 	return (
 		<Card className="cipi-card">
 			<CardHeader>
-				<h3>Purge an address</h3>
+				<h3>Purge a path</h3>
 			</CardHeader>
 			<CardBody>
-				<form className="cipi-purge-address" onSubmit={ submit }>
-					<div className="cipi-purge-address__row">
+				<form className="cipi-purge-path" onSubmit={ submit }>
+					<div className="cipi-purge-path__row">
 						<TextControl
 							__nextHasNoMarginBottom
 							__next40pxDefaultSize
-							label="Address"
+							label="Path"
 							placeholder="/hello-world/"
-							value={ page }
-							onChange={ setPage }
+							value={ path }
+							onChange={ setPath }
 							autoComplete="off"
 							spellCheck={ false }
-							aria-describedby="cipi-purge-address-help"
+							aria-describedby="cipi-purge-path-help"
 						/>
 						<Button
 							__next40pxDefaultSize
 							type="submit"
 							variant="secondary"
 							isBusy={ busy }
-							disabled={ busy || page.trim() === '' }
+							disabled={ ! canPurge || path.trim() === '' }
 						>
 							Purge
 						</Button>
 					</div>
 					{ /* Below the row, so the button lines up with the field, not with its help. */ }
 					<p
-						id="cipi-purge-address-help"
+						id="cipi-purge-path-help"
 						className="components-base-control__help"
 					>
 						A page (<code>/hello-world/</code>), every page under
-						one (<code>/blog/*</code>), or a URL of the site.
+						one (<code>/blog/*</code>), or a URL of this site.
 					</p>
 				</form>
 			</CardBody>

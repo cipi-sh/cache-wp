@@ -24,6 +24,9 @@ jobs:
           php tests/run.php
 
   # The zip a release attaches builds, with the plugin where WordPress looks.
+  # Built as the version of the changelog's last entry: a changelog written
+  # for 1.2.3 with the plugin still at 1.2.2 fails here, on the push, and not
+  # later on the tag, where the release would be left without its zip.
   zip:
     runs-on: ubuntu-latest
     steps:
@@ -32,9 +35,11 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
-      - name: Build the zip
+      - name: Build the zip (the version of the changelog's last entry)
         run: |
-          scripts/build-zip.sh "$(sed -n 's/^Stable tag: //p' readme.txt)"
+          v="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n 1)"
+          [[ -n "$v" ]] || { echo "CHANGELOG.md has no version"; exit 1; }
+          scripts/build-zip.sh "$v"
 
   # The page in wp-admin: js/ is linted, and assets/ is what js/ builds to.
   # assets/ is committed, so that a Composer install from git has it too.

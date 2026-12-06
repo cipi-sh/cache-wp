@@ -1,7 +1,7 @@
 <?php
 /**
  * The REST routes of the Cipi Cache page (`cipi-cache/v1`): purge every page
- * or one address, check the connection. The settings go through WordPress's own
+ * or one path, check the connection. The settings go through WordPress's own
  * `/wp/v2/settings`. Only who may manage options gets in; the REST nonce
  * that comes with every request of the page is checked by WordPress.
  */
@@ -32,26 +32,31 @@ final class Api
             'methods' => 'POST',
             'callback' => [$this, 'purge'],
             'permission_callback' => $allowed,
-            'args' => ['page' => ['type' => 'string', 'description' => 'A path (/x/), every page under one (/x/*), or a URL of the site. Every page when left out.']],
+            'args' => ['path' => ['type' => 'string', 'description' => 'A path (/x/), every page under one (/x/*), or a URL of this site. Every page when left out.']],
         ]);
         register_rest_route(self::NAMESPACE, '/check', ['methods' => 'POST', 'callback' => [$this, 'check'], 'permission_callback' => $allowed]);
     }
 
     /**
-     * Every page, or the one address the request names (`page`).
+     * Every page, or the one path the request names (`path`).
      *
      * @param  \WP_REST_Request|null  $request
      * @return array{ok: bool, text: string, log: list<array<string, mixed>>}|\WP_Error
      */
     public function purge($request = null)
     {
-        $typed = $request ? trim((string) $request->get_param('page')) : '';
+        // `page` is what 1.1.2 called it: still taken, so a page left open across the update purges that path, not everything.
+        $typed = $request ? trim((string) ($request->get_param('path') ?? $request->get_param('page'))) : '';
         if ($typed === '') {
             $this->purger->everything(Reason::of('by_hand'));
         } else {
             $page = Purger::normalize($typed);
             if ($page === null) {
-                return new \WP_Error('cipi_cache_not_a_page', "Not an address to purge: {$typed}. Type a path (/hello-world/), every page under one (/blog/*), or a URL of the site.", ['status' => 400]);
+                return new \WP_Error('cipi_cache_not_a_path', "Not a path to purge: {$typed}. Type a path (/hello-world/), every page under one (/blog/*), or a URL of this site.", ['status' => 400]);
+            }
+            $page = self::onThisSite($page);
+            if ($page === null) {
+                return new \WP_Error('cipi_cache_not_this_site', "Not a page of this site: {$typed}. The sites of a multisite share one cache, and each purges its own pages: those under " . home_url('/') . '.', ['status' => 400]);
             }
             $this->purger->add($page, Reason::of('by_hand_page', $page));
         }
@@ -59,6 +64,41 @@ final class Api
         $this->settings->record($result);
 
         return ['ok' => $result['ok'], 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings)];
+    }
+
+    /**
+     * A page someone typed (normalized), as a page of this site — or null.
+     *
+     * On a single site, as it is: a path is every domain of the app, and Cipi
+     * refuses a URL on a domain that is not one of the app's. On a multisite
+     * the sites are one app with one cache, and a bare path would be that path
+     * on every site: it is taken as this site's, on its host (in its folder,
+     * for a site in a folder), and a URL must be of this site — as for every
+     * page, the administrator of one site does not purge the others'.
+     */
+    public static function onThisSite(string $page): ?string
+    {
+        if (! is_multisite()) {
+            return $page;
+        }
+        // This site: https://shop.example.com/, or https://example.com/shop/ for a site in a folder.
+        $home = Purger::normalize(Rules::path(home_url('/')));
+        if ($home === null || ! preg_match('#^(https?)://([^/]+)(/.*)$#', $home, $site)) {
+            return null;
+        }
+        [, $scheme, $host, $base] = $site;
+        if ($page[0] === '/') {
+            $path = $page;
+        } elseif (preg_match('#^https?://([^/]+)(/.*)$#', $page, $url) && $url[1] === $host) {
+            $path = $url[2];
+        } else {
+            return null;
+        }
+        if ($base !== '/' && ! str_starts_with($path, $base) && $path !== rtrim($base, '/')) {
+            return null;
+        }
+
+        return "{$scheme}://{$host}{$path}";
     }
 
     /**

@@ -9,7 +9,8 @@ import Logo from './Logo';
  * @param {Object}     props
  * @param {string}     props.version
  * @param {boolean}    props.checking
- * @param {boolean}    props.purging
+ * @param {boolean}    props.purging  every page is being purged
+ * @param {boolean}    props.canPurge nothing is being purged
  * @param {() => void} props.onCheck
  * @param {() => void} props.onPurge
  */
@@ -17,6 +18,7 @@ export default function Header( {
 	version,
 	checking,
 	purging,
+	canPurge,
 	onCheck,
 	onPurge,
 } ) {
@@ -42,7 +44,7 @@ export default function Header( {
 					variant="primary"
 					onClick={ onPurge }
 					isBusy={ purging }
-					disabled={ purging }
+					disabled={ ! canPurge }
 				>
 					{ 'Purge every page' }
 				</Button>
