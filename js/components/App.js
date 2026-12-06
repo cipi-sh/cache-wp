@@ -5,14 +5,15 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import Header from './Header';
 import Log from './Log';
+import NeverCached from './NeverCached';
 import Notices from './Notices';
 import PageCache from './PageCache';
 import Settings from './Settings';
 import Status from './Status';
 
 /**
- * Both pages of Cipi Cache, as boot.view says: the settings (with the status
- * and how Cipi caches the site) or the log. Check and purge go through
+ * Both pages of Cipi Cache, as boot.view says: the settings (with the status,
+ * how Cipi caches the site and what it never caches) or the log. Check and purge go through
  * cipi-cache/v1 and answer in place.
  *
  * @param {Object} props
@@ -93,6 +94,7 @@ export default function App( { boot } ) {
 							<Settings saved={ saved } onSaved={ setSaved } />
 						</div>
 						<PageCache rows={ cache } />
+						<NeverCached app={ boot.app } />
 					</>
 				) }
 			</div>
