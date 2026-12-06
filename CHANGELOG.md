@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.2] — 2026-12-06
+
+Purging one page meant the toolbar (only for the page you are on) or WP-CLI. Whoever has neither at hand — a page behind a login, a listing, every page under `/blog/` — had *Purge every page* only, which empties the whole cache for one address.
+
+- **Cipi Cache → Settings** has a *Purge an address* card, under the status: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of the site. Enter purges it; the field empties when Cipi has purged it.
+- `POST /wp-json/cipi-cache/v1/purge` takes a `page`. It is cleaned as everywhere else (`Purger::normalize()`: query strings go, spaces and accents are encoded). What is not an address is a 400 that says why; nothing runs, nothing is logged. Without a `page`, every page, as before.
+- The log says which address: *Purged by hand: /hello-world/*. The toolbar's *Purge this page* now says it too; it said *Purged by hand*.
+- Each action clears the page's notices of the one before, so only the last answer shows.
+- Every button of the page is 40 px high, as WordPress's components are by default from now on, so the *Purge* button and its field are the same height; the two columns of the page end on the same line.
+
 ## [1.1.1] — 2026-11-29
 
 - **The first save of the settings kept *Also purge, every time* empty.** On a site that had never saved them, Tools → Cipi Cache → *Save Changes* stored *Purge on changes* and *What to purge*, and left the pages to purge every time out — with `PHP Warning: Array to string conversion` in the log. WordPress adds an option the first time it is saved, and `add_option()` sanitizes it a second time: the pages came back as a list, which `Settings::sanitize()` read as text. It takes both now. From the second save on it worked, and still does; every version before this one had it, 1.0.0 included.
