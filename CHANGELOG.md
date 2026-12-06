@@ -2,13 +2,16 @@
 
 ## [1.1.2] — 2026-12-06
 
-Purging one page meant the toolbar (only for the page you are on) or WP-CLI. Whoever has neither at hand — a page behind a login, a listing, every page under `/blog/` — had *Purge every page* only, which empties the whole cache for one address.
+Purging one page meant the toolbar (only for the page you are on) or WP-CLI. Whoever has neither at hand — a page behind a login, a listing, every page under `/blog/` — had *Purge every page* only, which empties the whole cache for one path.
 
-- **Cipi Cache → Settings** has a *Purge an address* card, under the status: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of the site. Enter purges it; the field empties when Cipi has purged it.
-- `POST /wp-json/cipi-cache/v1/purge` takes a `page`. It is cleaned as everywhere else (`Purger::normalize()`: query strings go, spaces and accents are encoded). What is not an address is a 400 that says why; nothing runs, nothing is logged. Without a `page`, every page, as before.
-- The log says which address: *Purged by hand: /hello-world/*. The toolbar's *Purge this page* now says it too; it said *Purged by hand*.
-- Each action clears the page's notices of the one before, so only the last answer shows.
+- **Cipi Cache → Settings** has a *Purge a path* card, under the status (#16, by Davide Prevosto): a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Enter purges it; the field empties when Cipi has purged it.
+- `POST /wp-json/cipi-cache/v1/purge` takes a `path` — as Cipi's own API calls them (`{"paths": […]}`). It is cleaned as everywhere else (`Purger::normalize()`: query strings go, spaces and accents are encoded). What is not a path is a 400 that says why; nothing runs, nothing is logged. Without a `path`, every page, as before.
+- **Multisite: a path is this site's.** `/hello-world/` is `https://this-site/hello-world/` and `/*` every page of this site — not that path on every site of the network; a URL of another site is a 400. In a network in sub-folders, a site's paths are under its folder. As for *Purge every page*: the administrator of one site does not purge the others'.
+- The log says which path: *Purged by hand: /hello-world/*. The toolbar's *Purge this page* now says it too; it said *Purged by hand*.
+- **What Cipi never caches** (#15, by Davide Prevosto): a card under *The page cache* lists what Cipi keeps out of every site, whatever its settings — signed-in visitors, wp-admin and the login, forms and API calls, query strings (ad links are cached all the same), private responses — and how a site adds paths of its own (`sudo cipi cache <app> exclude add <path>`). A page never a `HIT` no longer looks like the plugin's doing.
+- Each action clears the page's notices of the one before, so only the last answer shows. One purge at a time: while one runs, the other button waits.
 - Every button of the page is 40 px high, as WordPress's components are by default from now on, so the *Purge* button and its field are the same height; the two columns of the page end on the same line.
+- The zip of a release: CI builds it, on every push, as the version of this changelog's last entry, so a changelog ahead of `cipi-cache.php` fails there and not on the tag (1.1.2 was first tagged so, and its release had no zip).
 
 ## [1.1.1] — 2026-11-29
 

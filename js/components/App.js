@@ -8,7 +8,7 @@ import Log from './Log';
 import NeverCached from './NeverCached';
 import Notices from './Notices';
 import PageCache from './PageCache';
-import PurgeAddress from './PurgeAddress';
+import PurgePath from './PurgePath';
 import Settings from './Settings';
 import Status from './Status';
 
@@ -26,7 +26,7 @@ export default function App( { boot } ) {
 	const [ cache, setCache ] = useState( boot.cache );
 	const [ connection, setConnection ] = useState( null );
 	const [ checking, setChecking ] = useState( false );
-	// What is being purged: 'all', 'page', or nothing.
+	// What is being purged: 'all', 'path', or nothing.
 	const [ purging, setPurging ] = useState( null );
 	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
 	const failed = ( err ) =>
@@ -50,18 +50,22 @@ export default function App( { boot } ) {
 	};
 
 	/**
-	 * Purges every page, or one address.
+	 * Purges every page, or one path.
 	 *
-	 * @param {string} [page] a path, a prefix (/x/*) or a URL of the site
+	 * @param {string} [path] a path, a prefix (/x/*) or a URL of this site
 	 * @return {Promise<boolean>} whether Cipi purged it
 	 */
-	const purge = ( page ) => {
+	const purge = ( path ) => {
+		// One purge at a time: the other button waits for its answer.
+		if ( purging ) {
+			return Promise.resolve( false );
+		}
 		removeAllNotices();
-		setPurging( page ? 'page' : 'all' );
+		setPurging( path ? 'path' : 'all' );
 		return apiFetch( {
 			path: '/cipi-cache/v1/purge',
 			method: 'POST',
-			data: page ? { page } : {},
+			data: path ? { path } : {},
 		} )
 			.then( ( res ) => {
 				setLog( res.log );
@@ -89,6 +93,7 @@ export default function App( { boot } ) {
 				version={ boot.version }
 				checking={ checking }
 				purging={ purging === 'all' }
+				canPurge={ ! purging }
 				onCheck={ check }
 				onPurge={ () => purge() }
 			/>
@@ -113,8 +118,9 @@ export default function App( { boot } ) {
 									boot={ boot }
 									connection={ connection }
 								/>
-								<PurgeAddress
-									busy={ purging === 'page' }
+								<PurgePath
+									busy={ purging === 'path' }
+									canPurge={ ! purging }
 									onPurge={ purge }
 								/>
 							</div>
