@@ -3,7 +3,8 @@
 # cipi-cache/ folder, with the autoloader Composer writes for src/ (vendor/),
 # nothing else (no tests, no CI, no composer.json). Needs composer.
 #   scripts/build-zip.sh [version]   the version, when given, must be the
-#                                    plugin's (cipi-cache.php and readme.txt)
+#                                    plugin's (cipi-cache.php and readme.txt),
+#                                    with its entry in both changelogs
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,6 +15,8 @@ if [[ -n "$v" ]]; then
     grep -qE "^ \* Version: +${v//./\\.}$" cipi-cache.php || { echo "cipi-cache.php says another version than ${v}"; exit 1; }
     grep -qE "^Stable tag: ${v//./\\.}$" readme.txt || { echo "readme.txt says another stable tag than ${v}"; exit 1; }
     grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" cipi-cache.php || { echo "CIPI_CACHE_VERSION is not ${v}"; exit 1; }
+    grep -qE "^## \[${v//./\\.}\]" CHANGELOG.md || { echo "CHANGELOG.md has no entry for ${v}"; exit 1; }
+    grep -qE "^= ${v//./\\.} =$" readme.txt || { echo "readme.txt has no changelog entry for ${v}"; exit 1; }
 fi
 
 # The page in wp-admin, built from js/ (npm run build) and committed.
