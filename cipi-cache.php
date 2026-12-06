@@ -3,7 +3,7 @@
  * Plugin Name:       Cipi Cache
  * Plugin URI:        https://github.com/cipi-sh/cache-wp
  * Description:       Purges the pages of Cipi's nginx page cache that a change touches - the post, its archives, the home page, the feeds - and leaves the rest warm.
- * Version:           1.1.2
+ * Version:           1.1.3
  * Requires at least: 6.6
  * Requires PHP:      8.1
  * Author:            Cipi
@@ -17,7 +17,7 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
-define('CIPI_CACHE_VERSION', '1.1.2');
+define('CIPI_CACHE_VERSION', '1.1.3');
 define('CIPI_CACHE_FILE', __FILE__);
 
 // The classes in src/ are loaded by Composer's autoloader: the zip has its own, in vendor/;

@@ -600,6 +600,9 @@ namespace Cipi\Cache\Tests {
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '   ']));
     $ok($r['ok'] && count($ran[0]) === 4, 'an empty path: every page, as the button without one');
+    $ran = [];
+    $r = $api->purge(new \WP_REST_Request(['page' => '/hello-world/']));
+    $ok($r['ok'] && array_slice($ran[0], 4) === ['/hello-world/'], '`page`, as 1.1.2 called it: still that path, not every page');
 
     // A multisite: the sites share the app's cache, and a typed path is this site's.
     $w['multisite'] = true;

@@ -45,7 +45,8 @@ final class Api
      */
     public function purge($request = null)
     {
-        $typed = $request ? trim((string) $request->get_param('path')) : '';
+        // `page` is what 1.1.2 called it: still taken, so a page left open across the update purges that path, not everything.
+        $typed = $request ? trim((string) ($request->get_param('path') ?? $request->get_param('page'))) : '';
         if ($typed === '') {
             $this->purger->everything(Reason::of('by_hand'));
         } else {
