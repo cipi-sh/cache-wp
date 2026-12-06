@@ -562,6 +562,23 @@ namespace Cipi\Cache\Tests {
     $rows = $with(['storage' => 'memory', 'in_memory' => true, 'exclude' => [], 'clear_on_deploy' => false, 'ttl' => '1h', 'size' => '2g', 'files' => 1])->rows('blog');
     $ok(str_starts_with($find($rows, 'Where')['value'], 'in memory') && $find($rows, 'Where')['commands'] === ['sudo cipi cache blog storage disk'] && $find($rows, 'A page is kept')['value'] === '1 hour' && $find($rows, 'Size')['value'] === 'up to 2 GB'
         && $find($rows, 'After a deploy')['value'] === 'not emptied' && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --deploy-clear'] && str_starts_with($find($rows, 'Never cached')['value'], "no path of this site's own") && str_starts_with($find($rows, 'It holds')['value'], '1 page,'), 'in memory, an hour, 2 GB, not emptied after a deploy, no path of its own');
+
+    // Nearly full: 80% of the size or more, with the command that gives it twice the room.
+    $holds = fn (array $change) => $find($with($change)->rows('blog'), 'It holds');
+    $ok(! $holds(['bytes' => 214748364])['attention'] && $holds(['bytes' => 214748364])['commands'] === [], 'under 80% of 256 MB: what it holds, nothing to do');
+    $row = $holds(['bytes' => 214748365]);
+    $ok($row['attention'] && str_contains($row['value'], 'nearly full') && $row['commands'] === ['sudo cipi cache blog size 512m'], '80% of 256 MB: nearly full, and the command for 512m');
+    $ok($holds(['size' => '512m', 'bytes' => 500 * 1048576])['commands'] === ['sudo cipi cache blog size 1g'] && $holds(['size' => '60g', 'bytes' => 60 * 1073741824])['commands'] === ['sudo cipi cache blog size 100g'], 'twice the size as Cipi takes it: 512m → 1g, and 100g at most');
+    $row = $holds(['size' => '100g', 'bytes' => 100 * 1073741824]);
+    $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'largest size'), 'at 100g already: nearly full, and no larger size to ask for');
+    $ok(! $holds(['size' => '<b>big</b>', 'bytes' => 1073741824 * 50])['attention'], 'a size that is not one: never nearly full');
+    $row = $holds(['storage' => 'memory', 'in_memory' => true, 'bytes' => 250 * 1048576]);
+    $ok($row['attention'] && $row['commands'] === ['sudo cipi cache blog size 512m', 'sudo cipi cache blog storage disk'], 'in memory: twice the size, or on disk (a larger size may not fit in the RAM Cipi gives the caches)');
+    $row = $holds(['storage' => 'memory', 'in_memory' => false, 'bytes' => 250 * 1048576]);
+    $ok($row['attention'] && $row['commands'] === ['sudo cipi cache blog size 512m', 'sudo cipi cache blog storage disk'], 'memory asked for and not mounted: on disk too, as Cipi may refuse the larger size');
+    $ok(! $holds(['active' => false, 'bytes' => 250 * 1048576])['attention'] && ! $holds(['suspended' => true, 'bytes' => 250 * 1048576])['attention'], 'nginx not caching, the app suspended: full or not is not what to look at');
+    $ok(str_ends_with($with(['bytes' => 250 * 1048576])->line(), '250.0 MB — nearly full') && ! str_contains($with([])->line(), 'nearly full'), 'wp cipi-cache status: nearly full in its line too');
+    $ok(Status::larger('256m') === '512m' && Status::larger('768m') === '1536m' && Status::larger('2g') === '4g' && Status::larger('100g') === '' && Status::larger('') === '', 'larger: twice, in m or g, nothing past 100g');
     $row = $find($with(['storage' => 'memory', 'in_memory' => false])->rows('blog'), 'Where');
     $ok($row['attention'] && str_contains($row['value'], 'not mounted') && $row['commands'] === ['sudo cipi cache blog storage memory'], 'memory asked for and not mounted: said, with what to run');
     $rows = $with(['enabled' => false, 'active' => false, 'files' => 0, 'bytes' => 0])->rows('blog');

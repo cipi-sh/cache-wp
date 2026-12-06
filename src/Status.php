@@ -133,7 +133,18 @@ final class Status
             } else {
                 $rows[] = $row('Where', 'on disk', ["{$cipi} storage memory"]);
             }
-            $rows[] = $row('It holds', Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']));
+            $holds = Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']);
+            if (self::nearlyFull($d)) {
+                $larger = self::larger($d['size']);
+                // In memory — asked for, mounted or not — Cipi refuses a size that does not fit in what it lets
+                // the caches take of the RAM: on disk it does.
+                $commands = array_merge($larger !== '' ? ["{$cipi} size {$larger}"] : [], $d['storage'] === 'memory' || ! empty($d['in_memory']) ? ["{$cipi} storage disk"] : []);
+                $rows[] = $larger !== ''
+                    ? $row('It holds', "{$holds} — nearly full: nginx deletes the pages asked for least recently to make room", $commands, true)
+                    : $row('It holds', "{$holds} — nearly full, at the largest size Cipi takes: nginx deletes the pages asked for least recently to make room", $commands, true);
+            } else {
+                $rows[] = $row('It holds', $holds);
+            }
             $rows[] = $d['clear_on_deploy']
                 ? $row('After a deploy', 'emptied', ["{$cipi} on --no-deploy-clear"])
                 : $row('After a deploy', 'not emptied', ["{$cipi} on --deploy-clear"]);
@@ -171,7 +182,43 @@ final class Status
         $line .= $d['ttl'] !== '' ? ' — a page is kept ' . self::duration($d['ttl']) : ' —';
         $line .= $d['size'] !== '' ? ', up to ' . self::size($d['size']) . " {$where}" : ", {$where}";
 
-        return $line . '; now ' . Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']);
+        return $line . '; now ' . Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']) . (self::nearlyFull($d) ? ' — nearly full' : '');
+    }
+
+    /**
+     * What it holds is 80% of its size or more. Cipi counts the bytes of the
+     * pages, nginx the blocks they take on disk — a little more for each
+     * page — so a cache nginx keeps full reads as less than its size here.
+     *
+     * @param  array<string, mixed>  $d
+     */
+    private static function nearlyFull(array $d): bool
+    {
+        $mb = self::megabytes($d['size'] ?? '');
+
+        // Suspended, or nginx not caching: nothing is added to it, and another row says what to do.
+        return ! empty($d['active']) && empty($d['suspended']) && $mb > 0 && ($d['bytes'] ?? 0) >= $mb * 1048576 * 0.8;
+    }
+
+    /** "256m" → 256, "2g" → 2048; 0 when it is not a size. */
+    private static function megabytes(string $size): int
+    {
+        return preg_match('/^([1-9][0-9]{0,5})([mg])$/', $size, $m) ? (int) $m[1] * ($m[2] === 'g' ? 1024 : 1) : 0;
+    }
+
+    /**
+     * Twice the size, as `cipi cache <app> size` takes it — "256m" → "512m",
+     * "512m" → "1g" — up to the largest it takes, 100g; "" at 100g already.
+     */
+    public static function larger(string $size): string
+    {
+        $mb = self::megabytes($size);
+        if ($mb === 0 || $mb >= 102400) {
+            return '';
+        }
+        $mb = min($mb * 2, 102400);
+
+        return $mb % 1024 === 0 ? intdiv($mb, 1024) . 'g' : $mb . 'm';
     }
 
     /** "10m" → "10 minutes", "1h" → "1 hour". */
