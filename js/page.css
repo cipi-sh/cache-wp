@@ -86,8 +86,52 @@
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
 	gap: 24px;
-	align-items: start;
+	align-items: stretch;
 	margin-bottom: 24px;
+}
+
+.cipi-column {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+}
+
+/* The columns end on one line: the last card on the left takes the rest. */
+.cipi-column > .cipi-card:last-child {
+	flex: 1;
+}
+
+.cipi-purge-address__row {
+	display: flex;
+	gap: 8px;
+	align-items: flex-end;
+}
+
+.cipi-purge-address__row .components-base-control {
+	flex: 1;
+	min-width: 0;
+}
+
+/* As the help of a control: it sits outside one, so it takes the same look. */
+.cipi-purge-address .components-base-control__help {
+	margin: 8px 0 0;
+	color: #757575;
+	font-family:
+		-apple-system,
+		system-ui,
+		"Segoe UI",
+		Roboto,
+		Oxygen-Sans,
+		Ubuntu,
+		Cantarell,
+		"Helvetica Neue",
+		sans-serif;
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.cipi-purge-address input {
+	font-family: Menlo, Consolas, monaco, monospace;
 }
 
 .cipi-card.components-card {

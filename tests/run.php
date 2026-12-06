@@ -131,6 +131,15 @@ namespace {
     function wp_is_post_autosave($p): bool { return false; }
     function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
+    class WP_Error
+    {
+        public function __construct(public string $code = '', public string $message = '', public $data = null) {}
+    }
+    final class WP_REST_Request
+    {
+        public function __construct(private array $params = []) {}
+        public function get_param(string $key) { return $this->params[$key] ?? null; }
+    }
     function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
 }
 
@@ -575,6 +584,19 @@ namespace Cipi\Cache\Tests {
     $ran = [];
     $r = $api->purge();
     $ok($r['ok'] && count($ran) === 1 && count($ran[0]) === 4 && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
+    $ran = [];
+    $r = $api->purge(new \WP_REST_Request(['page' => ' /hello-world/?utm_source=x ']));
+    $ok($r['ok'] && count($ran) === 1 && array_slice($ran[0], 4) === ['/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $r['text'] === '1 page purged from the cache.', 'one address by hand: that page only, cleaned, and the log says which');
+    $ran = [];
+    $r = $api->purge(new \WP_REST_Request(['page' => '/blog/*']));
+    $ok($r['ok'] && array_slice($ran[0], 4) === ['/blog/*'], 'every page under one: the prefix as it is');
+    $ran = [];
+    $before = count($settings->log());
+    $r = $api->purge(new \WP_REST_Request(['page' => 'hello world']));
+    $ok($r instanceof \WP_Error && $r->data['status'] === 400 && str_contains($r->message, 'hello world') && $ran === [] && count($settings->log()) === $before, 'not an address: a 400 that says why; nothing runs, nothing is logged');
+    $ran = [];
+    $r = $api->purge(new \WP_REST_Request(['page' => '   ']));
+    $ok($r['ok'] && count($ran[0]) === 4, 'an empty address: every page, as the button without one');
     $ok(Admin::MARK !== '' && str_contains(Admin::markSvg('#fff'), 'fill-rule="evenodd"'), "Cipi's mark, one path, for the menu and the toolbar");
 
     echo "--- the files of the plugin\n";

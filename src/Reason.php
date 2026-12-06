@@ -97,6 +97,7 @@ final class Reason
             'mode_all' => 'Every page on any change, as set in the settings',
             'by_hand' => 'Purged by hand',
             'by_hand_post' => 'Purged by hand: “%s”',
+            'by_hand_page' => 'Purged by hand: %s',
             'connection_check' => 'Connection check',
             default => null,
         };

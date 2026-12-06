@@ -29,6 +29,7 @@ export default function Header( {
 			</div>
 			<div className="cipi-header__actions">
 				<Button
+					__next40pxDefaultSize
 					variant="secondary"
 					onClick={ onCheck }
 					isBusy={ checking }
@@ -37,6 +38,7 @@ export default function Header( {
 					{ 'Check the connection' }
 				</Button>
 				<Button
+					__next40pxDefaultSize
 					variant="primary"
 					onClick={ onPurge }
 					isBusy={ purging }
