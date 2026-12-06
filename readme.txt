@@ -14,7 +14,7 @@ Purges the pages of Cipi's nginx page cache that a change touches — the post, 
 
 On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pages WordPress makes and answer visitors without running PHP. This plugin purges, when something changes, the pages that change touches:
 
-* a post: its page, its categories, tags and terms, its author, its year, its type's archive, the home page, the blog page, the feeds, the sitemaps — and its old address after a change of slug;
+* a post: its page, its categories, tags and terms (those it had and those it has once saved), its author, its year, its type's archive, the home page, the blog page, the feeds, the sitemaps — and its old address after a change of slug;
 * a comment: its post and the comments feed;
 * a term: itself, its parents and the listings;
 * WooCommerce stock: the product, its categories, the shop;

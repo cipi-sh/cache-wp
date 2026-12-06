@@ -276,6 +276,37 @@ namespace Cipi\Cache\Tests {
     $ok(in_array('/hello-world/*', $ran[0], true) && in_array('/hello-again/*', $ran[0], true) && ! isset($w['meta'][10]['_cipi_cache_old_link']), 'a new slug: the old address and the new one, and the note of the old one is gone');
     $w['posts'][10]->post_name = 'hello-world';
 
+    // The block editor: the terms are saved after transition_post_status and post_updated.
+    $ran = [];
+    $before = clone $w['posts'][10];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('post_updated', 10, $w['posts'][10], $before);
+    $w['terms'][5] = new \WP_Term(['term_id' => 5, 'taxonomy' => 'category', 'slug' => 'events']);
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    do_action('wp_after_insert_post', 10, $w['posts'][10], true, $before);
+    do_action('shutdown');
+    $ok(in_array('/category/news/*', $ran[0], true) && in_array('/category/events/*', $ran[0], true) && count($ran[0]) === count(array_unique($ran[0])),
+        'moved to another category in the block editor: the archive of the old one (tech, under news) and of the new one, each page once');
+    $ok($settings->log()[0]['reasons'] === [['post_updated', 'post', 'hello-world']], '…one reason in the log');
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+
+    $ran = [];
+    $draft = new \WP_Post(['ID' => 12, 'post_name' => 'fresh', 'post_status' => 'draft']);
+    $w['posts'][12] = $fresh = new \WP_Post(['ID' => 12, 'post_name' => 'fresh']);
+    do_action('transition_post_status', 'publish', 'draft', $fresh);
+    $w['post_terms'][12] = ['category' => [$w['terms'][5]]];
+    do_action('wp_after_insert_post', 12, $fresh, true, $draft);
+    do_action('shutdown');
+    $ok(in_array('/category/events/*', $ran[0], true) && $settings->log()[0]['reasons'] === [['post_published', 'post', 'fresh']],
+        'published in the block editor with its category in the same request: that category\'s archive too');
+
+    $ran = [];
+    do_action('wp_after_insert_post', 11, $w['posts'][11], true, $w['posts'][11]);
+    do_action('wp_after_insert_post', 41, $w['posts'][41], true, null);
+    do_action('shutdown');
+    $ok($ran === [], 'a draft or a revision saved: still nothing');
+    unset($w['posts'][12], $w['post_terms'][12], $w['terms'][5]);
+
     $ran = [];
     do_action('wp_trash_post', 10);
     do_action('shutdown');

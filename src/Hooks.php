@@ -7,6 +7,7 @@
  * | Event                                         | Purged                                        |
  * | --------------------------------------------- | --------------------------------------------- |
  * | A post published, updated, unpublished        | the post, its archives, the listings          |
+ * | …its terms saved after it (the block editor)  | the archives of the terms it has now          |
  * | Its slug or its parent changed                | the old address too                           |
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
@@ -49,6 +50,7 @@ final class Hooks
         add_action('transition_post_status', [$this, 'onTransition'], 10, 3);
         add_action('pre_post_update', [$this, 'rememberLink'], 10, 1);
         add_action('post_updated', [$this, 'onUpdated'], 10, 3);
+        add_action('wp_after_insert_post', [$this, 'onSaved'], 10, 4);
         add_action('wp_trash_post', [$this, 'onRemove'], 10, 1);
         add_action('before_delete_post', [$this, 'onRemove'], 10, 1);
 
@@ -118,6 +120,22 @@ final class Hooks
         }
         $this->post($after, 'updated');
         delete_post_meta($postId, '_cipi_cache_old_link');
+    }
+
+    /**
+     * The block editor saves a post through the REST API, which sets its terms
+     * after transition_post_status and post_updated: those saw the terms it had
+     * before. A post published in a category, or moved to another, left that
+     * category's archive in the cache. wp_after_insert_post comes once the terms
+     * are saved: the pages of the ones it has now. The ones it had were purged
+     * already; a page named twice is purged once.
+     */
+    public function onSaved(int $postId, \WP_Post $post, bool $update, ?\WP_Post $before): void
+    {
+        if ($post->post_status !== 'publish' || ! self::public($post)) {
+            return;
+        }
+        $this->post($post, $before instanceof \WP_Post && $before->post_status === 'publish' ? 'updated' : 'published');
     }
 
     public function onRemove(int $postId): void
