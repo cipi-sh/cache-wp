@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.5] — 2026-12-08
+
+**Pipeline Fix**
+
 ## [1.1.4] — 2026-12-08
 
 **Purge the new category's archive when the block editor saves a post** (#18, by Davide Prevosto).
