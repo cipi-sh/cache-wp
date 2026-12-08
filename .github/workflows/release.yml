@@ -1,18 +1,29 @@
 name: release
 
-# A tag makes the zip WordPress installs — cipi-cache.zip, the plugin in a
-# cipi-cache/ folder — and attaches it to the GitHub release of that tag,
-# created when there is none. Tags as the other Cipi repositories write
-# them, 1.2.3, or v1.2.3. For a tag already pushed (or a zip to build
-# again): Actions → release → Run workflow, with the tag.
+# The zip WordPress installs — cipi-cache.zip, the plugin in a cipi-cache/
+# folder — attached to the GitHub release of a tag: 1.2.3, or v1.2.3, pushed
+# with git or made on GitHub's release page. The release is created when
+# there is none, with the tag's entry of CHANGELOG.md as its notes.
+#
+# A tag needs only its entry in CHANGELOG.md. The zip says the tag's version
+# whatever cipi-cache.php and readme.txt said at that commit: build-zip.sh
+# stamps it (scripts/version.php). The plugin is the tag's; the tools are the
+# ones of this run (the default branch's, for Run workflow and a push to
+# main), so a tag made before a fix of the tools is built all the same.
+#
+# A release left without its zip is built again:
+# - by the next push to main, for the latest release (the one that
+#   releases/latest/download/cipi-cache.zip serves);
+# - by Actions → release → Run workflow, with its tag.
 on:
   push:
+    branches: [main]
     tags: ['[0-9]*.[0-9]*.[0-9]*', 'v[0-9]*.[0-9]*.[0-9]*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'The tag to build the zip for (1.2.3)'
-        required: true
+        description: 'The tag to build the zip for (1.2.3). Empty: the latest release, if it has no zip.'
+        required: false
 
 permissions:
   contents: write
@@ -20,25 +31,54 @@ permissions:
 jobs:
   zip:
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v5
+      - name: Which release
+        id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,assets \
+              --jq 'select(any(.assets[]; .name == "cipi-cache.zip") | not) | .tagName' 2>/dev/null || true)"
+            [ -n "$tag" ] || echo "The latest release has its cipi-cache.zip: nothing to build."
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - if: steps.which.outputs.tag != ''
+        uses: actions/checkout@v5
+      - if: steps.which.outputs.tag != ''
+        uses: actions/checkout@v5
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
-      - uses: shivammathur/setup-php@v2
+          ref: refs/tags/${{ steps.which.outputs.tag }}
+          path: plugin
+      - if: steps.which.outputs.tag != ''
+        uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           coverage: none
-      - name: Build the zip (the version must be the tag's)
-        run: scripts/build-zip.sh "$TAG"
+
+      - name: Build the zip (the version is the tag's)
+        if: steps.which.outputs.tag != ''
+        env:
+          TAG: ${{ steps.which.outputs.tag }}
+        run: scripts/build-zip.sh "$TAG" plugin
+
       - name: Attach it to the release
+        if: steps.which.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.which.outputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" cipi-cache.zip --clobber
+            gh release upload "$TAG" plugin/cipi-cache.zip --clobber
           else
-            gh release create "$TAG" cipi-cache.zip --title "$TAG" --generate-notes --verify-tag
+            php scripts/version.php notes "$TAG" plugin/CHANGELOG.md > notes.md 2>/dev/null \
+              || php scripts/version.php notes "$TAG" > notes.md
+            gh release create "$TAG" plugin/cipi-cache.zip --title "$TAG" --notes-file notes.md --verify-tag
           fi
           echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/cipi-cache.zip"

@@ -183,12 +183,13 @@ A class goes in `src/`, one per file, named as the file (`Cipi\Cache\NoCache` �
 
 ## Releasing
 
-1. Write the version's entry in both changelogs: `CHANGELOG.md` (`## [1.2.3] — date`) and `readme.txt` (`= 1.2.3 =`, under `== Changelog ==`).
-2. `scripts/bump-version.sh 1.2.3` sets the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`) and `readme.txt` (`Stable tag`), and says which changelog still has no entry.
-3. Push, and wait for the `tests` workflow: its `zip` job builds the zip as the version of `CHANGELOG.md`'s last entry, so a version left behind fails there, before any tag.
-4. Then push a tag with that version — `1.2.3`, or `v1.2.3`.
+Write the version's entry in `CHANGELOG.md` — `## [1.2.3] — 2026-01-31` and what changes — and push a tag with that version: `1.2.3` or `v1.2.3`, with git or from GitHub's release page. That is all:
 
- The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder with its autoloader and its page as `assets/` holds it, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
+- The **`release`** workflow builds `cipi-cache.zip` from the tag and attaches it to the release, which it creates (with the entry as its notes) when there is none. The zip says the tag's version whatever `cipi-cache.php` and `readme.txt` said at that commit: `scripts/build-zip.sh` stamps it (`scripts/version.php`), and adds a `readme.txt` changelog entry made from `CHANGELOG.md`'s when it has none. The only thing a release refuses is a version without its entry.
+- The **`version`** workflow brings `main` in line after every change of `CHANGELOG.md`: it commits the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`) and `readme.txt` (`Stable tag`, and the entry). `scripts/bump-version.sh` does the same by hand.
+- A release left without its zip is built again by the next push to `main`, if it is the latest, or by **Actions → release → Run workflow**, with its tag.
+
+Before tagging, the `zip` job of the **`tests`** workflow builds what the release would, from `CHANGELOG.md`'s last entry; the zip is in the run's artifacts.
 
 ## License
 

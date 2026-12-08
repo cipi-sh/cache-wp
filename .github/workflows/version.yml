@@ -1,0 +1,43 @@
+name: version
+
+# CHANGELOG.md says which version is the latest; cipi-cache.php and readme.txt
+# follow it. After a push to main that changes CHANGELOG.md — an entry written
+# on GitHub, say — this commits what scripts/bump-version.sh changes: the
+# version in cipi-cache.php and readme.txt, and readme.txt's entry, made from
+# CHANGELOG.md's when it has none. So a Composer install from git says the
+# right version too. (The release does not wait for it: it stamps the zip.)
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Bring the version in line with CHANGELOG.md
+        run: |
+          v="$(php scripts/version.php latest)"
+          scripts/bump-version.sh "$v"
+          if git diff --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Cipi Cache ${v}: the version of CHANGELOG.md"
+          git pull -q --rebase origin "$GITHUB_REF_NAME"
+          git push -q origin "HEAD:$GITHUB_REF_NAME"
+          echo "cipi-cache.php and readme.txt now say ${v}"
