@@ -28,7 +28,7 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 
 | Change | Purged |
 | --- | --- |
-| A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other public terms with their parents, its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
+| A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other public terms with their parents (those it had and those it has once saved: moved to another category, both archives go), its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
 | Its slug or its parent changed | The old address too |
 | A post trashed or deleted | The same, from before it went |
 | A comment approved, edited, removed | The post and the comments feed |
