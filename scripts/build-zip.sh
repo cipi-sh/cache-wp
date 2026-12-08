@@ -12,9 +12,9 @@ v="${1:-}"
 v="${v#v}"
 if [[ -n "$v" ]]; then
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version: ${v} (1.2.3, or v1.2.3)"; exit 1; }
-    grep -qE "^ \* Version: +${v//./\\.}$" cipi-cache.php || { echo "cipi-cache.php says another version than ${v}"; exit 1; }
-    grep -qE "^Stable tag: ${v//./\\.}$" readme.txt || { echo "readme.txt says another stable tag than ${v}"; exit 1; }
-    grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" cipi-cache.php || { echo "CIPI_CACHE_VERSION is not ${v}"; exit 1; }
+    grep -qE "^ \* Version: +${v//./\\.}$" cipi-cache.php || { echo "cipi-cache.php says another version than ${v}: scripts/bump-version.sh ${v}"; exit 1; }
+    grep -qE "^Stable tag: ${v//./\\.}$" readme.txt || { echo "readme.txt says another stable tag than ${v}: scripts/bump-version.sh ${v}"; exit 1; }
+    grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" cipi-cache.php || { echo "CIPI_CACHE_VERSION is not ${v}: scripts/bump-version.sh ${v}"; exit 1; }
     grep -qE "^## \[${v//./\\.}\]" CHANGELOG.md || { echo "CHANGELOG.md has no entry for ${v}"; exit 1; }
     grep -qE "^= ${v//./\\.} =$" readme.txt || { echo "readme.txt has no changelog entry for ${v}"; exit 1; }
 fi
