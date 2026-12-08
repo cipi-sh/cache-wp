@@ -17,16 +17,16 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
       - name: Lint
-        run: for f in cipi-cache.php src/*.php tests/*.php; do php -l "$f"; done
+        run: for f in cipi-cache.php src/*.php tests/*.php scripts/*.php; do php -l "$f"; done
       - name: Tests
         run: |
           composer dump-autoload --no-dev
           php tests/run.php
+          php tests/version.php
 
-  # The zip a release attaches builds, with the plugin where WordPress looks.
-  # Built as the version of the changelog's last entry: a changelog written
-  # for 1.2.3 with the plugin still at 1.2.2 fails here, on the push, and not
-  # later on the tag, where the release would be left without its zip.
+  # The zip a release attaches, built as the release builds it: the version
+  # of CHANGELOG.md's last entry, stamped into cipi-cache.php and readme.txt.
+  # It is in the run's artifacts, to try before tagging.
   zip:
     runs-on: ubuntu-latest
     steps:
@@ -35,11 +35,13 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
-      - name: Build the zip (the version of the changelog's last entry)
-        run: |
-          v="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n 1)"
-          [[ -n "$v" ]] || { echo "CHANGELOG.md has no version"; exit 1; }
-          scripts/build-zip.sh "$v"
+      - name: Build the zip (the version of CHANGELOG.md's last entry)
+        run: scripts/build-zip.sh "$(php scripts/version.php latest)"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: cipi-cache
+          path: cipi-cache.zip
+          retention-days: 14
 
   # The page in wp-admin: js/ is linted, and assets/ is what js/ builds to.
   # assets/ is committed, so that a Composer install from git has it too.

@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.1.4
+Stable tag: 1.1.5
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -35,6 +35,9 @@ The plugin is in English.
 3. Cipi Cache → Check the connection.
 
 == Changelog ==
+
+= 1.1.5 =
+* Pipeline Fix
 
 = 1.1.4 =
 * The block editor: a post published with its category, or moved to another one, now purges that category's archive (and any other term's). The editor saves the terms after the post: Cipi Cache now collects the post's pages again once they are saved.
