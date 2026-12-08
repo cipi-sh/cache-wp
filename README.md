@@ -183,7 +183,12 @@ A class goes in `src/`, one per file, named as the file (`Cipi\Cache\NoCache` �
 
 ## Releasing
 
-Set the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`), `readme.txt` (`Stable tag`) and `CHANGELOG.md`, then push a tag with that version — `1.2.3`, or `v1.2.3`. The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder with its autoloader and its page as `assets/` holds it, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
+1. Write the version's entry in both changelogs: `CHANGELOG.md` (`## [1.2.3] — date`) and `readme.txt` (`= 1.2.3 =`, under `== Changelog ==`).
+2. `scripts/bump-version.sh 1.2.3` sets the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`) and `readme.txt` (`Stable tag`), and says which changelog still has no entry.
+3. Push, and wait for the `tests` workflow: its `zip` job builds the zip as the version of `CHANGELOG.md`'s last entry, so a version left behind fails there, before any tag.
+4. Then push a tag with that version — `1.2.3`, or `v1.2.3`.
+
+ The `release` workflow builds `cipi-cache.zip` (`scripts/build-zip.sh`: the plugin in a `cipi-cache/` folder with its autoloader and its page as `assets/` holds it, every file linted) and attaches it to the release of that tag, which it creates when there is none. For a tag already pushed: **Actions → release → Run workflow**, with the tag.
 
 ## License
 
