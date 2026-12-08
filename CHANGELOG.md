@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.4] — 2026-12-08
+
+Purge the new category's archive when the block editor saves a post
+
+The block editor saves a post through the REST API, and the REST API sets the post's terms after wp_insert_post. So transition_post_status and post_updated, where Cipi Cache collects the pages of a post, still see the terms it had before:
+
+a new post published with its category in the same request: that category's archive stays in the cache;
+a post moved from one category to another: the old category's archive is purged, the new one's is not.
+The post stays missing from that archive until the page expires (10 minutes by default). It is the same for any taxonomy, custom ones included.
+
+**Fix**. wp_after_insert_post (WordPress 5.6+) fires once the terms are saved, in the REST API too. Cipi Cache now collects the post's pages again there, with the terms it has now. The pages from the earlier hooks are still collected: they are the only ones that know the old category. A page named twice is purged once, and the log keeps one reason. Drafts, revisions and private posts still purge nothing.
+
 ## [1.1.3] — 2026-12-06
 
 1.1.2's release has no zip: it was tagged with the plugin still at 1.1.1, and the build refused it. This is the first release with the zip of what 1.1.2 brought, and what follows.
