@@ -9,15 +9,21 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        php: ['8.1', '8.2', '8.3', '8.4']
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
     steps:
       - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+      # A deprecation found while compiling (a name a newer PHP reserves) fails too.
       - name: Lint
-        run: for f in cipi-cache.php src/*.php tests/*.php scripts/*.php; do php -l "$f"; done
+        run: |
+          for f in cipi-cache.php src/*.php tests/*.php scripts/*.php; do
+            out="$(php -d error_reporting=E_ALL -d display_errors=stderr -l "$f" 2>&1)"
+            echo "$out"
+            if grep -q 'Deprecated:' <<< "$out"; then exit 1; fi
+          done
       - name: Tests
         run: |
           composer dump-autoload --no-dev

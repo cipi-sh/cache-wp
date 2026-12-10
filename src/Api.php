@@ -16,7 +16,7 @@ if (! defined('ABSPATH')) {
 
 final class Api
 {
-    public const NAMESPACE = 'cipi-cache/v1';
+    public const REST_NAMESPACE = 'cipi-cache/v1';
 
     public function __construct(private Purger $purger, private Settings $settings) {}
 
@@ -28,13 +28,13 @@ final class Api
     public function routes(): void
     {
         $allowed = static fn (): bool => current_user_can(Admin::CAP);
-        register_rest_route(self::NAMESPACE, '/purge', [
+        register_rest_route(self::REST_NAMESPACE, '/purge', [
             'methods' => 'POST',
             'callback' => [$this, 'purge'],
             'permission_callback' => $allowed,
             'args' => ['path' => ['type' => 'string', 'description' => 'A path (/x/), every page under one (/x/*), or a URL of this site. Every page when left out.']],
         ]);
-        register_rest_route(self::NAMESPACE, '/check', ['methods' => 'POST', 'callback' => [$this, 'check'], 'permission_callback' => $allowed]);
+        register_rest_route(self::REST_NAMESPACE, '/check', ['methods' => 'POST', 'callback' => [$this, 'check'], 'permission_callback' => $allowed]);
     }
 
     /**
