@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.6] — 2026-12-11
+
+**PHP 8.6.** PHP 8.6 deprecates a class constant called `namespace`, and `Api::NAMESPACE` — the namespace of the plugin's REST routes, `cipi-cache/v1` — was one: every request logged `Declaring class constant called 'namespace' is deprecated`. The constant is `Api::REST_NAMESPACE` now; the routes are the same. CI runs on PHP 8.5 and 8.6 too, and a deprecation found while compiling fails its lint.
+
 ## [1.1.5] — 2026-12-08
 
 **Pipeline Fix**
