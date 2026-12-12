@@ -56,7 +56,7 @@ final class Api
             }
             $page = self::onThisSite($page);
             if ($page === null) {
-                return new \WP_Error('cipi_cache_not_this_site', "Not a page of this site: {$typed}. The sites of a multisite share one cache, and each purges its own pages: those under " . home_url('/') . '.', ['status' => 400]);
+                return new \WP_Error('cipi_cache_not_this_site', self::notThisSite($typed), ['status' => 400]);
             }
             $this->purger->add($page, Reason::of('by_hand_page', $page));
         }
@@ -99,6 +99,12 @@ final class Api
         }
 
         return "{$scheme}://{$host}{$path}";
+    }
+
+    /** Why a page of another site is refused: here, and for the toolbar's Purge this page. */
+    public static function notThisSite(string $typed): string
+    {
+        return "Not a page of this site: {$typed}. The sites of a multisite share one cache, and each purges its own pages: those under " . home_url('/') . '.';
     }
 
     /**

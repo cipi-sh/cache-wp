@@ -133,7 +133,7 @@ Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$p
 
 The sites of a network are one Cipi app, with one cache. Each site's pages are sent as whole URLs (`https://shop.example.com/x/`), so a change on one site leaves the cache of the others — and so does what is on every page of one site: a menu, its theme, its widgets, *Purge every page*, `cipi_cache_purge(true)` purge **every page of that site** (`https://shop.example.com/*`), not of the network. A site's administrator cannot empty the cache of the others.
 
-The same for **Purge a path**: a path is this site's (`/hello-world/` is `https://shop.example.com/hello-world/`, `/*` every page of this site), and a URL of another site of the network is refused. In a network in sub-folders, a site's paths are under its folder (`/shop/…`).
+The same for **Purge a path**, and for the toolbar's **Purge this page**: a path is this site's (`/hello-world/` is `https://shop.example.com/hello-world/`, `/*` every page of this site), and a URL of another site of the network is refused. In a network in sub-folders, a site's paths are under its folder (`/shop/…`); the main site's are every path, its children's folders too.
 
 Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`.
 
