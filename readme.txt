@@ -32,7 +32,7 @@ The plugin is in English.
 
 1. On the server, turn the page cache on: `sudo cipi cache <app> on` (or from the Cipi panel).
 2. Install and activate the plugin: `wp plugin install https://github.com/cipi-sh/cache-wp/releases/latest/download/cipi-cache.zip --activate`, or upload the zip under Plugins → Add New.
-3. Cipi Cache → Check the connection.
+3. Cipi Cache → Check the connection. Tools → Site Health asks it too, and says what to do when the site cannot reach Cipi.
 
 == Changelog ==
 
