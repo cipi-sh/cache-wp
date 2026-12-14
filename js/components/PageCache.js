@@ -5,8 +5,8 @@ import CopyCommand from './CopyCommand';
 /**
  * How Cipi caches this site, as Cipi says it (Status::rows() on the server):
  * on or off, how long a page is kept, the size, on disk or in memory, the
- * paths never cached — each with the command that changes it. None of it is
- * set in WordPress. What needs a look is in bold.
+ * paths never cached — each with the command that changes it. Only the
+ * object cache takes a step in WordPress too. What needs a look is in bold.
  *
  * @param {Object}   props
  * @param {Object[]} props.rows { key, label, value, commands, hint, attention }
@@ -19,9 +19,10 @@ export default function PageCache( { rows } ) {
 			</CardHeader>
 			<CardBody>
 				<p className="cipi-card__intro">
-					How Cipi caches this site. None of it is set in WordPress:
-					each line is changed on the server, with the command next to
-					it, or from the Cipi panel.
+					How Cipi caches this site. It is set on the server, not in
+					WordPress: each line with the command next to it, or from
+					the Cipi panel. Only the object cache takes a step in
+					WordPress too.
 				</p>
 			</CardBody>
 			<div className="cipi-table-wrap">

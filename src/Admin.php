@@ -181,7 +181,7 @@ final class Admin
             'settings' => $this->settings->all(),
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
-            'cache' => $status->rows($app),
+            'cache' => $status->rows($app, ObjectCache::now()),
             'summary' => $status->summary(),
             'connection' => self::answered($status, $app),
             'log' => self::logRows($this->settings),

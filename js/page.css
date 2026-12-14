@@ -653,6 +653,11 @@
 	margin-top: -3px;
 }
 
+/* A hint wraps as wide as the commands, and leaves the value its room. */
+.cipi-table__commands .cipi-hint {
+	max-width: 340px;
+}
+
 /* What Cipi never caches: short items, side by side. */
 .cipi-never__list {
 	display: grid;
@@ -864,6 +869,10 @@
 
 	.cipi-table--cache .cipi-table__commands .cipi-command:first-child {
 		margin-top: 0;
+	}
+
+	.cipi-table__commands .cipi-hint {
+		max-width: none;
 	}
 
 	.cipi-nobr {
