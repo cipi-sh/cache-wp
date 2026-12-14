@@ -944,6 +944,93 @@ namespace Cipi\Cache\Tests {
     $ok(Status::duration('1s') === '1 second' && Status::duration('30s') === '30 seconds' && Status::duration('1d') === '1 day' && Status::duration('7d') === '7 days' && Status::size('16m') === '16 MB'
         && Status::bytes(0) === '0 B' && Status::bytes(2048) === '2 KB' && Status::bytes(1073741824 * 3) === '3.0 GB', 'seconds, days, megabytes, bytes: in words');
 
+    echo "--- cipi_cache_purged: after Cipi purged\n";
+    $told = [];
+    $listen = function () use (&$told): void {
+        $GLOBALS['wp']['actions']['cipi_cache_purged'] = [function (array $pages, array $result) use (&$told): void { $told[] = [$pages, $result]; }];
+    };
+    $w['actions'] = [];
+    $listen();
+    $ran = [];
+    $p = new Purger('blog', $runner);
+    $p->addMany(['/b/*', '/a/'], Reason::of('comment', 'x'));
+    $r = $p->flush();
+    $ok(count($told) === 1 && $told[0][0] === ['/a/', '/b/*'] && $told[0][1] === $r && $r['ok'] && $r['reasons'] === [['comment', 'x']], 'pages purged: told once, with the pages as Cipi got them and the result the log has');
+    $told = [];
+    $ran = [];
+    for ($i = 0; $i < 600; $i++) {
+        $p->add("/p{$i}/");
+    }
+    $p->flush();
+    $ok(count($ran) === 2 && count($told) === 1 && count($told[0][0]) === 600, 'pages sent in two calls: told once, with all of them');
+    $told = [];
+    $p->add('/a/');
+    $p->everything(Reason::of('menu_updated'));
+    $p->flush();
+    $ok(count($told) === 1 && $told[0][0] === ['/*'] && $told[0][1]['everything'] === true && $told[0][1]['pages'] === [], 'every page: told once, with /* and everything true');
+    $told = [];
+    $ran = [];
+    $p->flush();
+    $ok($ran === [] && $told === [], 'nothing collected: nothing runs, nobody is told');
+    $failing = new Purger('blog', fn (array $a) => [1, 'sudo: a password is required']);
+    $failing->add('/a/');
+    $ok(! $failing->flush()['ok'] && $told === [], 'Cipi answered with an error: nobody is told (the page is still in its cache)');
+    $calls = 0;
+    $half = new Purger('blog', function (array $a) use (&$calls): array { return ++$calls === 1 ? [0, 'ok'] : [1, 'failed']; });
+    for ($i = 0; $i < 600; $i++) {
+        $half->add("/p{$i}/");
+    }
+    $ok(! $half->flush()['ok'] && $calls === 2 && $told === [], 'the second of two calls failed: nobody is told, Cipi did not purge everything it was asked');
+    $none = new Purger('blog', fn (array $a) => [127, 'PHP may not run commands here (proc_open and exec are disabled)']);
+    $none->add('/a/');
+    $none->flush();
+    $bad = new Purger('Not An App', $runner);
+    $bad->add('/a/');
+    $bad->flush();
+    $ok($told === [] && $ran === [], 'PHP may not run commands, or the app is not one: nobody is told');
+    $api = new Api(new Purger('blog', $runner), $settings);
+    $api->check();
+    $ok($told === [] && $ran !== [], 'a connection check: Cipi is asked, its page does not exist, nobody is told');
+    $ran = [];
+    (new Purger('blog', $runner))->probe();
+    (new Health(new Purger('blog', $runner), $settings))->run();
+    $ok($told === [] && count($ran) >= 2, 'a probe, Site Health: Cipi is asked, nobody is told');
+    $api->purge(new \WP_REST_Request(['path' => '/hello-world/']));
+    $ok(count($told) === 1 && $told[0][0] === ['/hello-world/'], 'a page purged by hand: told');
+    $GLOBALS['wp']['actions']['cipi_cache_purged'][] = function (): void { throw new \RuntimeException('CDN timed out'); };
+    $phpLog = tempnam(sys_get_temp_dir(), 'cipi');
+    $was = ini_set('error_log', $phpLog);
+    $r = $api->purge(new \WP_REST_Request(['path' => '/hello-world/']));
+    ini_set('error_log', (string) $was);
+    $ok(str_contains((string) file_get_contents($phpLog), 'Cipi Cache: After the purge, a cipi_cache_purged callback failed: RuntimeException: CDN timed out'), 'a callback that throws: PHP\'s log says so, with the class of what was thrown');
+    unlink($phpLog);
+    $ok(is_array($r) && $r['ok'] && $settings->log()[0]['ok'] === true && str_contains($settings->log()[0]['output'], 'cipi_cache_purged callback failed: RuntimeException: CDN timed out') && str_contains($r['log'][0]['output'], 'CDN timed out'),
+        '…the purge still answers ok, is logged, and the log says what the callback threw');
+    $listen();
+    $told = [];
+    (new Hooks($p, $settings))->register();
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('post_updated', 10, $w['posts'][10], $w['posts'][10]);
+    $ok($told === [], 'while the request is going on: nobody is told yet');
+    do_action('shutdown');
+    $ok(count($told) === 1 && in_array('/hello-world/*', $told[0][0], true) && $told[0][1]['reasons'] === [['post_updated', 'post', 'hello-world']], 'a post saved: told once, at the end of the request, with why');
+    $w['multisite'] = true;
+    $w['actions'] = [];
+    $listen();
+    $told = [];
+    $net = new Purger('blog', $runner, $siteOf);
+    $net->add(Rules::path(home_url('/hello/')));
+    $net->flush();
+    $net->everything(Reason::of('menu_updated'));
+    $net->flush();
+    $net->everything(Reason::of('upgrade'), true);
+    $net->flush();
+    $ok($told[0][0] === ['https://blog.example.com/hello/'] && $told[1][0] === ['https://blog.example.com/*'] && $told[1][1]['sites'] === ['https://blog.example.com/*'] && ! $told[1][1]['everything'], 'multisite: a page is a URL of the site; every page of the site, its prefix (in sites too)');
+    $ok($told[2][0] === ['/*'] && $told[2][1]['everything'] === true, 'multisite: every page of every site is /*, everything true');
+    $w['multisite'] = false;
+    $w['actions'] = [];
+    $ran = [];
+
     echo "--- the Cipi Cache page\n";
     $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
     $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the settings from the REST API: the pages as a list, cleaned the same way');

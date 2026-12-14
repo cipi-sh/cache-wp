@@ -220,7 +220,48 @@ final class Purger
             $ok = $ok && $code === 0;
         }
 
-        return ['ok' => $ok, 'everything' => $everything, 'sites' => $sites, 'pages' => $everything ? [] : $pages, 'output' => implode("\n", array_filter($outputs)), 'reasons' => $reasons];
+        $result = ['ok' => $ok, 'everything' => $everything, 'sites' => $sites, 'pages' => $everything ? [] : $pages, 'output' => implode("\n", array_filter($outputs)), 'reasons' => $reasons];
+        if ($ok && $calls !== []) {
+            /**
+             * Cipi has purged these pages: purge them from a CDN in front of the site, or warm them.
+             *
+             * Fired once for each purge, only when Cipi purged everything it was asked: every call
+             * answered without an error. Not when nothing was collected, not when Cipi could not be
+             * asked or a call failed: pages are then still in its cache, and a CDN would fetch them
+             * again from there. Not for a connection check either: probe() does not come here.
+             *
+             * With the page cache off on the server it is fired: Cipi answers that there is nothing to
+             * empty, and a CDN may still hold the pages.
+             *
+             * Do not call cipi_cache_purge() from this action: pages queued here at the end of the
+             * request are not sent. A callback that throws does not stop the purge: what it threw
+             * is added to `output`, and the log shows it; the callbacks after it do not run. The log
+             * is written after this action: a slow callback needs a short timeout.
+             *
+             * @param  list<string>  $pages  the pages as Cipi was given them: paths (`/hello-world/`,
+             *                               the whole path of the URL, `/blog/hello-world/` for a
+             *                               site in a folder) and prefixes (`/category/news/*`); on a
+             *                               multisite, URLs of the site (`https://shop.example.com/x/`,
+             *                               `https://shop.example.com/*` for every page of a site);
+             *                               `['/*']` when every page of the app went (on a multisite,
+             *                               of every site)
+             * @param  array{ok: bool, everything: bool, sites: list<string>, pages: list<string>, output: string, reasons: list<string|list<string>>}  $result
+             *                               what flush() returns and the log keeps: `ok` (true),
+             *                               `everything` (every page of the app), `sites` (on a
+             *                               multisite, the sites whose every page went), `pages`
+             *                               (empty when `everything`), `output` (what Cipi said),
+             *                               `reasons` (why; Reason::labels() puts them into words)
+             */
+            try {
+                do_action('cipi_cache_purged', $everything ? ['/*'] : $pages, $result);
+            } catch (\Throwable $e) {
+                $failed = 'After the purge, a cipi_cache_purged callback failed: ' . get_class($e) . ': ' . $e->getMessage();
+                error_log("Cipi Cache: {$failed}");
+                $result['output'] = trim($result['output'] . "\n" . $failed);
+            }
+        }
+
+        return $result;
     }
 
     /**
