@@ -35,6 +35,7 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings |
 | WooCommerce: price, stock or stock status of a product or a variation, also from its REST API or a scheduled sale | The product, its categories, the shop |
 | A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin, a theme or translations, a plugin activated or deactivated | Every page — they are on every page (each group can be turned off in the [settings](#settings)) |
+| Elementor clearing its CSS files: *Clear Files & Data* in its Tools, its Site Settings (each save, and each autosave while they are being edited), its global variables, its global classes when they are published, a setting of how it prints CSS, `wp elementor flush-css` | Every page — they link the files it deleted |
 | A draft, a revision, an autosave, a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.

@@ -663,6 +663,20 @@ namespace Cipi\Cache\Tests {
     $ok($log[0]['reasons'] === [['plugin_activated', 'contact-form/contact-form.php'], ['plugin_activated', 'seo/seo.php'], ['plugin_deactivated', 'old-slider/old-slider.php']], 'the log says which plugins, and whether on or off');
     $ok(Reason::labels($log[0]['reasons']) === 'Plugin activated: contact-form/contact-form.php; Plugin activated: seo/seo.php; Plugin deactivated: old-slider/old-slider.php', 'in words');
 
+    $ran = [];
+    do_action('elementor/core/files/clear_cache');
+    do_action('shutdown');
+    $log = $settings->log();
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $log[0]['everything'] === true, 'Elementor cleared its CSS files: every page, which links the files it deleted');
+    $ok($log[0]['reasons'] === [['elementor_css_cleared']] && Reason::labels($log[0]['reasons']) === 'Elementor cleared its CSS files', 'the log says Elementor cleared its CSS files');
+    $ran = [];
+    do_action('elementor/global_classes/update', 'preview', []);
+    do_action('shutdown');
+    $ok($ran === [], 'a draft of its global classes: nothing');
+    do_action('elementor/global_classes/update', 'frontend', []);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $settings->log()[0]['reasons'] === [['elementor_css_cleared']], 'its global classes published: every page');
+
     echo "--- settings\n";
     $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/']];
     $ran = [];
@@ -788,6 +802,17 @@ namespace Cipi\Cache\Tests {
     $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'a menu, a plugin activated for one site: that site');
     $log = $settings->log();
     $ok($log[0]['everything'] === false && $log[0]['sites'] === 1 && $log[0]['count'] === 1, '…and the log knows the site went whole');
+    $ran = [];
+    do_action('elementor/core/files/clear_cache');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'] && $settings->log()[0]['reasons'] === [['elementor_css_cleared']], 'Elementor cleared the CSS files of one site: that site, not the network');
+    $ran = [];
+    do_action('elementor/core/files/clear_cache');
+    $w['home'] = 'https://shop.example.com';               // `wp elementor flush-css --network`: switch_to_blog
+    do_action('elementor/core/files/clear_cache');
+    $w['home'] = 'https://blog.example.com';
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*', 'https://shop.example.com/*'], 'Elementor cleared two sites in one request: each one whole, not the network');
     $ran = [];
     do_action('activated_plugin', 'seo/seo.php', true);
     do_action('shutdown');
