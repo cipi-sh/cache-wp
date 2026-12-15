@@ -50,6 +50,7 @@ add_action('plugins_loaded', static function (): void {
     (new Cipi\Cache\PageCacheTest())->register();
     (new Cipi\Cache\Admin($purger, $settings))->register();
     (new Cipi\Cache\Api($purger, $settings))->register();
+    (new Cipi\Cache\Health($purger, $settings))->register();
     if (defined('WP_CLI') && WP_CLI) {
         WP_CLI::add_command('cipi-cache', new Cipi\Cache\Command($purger, $settings));
     }

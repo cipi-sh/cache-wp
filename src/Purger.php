@@ -224,6 +224,24 @@ final class Purger
     }
 
     /**
+     * Asks Cipi to purge a page that does not exist: nothing is deleted, and
+     * the answer says whether Cipi is reached and whether the page cache of
+     * the app is on. It runs on its own: what the request has queued stays
+     * queued, for flush() — and for the log, at the end of the request.
+     *
+     * @return array{ok: bool, output: string}
+     */
+    public function probe(): array
+    {
+        if (! self::validApp($this->app)) {
+            return ['ok' => false, 'output' => "Not an app name: '{$this->app}'"];
+        }
+        [$code, $out] = ($this->runner)(['sudo', '-n', self::HELPER, $this->app, '/cipi-cache-check-' . wp_generate_password(8, false) . '/']);
+
+        return ['ok' => $code === 0, 'output' => trim($out)];
+    }
+
+    /**
      * A page as the helper takes it, or null. Query strings go (a page with
      * one is not cached unless it is only tracking, and the path purges those
      * variants too); fragments go; the characters of a path stay as the

@@ -108,9 +108,7 @@ final class Api
      */
     public function check(): array
     {
-        // A page that does not exist: nothing is deleted, and the answer says whether Cipi was reached.
-        $this->purger->add('/cipi-cache-check-' . wp_generate_password(8, false) . '/', Reason::of('connection_check'));
-        $result = $this->purger->flush();
+        $result = $this->purger->probe();
 
         return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $this->purger->status()->rows($this->purger->app())];
     }

@@ -141,11 +141,18 @@ namespace {
         public function get_param(string $key) { return $this->params[$key] ?? null; }
     }
     function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
+    function esc_html(string $t): string { return htmlspecialchars($t, ENT_QUOTES); }
+    function esc_url(string $u): string { return $u; }
+    function admin_url(string $p = ''): string { return home_url('/wp-admin/' . $p); }
+    function rest_url(string $p = ''): string { return home_url('/wp-json/' . $p); }
+    function register_rest_route(string $ns, string $route, array $args): bool { $GLOBALS['wp']['routes'][$ns . $route] = $args; return true; }
+    function current_user_can(string $cap): bool { return in_array($cap, $GLOBALS['wp']['caps'] ?? [], true); }
 }
 
 namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
     use Cipi\Cache\Api;
+    use Cipi\Cache\Health;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\NoCache;
     use Cipi\Cache\PageCacheTest;
@@ -613,6 +620,13 @@ namespace Cipi\Cache\Tests {
     $ok($r['ok'] && $r['state'] === 'ok' && count($ran) === 2 && str_starts_with($ran[0][4], '/cipi-cache-check-') && $ran[1][4] === '--status' && $settings->log() === [], 'the page checks with a page that does not exist, then asks Cipi how it caches the site; the check is not logged');
     $ok(is_array($r['cache']) && $r['cache'] !== [] && isset($r['cache'][0]['label'], $r['cache'][0]['commands']), '…and gets the lines of "The page cache" back, to show them again');
     $ran = [];
+    $queued = new Purger('blog', $runner);
+    $queued->add('/hello-world/');
+    (new Api($queued, $settings))->check();
+    $ok($queued->pending() && count($ran) === 2 && ! in_array('/hello-world/', $ran[0], true), 'a check leaves what the request had queued for purging where it was');
+    $ran = [];
+    $ok((new Purger('www-data', $runner))->probe() === ['ok' => false, 'output' => "Not an app name: 'www-data'"] && $ran === [], 'a check with no app name runs nothing');
+    $ran = [];
     $r = $api->purge();
     $ok($r['ok'] && count($ran) === 1 && count($ran[0]) === 4 && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
     $ran = [];
@@ -727,6 +741,61 @@ namespace Cipi\Cache\Tests {
     $ok($hit('HIT') && $hit('hit') && ! $hit('MISS') && ! $hit('BYPASS') && ! $hit('EXPIRED') && ! $hit('NO-HIT'), 'only HIT says the page came from the cache');
     $own = static fn (string $v): bool => true;
     $ok(PageCacheTest::headers(['x-cache-status' => $own])['x-cache-status'] === $own, 'WordPress 7.0 and later: its own check is kept');
+
+    echo "--- Site Health\n";
+    $tests = (new Health(new Purger('blog', $runner), $settings))->tests([]);
+    $ok(isset($tests['async']['cipi_cache']) && $tests['async']['cipi_cache']['has_rest'] === true && str_ends_with($tests['async']['cipi_cache']['test'], '/wp-json/cipi-cache/v1/health'), 'an async test, through its REST route: it asks Cipi, so it runs after the page');
+    $health = function (string $app, array $answer, array $options = []) use ($settings): array {
+        $GLOBALS['wp']['options'][Settings::OPTION] = $options;
+        return (new Health(new Purger($app, fn (array $a) => $answer), $settings))->run();
+    };
+    $r = $health('blog', [0, "Page cache of 'blog': 0 file(s) purged"]);
+    $ok($r['status'] === 'good' && $r['test'] === 'cipi_cache' && str_contains($r['actions'], 'admin.php?page=cipi-cache'), 'Cipi answers, the cache is on: good, with a link to the page');
+    $r = $health('blog', [0, "The page cache of 'blog' is off"]);
+    $ok($r['status'] === 'recommended' && str_contains($r['description'], 'sudo cipi cache blog on'), 'the page cache is off: recommended, with the command that turns it on');
+    $r = $health('blog', [1, 'sudo: a password is required']);
+    $ok($r['status'] === 'critical' && str_contains($r['description'], 'sudo cipi self-update'), 'sudo asks for a password: critical, update Cipi');
+    $r = $health('blog', [1, 'sudo: /usr/local/bin/cipi-cache-clear: command not found']);
+    $ok($r['status'] === 'critical' && str_contains($r['description'], '<code>sudo: /usr/local/bin/cipi-cache-clear: command not found</code>') && ! str_contains($r['description'], 'could not be reached'), 'another failure: critical, with what the server said as code, not the title again');
+    $r = $health('www-data', [0, '']);
+    $ok($r['status'] === 'critical' && str_contains($r['description'], 'CIPI_CACHE_APP'), 'not an app name: critical, define CIPI_CACHE_APP');
+    $r = $health('blog', [0, 'ok'], ['enabled' => false]);
+    $ok($r['status'] === 'recommended' && str_contains($r['label'], 'does not purge'), 'purge on changes off: recommended');
+    $r = $health('blog', [1, '']);
+    $ok($r['status'] === 'critical' && str_contains($r['description'], 'the server said nothing') && ! str_contains($r['description'], '<code>'), 'a failure with no answer at all: says so, no empty code');
+    $r = $health('blog', [0, 'ok'], ['enabled' => false]);
+    $ok(str_contains($r['description'], 'Purge when content changes is off'), '…named as the Cipi Cache page names the setting');
+
+    $argv = [];
+    $p = new Purger('blog', function (array $a) use (&$argv) { $argv[] = $a; return [0, 'ok']; });
+    $p->add('/hello-world/', Reason::of('by_hand_page', '/hello-world/'));
+    $GLOBALS['wp']['options'][Settings::OPTION] = [];
+    $w['options'][Settings::LOG_OPTION] = [];
+    $r = (new Health($p, $settings))->run();
+    $ok($r['status'] === 'good' && $argv === [['sudo', '-n', Purger::HELPER, 'blog', '/cipi-cache-check-abcdefgh/']], 'the test asks Cipi once, for one page that does not exist — not every page');
+    $ok($p->pending() && $settings->log() === [], 'what the request had queued (the weekly check runs in WP-Cron, beside a scheduled post) stays queued; nothing is logged');
+    $argv = [];
+    $p->flush();
+    $ok($argv === [['sudo', '-n', Purger::HELPER, 'blog', '/hello-world/']], '…and goes at the end of the request, as it would have');
+
+    $GLOBALS['wp']['routes'] = [];
+    (new Health(new Purger('blog', $runner), $settings))->route();
+    $route = $GLOBALS['wp']['routes']['cipi-cache/v1/health'] ?? [];
+    $can = $route['permission_callback'] ?? static fn () => true;
+    $GLOBALS['wp']['caps'] = [];
+    $none = $can();
+    $GLOBALS['wp']['caps'] = ['view_site_health_checks'];
+    $view = $can();
+    $GLOBALS['wp']['caps'] = ['manage_options'];
+    $manage = $can();
+    $GLOBALS['wp']['caps'] = ['view_site_health_checks', 'manage_options'];
+    $both = $can();
+    $GLOBALS['wp']['caps'] = [];
+    $ok(($route['methods'] ?? '') === 'GET' && is_callable($route['callback'] ?? null) && ! $none && ! $view && ! $manage && $both, 'the route: GET, only for who may see Site Health and manage the plugin');
+
+    $r = Health::result('critical', 'x', 'a <b> & "c"', "define('X', 'y');");
+    $ok(str_contains($r['description'], 'a &lt;b&gt; &amp; &quot;c&quot;') && str_contains($r['description'], '<code>define(&#039;X&#039;, &#039;y&#039;);</code>'), 'what Cipi said is escaped');
+    $w['options'][Settings::OPTION] = [];
 
     echo "\n=== {$pass} passed, {$fail} failed ===\n";
     exit($fail === 0 ? 0 : 1);
