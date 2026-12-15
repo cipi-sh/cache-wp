@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.7] — 2026-12-15
+
+**Site Health asks Cipi** (#22, by Davide Prevosto). When a site could not purge — an app created before Cipi could purge by page, the page cache off, a wrong app name — nothing said so, unless someone opened Cipi Cache and pressed *Check the connection*. Tools → Site Health now has a test of its own, *The page cache of Cipi*, under Performance, with a link to Cipi Cache:
+
+- **critical** when the site cannot reach Cipi, with what to do: the app's name is not one (define `CIPI_CACHE_APP` in wp-config.php), PHP may not run commands, sudo asks for a password (`sudo cipi self-update` on the server adds the app's rule) — or anything else, with what the server answered;
+- **recommended** when the page cache of the app is off (`sudo cipi cache <app> on`, or the app's Page cache tab in the Cipi panel), or when *Purge when content changes* is off;
+- **good** when Cipi answers, the page cache is on and a change purges its pages.
+
+The test asks Cipi through sudo, so it runs after the Site Health page has loaded, through `GET /wp-json/cipi-cache/v1/health` (for users who may see Site Health and manage options); WordPress's weekly check, in WP-Cron, calls it directly. It asks Cipi to purge a page that does not exist: nothing is deleted, nothing is logged. With the page cache off, Site Health can say so twice: WordPress's own page cache test reads the home page's headers, this one says why and what to run.
+
+- *Check the connection* asks the same way, on its own. It used to add its page to the pages the request had queued and purge them all: anything else queued went with it, and was not logged. On the Cipi Cache page nothing else is queued; in WP-Cron, beside a scheduled post going out, there could be.
+
 ## [1.1.6] — 2026-12-11
 
 **PHP 8.6.** PHP 8.6 deprecates a class constant called `namespace`, and `Api::NAMESPACE` — the namespace of the plugin's REST routes, `cipi-cache/v1` — was one: every request logged `Declaring class constant called 'namespace' is deprecated`. The constant is `Api::REST_NAMESPACE` now; the routes are the same. CI runs on PHP 8.5 and 8.6 too, and a deprecation found while compiling fails its lint.

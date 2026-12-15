@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.1.6
+Stable tag: 1.1.7
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -35,6 +35,9 @@ The plugin is in English.
 3. Cipi Cache → Check the connection. Tools → Site Health asks it too, and says what to do when the site cannot reach Cipi.
 
 == Changelog ==
+
+= 1.1.7 =
+* Site Health: a test, The page cache of Cipi, under Performance. Critical when the site cannot reach Cipi, recommended when the app's page cache is off or Purge when content changes is off, each with what to do; good otherwise. Check the connection now asks Cipi on its own, apart from the pages the request has queued.
 
 = 1.1.6 =
 * PHP 8.6. PHP 8.6 deprecates a class constant called `namespace`, and `Api::NAMESPACE` — the namespace of the plugin's REST routes, `cipi-cache/v1` — was one: every request logged `Declaring class constant called 'namespace' is deprecated`. The constant is `Api::REST_NAMESPACE` now; the routes are the same. CI runs on PHP 8.5 and 8.6 too, and a deprecation found while compiling fails its lint.
