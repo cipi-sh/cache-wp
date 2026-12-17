@@ -214,8 +214,35 @@ final class Hooks
         if ($this->settings->enabled() && $this->settings->mode() === Settings::MODE_ALL) {
             $this->purger->everything(Reason::of('mode_all'));
         }
-        $this->purger->addMany($this->settings->alwaysPurge());
+        $this->purger->addMany(array_filter(array_map([self::class, 'always'], $this->settings->alwaysPurge())));
         $this->settings->record($this->purger->flush());
+    }
+
+    /**
+     * A page of "Also purge, every time" as Cipi is given it. On a multisite,
+     * one of this site, or nothing: its administrator does not purge the
+     * others'. On a single site, its path, which Cipi purges on every domain of
+     * the app: a URL on a domain the app does not have (a staging site, an
+     * alias removed since) made Cipi refuse the whole call, the pages of the
+     * change with it. Every page of another domain is left out: as a path it
+     * would be every page of every domain, at each change.
+     */
+    private static function always(string $page): ?string
+    {
+        $page = Purger::normalize($page);
+        if ($page === null || is_multisite()) {
+            return $page === null ? null : Api::onThisSite($page);
+        }
+
+        $path = (string) preg_replace('#^https?://[^/]+#', '', $page);
+        if ($path === '/*' && $page !== $path) {
+            $host = static fn (string $url): string => (string) preg_replace('#^https?://(www\.)?([^/]+).*$#i', '$2', $url);
+            if ($host($page) !== strtolower($host(home_url('/')))) {
+                return null;
+            }
+        }
+
+        return $path;
     }
 
     private function post(\WP_Post $post, string $why): void

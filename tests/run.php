@@ -398,6 +398,22 @@ namespace Cipi\Cache\Tests {
     do_action('transition_post_status', 'publish', 'publish', $w['posts'][20]);
     do_action('shutdown');
     $ok(in_array('/landing/', $ran[0], true), 'the pages to purge every time are added');
+    // Cipi refuses a whole call for one URL on a domain the app does not have.
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'always' => ['https://old.example.org/landing/', 'https://blog.example.com/events/*']];
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][20]);
+    do_action('shutdown');
+    $ok(in_array('/landing/', $ran[0], true) && in_array('/events/*', $ran[0], true) && ! preg_grep('#^https?://#', $ran[0]), 'a URL among them goes as its path: one of an old domain does not stop the rest');
+    $every = function (string $page) use (&$ran, &$w): bool {
+        $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'always' => [$page]];
+        $ran = [];
+        do_action('transition_post_status', 'publish', 'publish', $w['posts'][20]);
+        do_action('shutdown');
+
+        return in_array('/*', $ran[0], true);
+    };
+    $ok(! $every('https://old.example.org/*') && ! $every('https://old.example.org//*'), '…every page of another domain: left out, not every page of every domain');
+    $ok($every('/*') && $every($w['home'] . '/*') && $every(str_replace('://', '://www.', $w['home']) . '/*'), '…every page of this site, as a path or a URL, with www or not: every page');
     $s = Settings::sanitize(['enabled' => '1', 'mode' => 'weird', 'always' => "/a/\n\n /b/* \nnot a page\n/a/"]);
     $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*']], 'the form: pages cleaned, once, a mode it knows');
     // The first save of a site that never saved: WordPress adds the option, and add_option() sanitizes again
@@ -513,6 +529,21 @@ namespace Cipi\Cache\Tests {
     do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
     do_action('shutdown');
     $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], '"every page on any change" on a multisite: every page of this site');
+    // "Also purge, every time": of this site.
+    $always = function (array $pages) use (&$ran, &$w): array {
+        $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'always' => $pages];
+        $ran = [];
+        do_action('wp_insert_comment', 5, (object) ['comment_post_ID' => 10, 'comment_approved' => '1']);
+        do_action('shutdown');
+
+        return array_values(array_diff(array_slice($ran[0], 4), [$w['home'] . '/hello-world/*', $w['home'] . '/comments/feed/*']));
+    };
+    $ok($always(['/landing/', 'https://blog.example.com/events/*']) === ['https://blog.example.com/events/*', 'https://blog.example.com/landing/'], 'pages to purge every time, on a multisite: on this site');
+    $ok($always(['/*']) === ['https://blog.example.com/*'], '…every page: of this site, not of the network');
+    $ok($always(['https://shop.example.com/*', 'https://shop.example.com/x/']) === [], '…of another site: left out');
+    $w['home'] = 'https://example.com/team';
+    $ok($always(['/*', '/about/', '/team/about/']) === ['https://example.com/team/about/'], '…a site in a sub-folder: the pages under its folder only');
+    $w['home'] = 'https://blog.example.com';
     $w['options'][Settings::OPTION] = [];
     // A scope that is not a prefix on a host is not trusted with "every page of this site".
     foreach (['/*', '*', '', 'https://blog.example.com/', 'not a url*'] as $bad) {
