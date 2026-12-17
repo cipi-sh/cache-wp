@@ -29,10 +29,10 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | Change | Purged |
 | --- | --- |
 | A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other public terms with their parents (those it had and those it has once saved: moved to another category, both archives go), its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
-| Its slug or its parent changed | The old address too |
+| Its slug, parent, categories, tags, author or date changed | The old address and the archives it leaves, too |
 | A post trashed or deleted | The same, from before it went |
 | A comment approved, edited, removed | The post and the comments feed |
-| A category, tag or other term edited or deleted | The term, its parents, the listings |
+| A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings |
 | WooCommerce: stock or stock status of a product or a variation | The product, its categories, the shop |
 | A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin or a theme, a plugin activated or deactivated | Every page — they are on every page |
 | A draft, a revision, an autosave, a type that is not public | Nothing |

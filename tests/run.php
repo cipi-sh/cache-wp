@@ -116,7 +116,7 @@ namespace {
         return home_url($base . implode('/', $slugs) . '/');
     }
     function post_type_supports(string $type, string $f): bool { return $type === 'post'; }
-    function get_author_posts_url(int $id): string { return home_url('/author/andrea/'); }
+    function get_author_posts_url(int $id): string { return home_url($id === 2 ? '/author/bea/' : '/author/andrea/'); }
     function get_year_link(int $y): string { return home_url("/{$y}/"); }
     function get_month_link(int $y, int $m): string { return home_url(sprintf('/%d/%02d/', $y, $m)); }
     function get_day_link(int $y, int $m, int $d): string { return home_url(sprintf('/%d/%02d/%02d/', $y, $m, $d)); }
@@ -283,6 +283,30 @@ namespace Cipi\Cache\Tests {
     $ok(in_array('/hello-world/*', $ran[0], true) && in_array('/hello-again/*', $ran[0], true) && ! isset($w['meta'][10]['_cipi_cache_old_link']), 'a new slug: the old address and the new one, and the note of the old one is gone');
     $w['posts'][10]->post_name = 'hello-world';
 
+    // Quick Edit, the classic editor, wp_update_post(): the terms, the author and the date are saved before transition_post_status.
+    $ran = [];
+    $before = clone $w['posts'][10];
+    $w['terms'][5] = new \WP_Term(['term_id' => 5, 'taxonomy' => 'category', 'slug' => 'events']);
+    do_action('pre_post_update', 10);
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $w['posts'][10]->post_author = 2;
+    $w['posts'][10]->post_date = '2025-03-01 10:00:00';
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('post_updated', 10, $w['posts'][10], $before);
+    do_action('shutdown');
+    $ok(in_array('/category/news/*', $ran[0], true) && in_array('/category/events/*', $ran[0], true), 'another category in Quick Edit: the archive of the old one and of the new one');
+    $ok(in_array('/author/andrea/*', $ran[0], true) && in_array('/author/bea/*', $ran[0], true) && in_array('/2026/*', $ran[0], true) && in_array('/2025/*', $ran[0], true), 'another author and another year: both archives of each');
+    $ok(count($ran) === 1 && count($ran[0]) === count(array_unique($ran[0])) && $settings->log()[0]['reasons'] === [['post_updated', 'post', 'hello-world']], '…in one call, each page once, one reason');
+    $w['posts'][10] = $before;
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+    unset($w['terms'][5]);
+    $ran = [];
+    do_action('pre_post_update', 11);
+    do_action('pre_post_update', 40);
+    do_action('pre_post_update', 41);
+    do_action('shutdown');
+    $ok($ran === [], 'before the update of a draft, a private type, a revision: nothing');
+
     // The block editor: the terms are saved after transition_post_status and post_updated.
     $ran = [];
     $before = clone $w['posts'][10];
@@ -330,6 +354,14 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $ok(in_array('/category/news/*', $ran[0], true) && in_array('/', $ran[0], true), 'a term: itself, under its parent\'s prefix, and the listings');
     $ok($settings->log()[0]['reasons'] === [['term_edited', 'category', 'tech']], 'the log: the term was edited');
+
+    $ran = [];
+    do_action('edit_terms', 3, 'post_tag');
+    $w['terms'][3]->slug = 'php-8';
+    do_action('edited_term', 3, 3, 'post_tag');
+    do_action('shutdown');
+    $ok(in_array('/tag/php/*', $ran[0], true) && in_array('/tag/php-8/*', $ran[0], true) && $settings->log()[0]['reasons'] === [['term_edited', 'post_tag', 'php-8']], 'a term with a new slug: its old address and the new one, one reason');
+    $w['terms'][3]->slug = 'php';
 
     $ran = [];
     do_action('pre_delete_term', 3, 'post_tag');
