@@ -82,7 +82,7 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 
 - **Purge on changes** — off, and only what you purge by hand (or code asks for) is purged.
 - **What to purge** — the pages a change touches (default), or every page on any change: simpler, and fine for a small site.
-- **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`).
+- **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`). On a multisite, pages of this site only, as for *Purge a path*; one of another site is left out. On a single site, a URL goes as its path, on every domain of the app; every page of another domain (`https://old.example.com/*`) is left out.
 
 **Purge a path**, on the same page, purges one path by hand — a page behind a login, a listing, a section — and leaves the rest of the cache warm: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Query strings go, as everywhere; what is not a path is refused, with why, and nothing is purged. The log says which path.
 
