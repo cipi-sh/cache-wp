@@ -20,7 +20,7 @@ wp plugin install https://github.com/cipi-sh/cache-wp/releases/latest/download/c
 wp cipi-cache status               # Cipi: … file(s) purged — the connection works
 ```
 
-Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-wp/releases/latest/download/cipi-cache.zip), then **Plugins → Add New → Upload Plugin**, and activate it. With Composer (Bedrock): `composer require cipi-sh/cache-wp`.
+Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-wp/releases/latest/download/cipi-cache.zip), then **Plugins → Add New → Upload Plugin**, and activate it. With Composer (Bedrock, Radicle): [below](#bedrock-and-radicle).
 
 **Cipi Cache → Check the connection** (its own menu in wp-admin, or the toolbar) says whether the site reaches Cipi. That is all: there is nothing to configure.
 
@@ -138,6 +138,43 @@ The same for **Purge a path**, and for the toolbar's **Purge this page**: a path
 Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`.
 
 Every site's domain has to be a domain or an alias of the same Cipi app. In a network in sub-folders the main site's pages are a prefix of the others' (`https://example.com/*`): its *every page* takes theirs along.
+
+## Bedrock and Radicle
+
+The plugin works the same on [Bedrock](https://roots.io/bedrock/) and [Radicle](https://roots.io/radicle/), with WordPress in `/wp/` and the content folder moved: pages are purged as visitors ask for them (`/hello-world/`, never `/wp/…`), and the page in wp-admin finds its files wherever Composer put the plugin.
+
+**On Cipi**, both are WordPress apps, told by the folder they are served from:
+
+```bash
+sudo cipi app create --wordpress --docroot=web      # Bedrock (Cipi 5.23.0 and later)
+sudo cipi app create --wordpress --docroot=public   # Radicle (Cipi 5.27.0 and later)
+```
+
+Each deploy runs `composer install`, shares the `.env` and the uploads between releases (on Radicle, Acorn's logs and sessions too, and `acorn optimize` before the release goes live), and empties the page cache once the new release is live (unless it was turned on with `cipi cache <app> on --no-deploy-clear`). WordPress's cron and WP-CLI point at `/wp`: with WP-CLI installed (`sudo cipi package install wp-cli`), `wp cipi-cache status` works from any folder.
+
+**The plugin**: the package is not on Packagist yet, so add its repository first, then require it in the project:
+
+```bash
+composer config repositories.cipi-cache vcs https://github.com/cipi-sh/cache-wp
+composer require cipi-sh/cache-wp:^1.1
+```
+
+Commit `composer.json` and `composer.lock`, deploy, then `wp plugin activate cipi-cache`. It goes to `web/app/plugins/` (Bedrock) or `public/content/plugins/` (Radicle), and its classes are loaded by the project's autoloader. As a must-use plugin, add `cipi-sh/cache-wp` to the `installer-paths` of `mu-plugins`: Bedrock's autoloader loads it, there is nothing to activate. If it was installed as a plugin before, delete that folder first (`web/app/plugins/cipi-cache`, or `public/content/plugins/cipi-cache`), then run `composer update --lock` and `composer install`: Composer leaves the old copy there, and two copies stop the site with an error.
+
+- **Releases of your own** (a Deployer recipe of yours, a custom app): serve `current/web` (or `current/public`), run `composer install` in the deploy, and end it with `wp cipi-cache purge --all` (`--network` on a multisite). A deploy Cipi does not run itself does not empty the cache.
+- **Acorn's routes** (`routes/web.php`) are not WordPress pages: the plugin does not know them, and Cipi does not cache them. They are in Acorn's `web` group, which starts a session: every response sets its cookie, and Cipi caches no response that sets one; it also says `Cache-Control: no-cache, private` unless the route says otherwise. A route to cache needs both: no session (`->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class])`) and a public `Cache-Control` (`->middleware('cache.headers:public;max_age=600')`). It is then kept for its `max-age`: purge it from code with `cipi_cache_purge(['/route', '/route/'])`: Acorn answers at both addresses, and each is a page of its own in the cache. The session cookie counts for the whole site: a visitor who has been on one of these routes, even by a request in JavaScript, sends it with every page, and Cipi then skips the cache for that visitor until it expires (two hours by default). Leave the session out of the routes every visitor calls.
+- **Acorn handling WordPress's requests** (`withRouting(wordpress: true)`, as Livewire asks): every page then sets a session cookie, and Cipi caches no page that sets one — the site works, nothing is cached, and nothing says so. Radicle does not turn it on: its WordPress pages are cached as they are. Check with `curl -sI https://example.com/ | grep -i set-cookie`. Unless the WordPress pages need the session (Livewire forms on them), leave it out of them in the `withMiddleware` Radicle's boot file already calls, with an empty function (`public/content/mu-plugins/00-acorn-boot.php`; a second `withMiddleware` would replace the first). The class must be Acorn's own `StartSession` (Acorn 5.1 and later):
+
+  ```php
+  ->withMiddleware(function (Middleware $middleware): void {
+      $middleware->wordpress(remove: [
+          \Roots\Acorn\Session\Middleware\StartSession::class,
+          \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+      ]);
+  })
+  ```
+
+  Acorn's own routes keep their session. A page that does need it is never cached, whatever the plugin does.
 
 ## Troubleshooting
 
