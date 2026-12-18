@@ -170,9 +170,8 @@ final class Hooks
 
     public function onTerm(int $termId, int $ttId, string $taxonomy, string $why = 'term_edited'): void
     {
-        $tax = get_taxonomy($taxonomy);
         $term = get_term($termId, $taxonomy);
-        if ($tax !== false && ! empty($tax->public) && $term instanceof \WP_Term) {
+        if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
             $this->purger->addMany(Rules::forTerm($term), Reason::of($why, $taxonomy, $term->slug));
         }
     }
@@ -201,7 +200,7 @@ final class Hooks
             $id = (int) $product->get_parent_id();
         }
         $post = $id > 0 ? get_post($id) : null;
-        if ($post instanceof \WP_Post && $post->post_status === 'publish') {
+        if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
             $this->post($post, 'stock');
         }
     }
@@ -235,7 +234,7 @@ final class Hooks
         }
     }
 
-    /** A post a visitor can see: not a revision, an autosave, a menu item or a private type. */
+    /** A post a visitor can see: not a revision, an autosave, a menu item, or a type with no pages. */
     public static function public(\WP_Post $post): bool
     {
         if (wp_is_post_revision($post) || wp_is_post_autosave($post)) {
@@ -245,8 +244,7 @@ final class Hooks
             // Templates and global styles are on every page: register() sends their saves to everything().
             return false;
         }
-        $type = get_post_type_object($post->post_type);
 
-        return $type !== null && ! empty($type->public);
+        return Rules::publicType($post->post_type);
     }
 }

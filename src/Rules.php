@@ -10,6 +10,8 @@
  *
  * The lists are filterable: `cipi_cache_post_pages` (for a post),
  * `cipi_cache_term_pages` (for a term), `cipi_cache_pages` (everything, last).
+ * Which post types and taxonomies have pages: `cipi_cache_post_type_public`,
+ * `cipi_cache_taxonomy_public`.
  */
 
 namespace Cipi\Cache;
@@ -48,8 +50,7 @@ final class Rules
         }
 
         foreach (get_object_taxonomies($post->post_type) as $taxonomy) {
-            $tax = get_taxonomy($taxonomy);
-            if ($tax === false || empty($tax->public)) {
+            if (! self::publicTaxonomy($taxonomy)) {
                 continue;
             }
             $terms = get_the_terms($post, $taxonomy);
@@ -152,6 +153,40 @@ final class Rules
         $pages[] = self::path(home_url('/sitemap')) . '*';
 
         return $pages;
+    }
+
+    /**
+     * A post type with pages of its own: public, or queryable from the front
+     * end — a type registered with `public => false, publicly_queryable => true`
+     * has its pages and its archive all the same. A public type that is not
+     * queryable stays in: its posts are listed in the archives of its terms.
+     * WooCommerce's orders, coupons and variations are neither. Its emails
+     * (`woo_email`) are queryable only for their preview in wp-admin: left
+     * out. Filter `cipi_cache_post_type_public` to decide for a type of your own.
+     */
+    public static function publicType(string $postType): bool
+    {
+        $type = get_post_type_object($postType);
+        if ($type === null) {
+            return false;
+        }
+        $public = $postType !== 'woo_email' && (! empty($type->public) || is_post_type_viewable($type));
+
+        return (bool) apply_filters('cipi_cache_post_type_public', $public, $postType);
+    }
+
+    /**
+     * A taxonomy with archives of its own: public, or queryable from the front
+     * end, as for post types. Filter `cipi_cache_taxonomy_public` to decide.
+     */
+    public static function publicTaxonomy(string $taxonomy): bool
+    {
+        $tax = get_taxonomy($taxonomy);
+        if ($tax === false) {
+            return false;
+        }
+
+        return (bool) apply_filters('cipi_cache_taxonomy_public', ! empty($tax->public) || is_taxonomy_viewable($tax), $taxonomy);
     }
 
     /** @return list<\WP_Term> */

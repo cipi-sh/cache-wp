@@ -28,14 +28,14 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 
 | Change | Purged |
 | --- | --- |
-| A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other public terms with their parents (those it had and those it has once saved: moved to another category, both archives go), its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
+| A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other terms with archives on the site (public or publicly queryable taxonomies) with their parents (those it had and those it has once saved: moved to another category, both archives go), its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
 | Its slug or its parent changed | The old address too |
 | A post trashed or deleted | The same, from before it went |
 | A comment approved, edited, removed | The post and the comments feed |
 | A category, tag or other term edited or deleted | The term, its parents, the listings |
 | WooCommerce: stock or stock status of a product or a variation | The product, its categories, the shop |
 | A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin or a theme, a plugin activated or deactivated | Every page — they are on every page |
-| A draft, a revision, an autosave, a type that is not public | Nothing |
+| A draft, a revision, an autosave, a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.
 
@@ -127,7 +127,7 @@ add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
 }, 10, 2);
 ```
 
-Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`).
+Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`), `cipi_cache_post_type_public` and `cipi_cache_taxonomy_public` (`$public, $name`: whether a post type's or a taxonomy's changes purge its pages; by default, when it is public or publicly queryable — never for WordPress's own blocks, templates and menus).
 
 ## Multisite
 

@@ -76,22 +76,39 @@ namespace {
         return match ($p->post_type) {
             'page' => home_url('/' . ($p->post_parent ? get_post($p->post_parent)->post_name . '/' : '') . $p->post_name . '/'),
             'product' => home_url('/product/' . $p->post_name . '/'),
+            'portfolio' => home_url('/portfolio/' . $p->post_name . '/'),
             default => home_url('/' . $p->post_name . '/'),
         };
     }
     function get_post_type_object(string $type)
     {
         $types = [
-            'post' => (object) ['public' => true, 'has_archive' => false],
-            'page' => (object) ['public' => true, 'has_archive' => false],
+            'post' => (object) ['public' => true, 'publicly_queryable' => true, '_builtin' => true, 'has_archive' => false],
+            'page' => (object) ['public' => true, 'publicly_queryable' => false, '_builtin' => true, 'has_archive' => false],
             'product' => (object) ['public' => true, 'has_archive' => 'shop'],
             'secret' => (object) ['public' => false, 'has_archive' => false],
+            // Not public, but its pages are on the site: publicly_queryable, with an archive.
+            'portfolio' => (object) ['public' => false, 'publicly_queryable' => true, 'has_archive' => 'work'],
+            // As WooCommerce's orders: neither.
+            'shop_order' => (object) ['public' => false, 'publicly_queryable' => false, 'has_archive' => false],
+            // Public, not queryable: no page of its own, but listed in the archives of its terms.
+            'listed' => (object) ['public' => true, 'publicly_queryable' => false, 'has_archive' => false],
+            // As WooCommerce's block emails: queryable only for their preview in wp-admin.
+            'woo_email' => (object) ['public' => false, 'publicly_queryable' => true, 'has_archive' => true],
         ];
         return $types[$type] ?? null;
     }
-    function get_post_type_archive_link(string $type) { return $type === 'product' ? home_url('/shop/') : false; }
-    function get_object_taxonomies(string $type): array { return $type === 'post' ? ['category', 'post_tag', 'post_format'] : ($type === 'product' ? ['product_cat'] : []); }
-    function get_taxonomy(string $t) { return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true] : ($t === 'post_format' ? (object) ['public' => false] : false); }
+    function get_post_type_archive_link(string $type) { return ['product' => home_url('/shop/'), 'portfolio' => home_url('/work/')][$type] ?? false; }
+    function get_object_taxonomies(string $type): array { return ['post' => ['category', 'post_tag', 'post_format'], 'product' => ['product_cat'], 'portfolio' => ['genre']][$type] ?? []; }
+    function get_taxonomy(string $t)
+    {
+        return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true, 'publicly_queryable' => true]
+            : ($t === 'post_format' ? (object) ['public' => false, 'publicly_queryable' => false]
+            : ($t === 'genre' ? (object) ['public' => false, 'publicly_queryable' => true] : false));
+    }
+    // As WordPress: publicly_queryable, or public for a built-in type (page is not publicly_queryable).
+    function is_post_type_viewable($type): bool { return ! empty($type->publicly_queryable) || (! empty($type->_builtin) && ! empty($type->public)); }
+    function is_taxonomy_viewable($tax): bool { return ! empty($tax->publicly_queryable); }
     function get_the_terms($post, string $tax) { return $GLOBALS['wp']['post_terms'][$post->ID][$tax] ?? false; }
     function get_term(int $id, string $tax = '') { return $GLOBALS['wp']['terms'][$id] ?? null; }
     function get_ancestors(int $id, string $tax, string $kind = ''): array
@@ -106,7 +123,7 @@ namespace {
     }
     function get_term_link($term)
     {
-        $base = ['category' => '/category/', 'post_tag' => '/tag/', 'product_cat' => '/product-category/'][$term->taxonomy];
+        $base = ['category' => '/category/', 'post_tag' => '/tag/', 'product_cat' => '/product-category/', 'genre' => '/genre/', 'post_format' => '/type/'][$term->taxonomy];
         $slugs = [];
         $t = $term;
         while ($t) {
@@ -350,6 +367,67 @@ namespace Cipi\Cache\Tests {
     do_action('pre_delete_term', 3, 'post_tag');
     do_action('shutdown');
     $ok(in_array('/tag/php/*', $ran[0], true) && $settings->log()[0]['reasons'] === [['term_deleted', 'post_tag', 'php']] && Reason::labels($settings->log()[0]['reasons']) === 'Deleted: Tag “php”', 'a term deleted: its pages, and the log says deleted — not edited');
+
+    echo "--- which types and taxonomies have pages\n";
+    $w['terms'][7] = new \WP_Term(['term_id' => 7, 'taxonomy' => 'genre', 'slug' => 'jazz']);
+    $w['posts'][70] = new \WP_Post(['ID' => 70, 'post_type' => 'portfolio', 'post_name' => 'blue-note']);
+    $w['posts'][71] = new \WP_Post(['ID' => 71, 'post_type' => 'shop_order', 'post_name' => 'order-71']);
+    $w['posts'][72] = new \WP_Post(['ID' => 72, 'post_type' => 'listed', 'post_name' => 'listed-72']);
+    $w['post_terms'][70] = ['genre' => [$w['terms'][7]]];
+
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'draft', $w['posts'][70]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/portfolio/blue-note/*', $ran[0], true) && in_array('/work/*', $ran[0], true), 'a type that is not public but publicly queryable: its page and its archive');
+    $ok(in_array('/genre/jazz/*', $ran[0] ?? [], true), '…and the archive of its term, in a taxonomy that is not public but publicly queryable');
+
+    $ran = [];
+    do_action('edited_term', 7, 7, 'genre');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/genre/jazz/*', $ran[0], true), 'a term of a taxonomy that is not public but publicly queryable: its archive');
+
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][71]);
+    do_action('shutdown');
+    $ok($ran === [], 'neither public nor publicly queryable (an order): nothing');
+
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][72]);
+    do_action('shutdown');
+    $ok(count($ran) === 1, 'public but not publicly queryable: purged as before (its posts are in the archives of its terms)');
+
+    $ran = [];
+    $w['posts'][73] = new \WP_Post(['ID' => 73, 'post_type' => 'woo_email', 'post_name' => 'customer-note']);
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][73]);
+    do_action('shutdown');
+    $ok($ran === [], "WooCommerce's emails, queryable only for their preview: nothing");
+    unset($w['posts'][73]);
+
+    $ran = [];
+    $w['filters']['cipi_cache_post_type_public'][] = fn (bool $public, string $type) => $type === 'portfolio' ? false : ($type === 'shop_order' ? true : $public);
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][70]);
+    do_action('shutdown');
+    $ok($ran === [], 'cipi_cache_post_type_public: a type left out');
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][71]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/order-71/*', $ran[0], true), 'cipi_cache_post_type_public: a type let in');
+    $w['filters'] = [];
+
+    $ran = [];
+    $w['filters']['cipi_cache_post_type_public'][] = fn (bool $public, string $type) => $type !== 'product' && $public;
+    do_action('woocommerce_product_set_stock', 30);
+    do_action('shutdown');
+    $ok($ran === [], 'cipi_cache_post_type_public: products left out, their stock too');
+    $w['filters'] = [];
+
+    $ran = [];
+    $w['filters']['cipi_cache_taxonomy_public'][] = fn (bool $public, string $tax) => $tax === 'genre' ? false : ($tax === 'post_format' ? true : $public);
+    do_action('edited_term', 7, 7, 'genre');
+    do_action('shutdown');
+    $ok($ran === [] && ! in_array('/genre/jazz/*', Rules::forPost($w['posts'][70]), true), 'cipi_cache_taxonomy_public: a taxonomy left out, of a term and of a post');
+    $ok(in_array('/type/post-format-aside/*', Rules::forPost($w['posts'][10]), true), 'cipi_cache_taxonomy_public: a taxonomy let in');
+    $w['filters'] = [];
+    unset($w['posts'][70], $w['posts'][71], $w['posts'][72], $w['post_terms'][70], $w['terms'][7]);
 
     // A post is on twenty pages and its reason comes with each: kept once, the others of the request have room.
     $ran = [];
