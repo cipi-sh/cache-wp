@@ -280,7 +280,7 @@ final class Hooks
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
             $link = get_permalink($post);
             if (is_string($link)) {
-                $this->purger->add(Rules::prefix($link), Reason::of('comment', $post->post_name));
+                $this->purger->addMany(Rules::under($link), Reason::of('comment', $post->post_name));
                 $this->purger->add(Rules::path(home_url('/comments/feed/')) . '*');
             }
         }

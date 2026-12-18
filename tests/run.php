@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace {
     define('ABSPATH', __DIR__ . '/');
+    define('EP_ALL_ARCHIVES', 3644);
 
     // ── a small site ──────────────────────────────────────────────
     $GLOBALS['wp'] = [
@@ -73,6 +74,9 @@ namespace {
         if (! $p) {
             return false;
         }
+        if (isset($GLOBALS['wp']['links'][$p->ID])) {
+            return home_url($GLOBALS['wp']['links'][$p->ID]);
+        }
         return match ($p->post_type) {
             'page' => home_url('/' . ($p->post_parent ? get_post($p->post_parent)->post_name . '/' : '') . $p->post_name . '/'),
             'product' => home_url('/product/' . $p->post_name . '/'),
@@ -123,7 +127,7 @@ namespace {
     }
     function get_term_link($term)
     {
-        $base = ['category' => '/category/', 'post_tag' => '/tag/', 'product_cat' => '/product-category/', 'genre' => '/genre/', 'post_format' => '/type/'][$term->taxonomy];
+        $base = ['category' => $GLOBALS['wp']['category_base'] ?? '/category/', 'post_tag' => '/tag/', 'product_cat' => '/product-category/', 'genre' => '/genre/', 'post_format' => '/type/'][$term->taxonomy];
         $slugs = [];
         $t = $term;
         while ($t) {
@@ -257,7 +261,46 @@ namespace Cipi\Cache\Tests {
 
     $front = new \WP_Post(['ID' => 60, 'post_type' => 'page', 'post_name' => '']);
     $w['posts'][60] = $front;
-    $ok(Rules::prefix('https://blog.example.com/') === '/' && Rules::prefix('https://blog.example.com') === '/', 'the home page is never a prefix (that would be every page)');
+    $ok(Rules::under('https://blog.example.com/') === ['/'] && Rules::under('https://blog.example.com') === ['/'], 'the home page is never a prefix (that would be every page)');
+    $w['home'] = 'https://blog.example.com/site';
+    $ok(Rules::under('https://blog.example.com/site/') === ['/site/'] && Rules::under('https://blog.example.com/site/a/') === ['/site/a/*'], '…nor is it in a folder');
+    $w['home'] = 'https://blog.example.com';
+    $ok(Rules::under('https://blog.example.com/a') === ['/a', '/a/*'], 'an address without a slash at its end: the page and what is under it, not /about');
+
+    // Posts whose address starts as an archive's: the archive, not every post.
+    $has = fn (array $pages, array $in, array $out) => array_diff($in, $pages) === [] && array_intersect($out, $pages) === [];
+    $w['links'] = [10 => '/2026/11/27/hello-world/'];
+    $ok($has(Rules::forPost($w['posts'][10]), ['/2026/11/27/hello-world/*', '/2026/', '/2026/page/*', '/2026/feed/*', '/2026/11/', '/2026/11/27/', '/category/news/*'], ['/2026/*', '/2026/11/*', '/2026/11/27/*']), 'permalinks by day: the archives of its year, month and day, not the other posts under them');
+    $w['links'] = [10 => '/2026/hello-world/'];
+    $ok($has(Rules::forPost($w['posts'][10]), ['/2026/', '/2026/page/*', '/2026/11/*'], ['/2026/*']), 'permalinks by year: the year\'s own pages; its months have no post under them, and go whole');
+    $w['links'] = [30 => '/shop/red-shoes/'];
+    $ok($has(Rules::forPost($w['posts'][30]), ['/shop/red-shoes/*', '/shop/', '/shop/page/*', '/shop/feed/*', '/product-category/shoes/*'], ['/shop/*']), 'products under the shop: the shop\'s own pages, not the other products');
+    $w['category_base'] = '/';
+    $w['links'] = [10 => '/news/tech/hello-world/'];
+    $w['terms'][6] = new \WP_Term(['term_id' => 6, 'taxonomy' => 'category', 'slug' => 'events']);
+    $w['post_terms'][10]['category'][] = $w['terms'][6];
+    $ok($has(Rules::forPost($w['posts'][10]), ['/news/', '/news/page/*', '/news/tech/', '/news/tech/feed/*', '/events/', '/events/page/*', '/tag/php/*'], ['/news/*', '/news/tech/*', '/events/*']), 'posts under their category: each category\'s own pages, its parent\'s, and those of a category not in the address');
+    array_pop($w['post_terms'][10]['category']);
+    unset($w['category_base'], $w['terms'][6]);
+    // Unpublished, a post has lost its address: the old one says it.
+    $w['links'] = [10 => '/?p=10'];
+    $w['meta'][10]['_cipi_cache_old_link'] = home_url('/2026/11/27/hello-world/');
+    $ok($has(Rules::forPost($w['posts'][10]), ['/2026/11/27/hello-world/*', '/2026/'], ['/2026/*']), 'a post unpublished: told by its old address');
+    unset($w['meta'][10], $w['links']);
+
+    $w['options'] = ['show_on_front' => 'page', 'page_for_posts' => 20, 'permalink_structure' => '/about/%postname%/'];
+    $ok($has(Rules::listings(), ['/about/', '/about/page/*', '/about/feed/*'], ['/about/*']), 'posts under the blog page (/blog/%postname%/): its own pages, not every post');
+    $GLOBALS['wp_rewrite'] = (object) ['pagination_base' => 'pagina', 'feed_base' => 'feed', 'endpoints' => [[8191, 'amp', 'amp'], [4096, 'orders', 'orders']]];
+    $ok($has(Rules::listings(), ['/about/pagina/*', '/about/amp/*'], ['/about/page/*', '/about/orders/*']), '…with the site\'s own word for a page, and what a plugin adds to every archive, not to pages only');
+    unset($GLOBALS['wp_rewrite']);
+    $w['links'] = [20 => '/about'];
+    $w['options']['permalink_structure'] = '/about/%postname%';
+    $ok($has(Rules::listings(), ['/about', '/about/page/*', '/about/feed', '/about/feed/*'], ['/about*', '/about/*']), '…and without a slash at the end');
+    unset($w['links']);
+    $ok($has(Rules::forTerm($w['terms'][3]), ['/about/*'], []), '…a term edited or deleted: the posts too, which show its name');
+    $w['options']['permalink_structure'] = '/%postname%/';
+    $ok(in_array('/about/*', Rules::listings(), true), 'posts elsewhere: the blog page with everything under it, as before');
+    $w['options'] = ['show_on_front' => 'posts', 'page_for_posts' => 0];
 
     $w['filters']['cipi_cache_post_pages'][] = fn (array $p, $post) => array_merge($p, ['/landing/']);
     $ok(in_array('/landing/', Rules::forPost($w['posts'][10]), true), 'cipi_cache_post_pages adds pages');
@@ -265,7 +308,12 @@ namespace Cipi\Cache\Tests {
 
     $w['multisite'] = true;
     $ok(Rules::forPost($w['posts'][10])[0] === 'https://blog.example.com/hello-world/*' && Rules::path('https://blog.example.com/x/') === 'https://blog.example.com/x/', 'multisite: whole URLs, so another site of the app is not purged');
-    $ok(Rules::prefix('https://blog.example.com/') === 'https://blog.example.com/', 'multisite: its home page is exact too');
+    $ok(Rules::under('https://blog.example.com/') === ['https://blog.example.com/'], 'multisite: its home page is exact too');
+    $w['home'] = 'https://example.com/team';
+    $w['links'] = [10 => '/2026/11/27/hello-world/'];
+    $ok(Rules::under('https://example.com/team/') === ['https://example.com/team/'] && $has(Rules::forPost($w['posts'][10]), ['https://example.com/team/2026/', 'https://example.com/team/2026/page/*'], ['https://example.com/team/2026/*']), '…and of a site in a folder; its archives too');
+    $w['home'] = 'https://blog.example.com';
+    unset($w['links']);
     $w['multisite'] = false;
 
     echo "--- pages as the helper takes them\n";
@@ -338,6 +386,17 @@ namespace Cipi\Cache\Tests {
     do_action('pre_post_update', 41);
     do_action('shutdown');
     $ok($ran === [], 'before the update of a draft, a private type, a revision: nothing');
+
+    // The same where posts live under their archives: the old month, though the year is the same.
+    $ran = [];
+    $w['links'] = [10 => '/2026/hello-world/'];
+    do_action('pre_post_update', 10);
+    $w['posts'][10]->post_date = '2026-03-01 10:00:00';
+    do_action('post_updated', 10, $w['posts'][10], $w['posts'][10]);
+    do_action('shutdown');
+    $ok(in_array('/2026/11/*', $ran[0], true) && in_array('/2026/03/*', $ran[0], true) && in_array('/2026/', $ran[0], true) && ! in_array('/2026/*', $ran[0], true), 'another month, permalinks by year: the old month and the new one, not the year\'s other posts');
+    $w['posts'][10]->post_date = '2026-11-27 10:00:00';
+    unset($w['links']);
 
     // The block editor: the terms are saved after transition_post_status and post_updated.
     $ran = [];

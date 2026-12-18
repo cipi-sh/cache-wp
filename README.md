@@ -39,6 +39,8 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.
 
+An archive goes with everything under it (`/category/news/*`), unless posts have their address there (`/2026/11/27/hello/`, `/blog/hello/`, a product under `/shop/`): then its own page, its pagination and its feed (`/2026/`, `/2026/page/*`, `/2026/feed/*`), and the other posts stay in the cache.
+
 A page is purged on **every domain and alias of the app**, over http and https, with its `?utm_…` variants. A page with a `*` is every page under it: `/category/news/*` takes `/category/news/page/2/` and its feed along.
 
 ## How it purges

@@ -5,8 +5,9 @@
  * A post is on more pages than its own: the home page and the blog page list
  * it, so do its categories, tags and other terms, its author's page, the
  * archives of its year, month and day, the archive of its post type, the
- * feeds and the sitemaps. Every one of them is purged as a prefix, so its
- * pagination (/page/2/), its feed (/feed/) and its AMP version go with it.
+ * feeds and the sitemaps. Each is purged as a prefix, so its pagination
+ * (/page/2/), its feed (/feed/) and its AMP version go with it — unless posts
+ * have their address under it: then these go by name, and the posts stay.
  *
  * The lists are filterable: `cipi_cache_post_pages` (for a post),
  * `cipi_cache_term_pages` (for a term), `cipi_cache_pages` (everything, last).
@@ -31,13 +32,16 @@ final class Rules
         $link = get_permalink($post);
         if (is_string($link) && $link !== '') {
             // The post, its comment pages, its feed, its AMP page.
-            $pages[] = self::prefix($link);
+            $pages = self::under($link);
         }
         // Where it was before a change of slug or status (set by Hooks).
         $old = get_post_meta($post->ID, '_cipi_cache_old_link', true);
         if (is_string($old) && $old !== '' && $old !== $link) {
-            $pages[] = self::prefix($old);
+            $pages = array_merge($pages, self::under($old));
         }
+        // An archive's address can be the start of its posts' own: /2026/ of /2026/11/27/hello/, /shop/ of
+        // /shop/red-shoes/. (The old link too: a post unpublished has lost its own.)
+        $own = [self::path((string) $link), self::path((string) $old)];
 
         $pages = array_merge($pages, self::listings());
 
@@ -45,7 +49,7 @@ final class Rules
         if ($type !== null && ! empty($type->has_archive)) {
             $archive = get_post_type_archive_link($post->post_type);
             if (is_string($archive) && $archive !== '') {
-                $pages[] = self::prefix($archive);
+                $pages = array_merge($pages, self::archives([$archive], $own));
             }
         }
 
@@ -57,20 +61,19 @@ final class Rules
             if (! is_array($terms)) {
                 continue;
             }
+            $links = [];
             foreach ($terms as $term) {
                 foreach (self::termAndParents($term) as $t) {
-                    $l = get_term_link($t);
-                    if (is_string($l)) {
-                        $pages[] = self::prefix($l);
-                    }
+                    $links[] = get_term_link($t);
                 }
             }
+            $pages = array_merge($pages, self::archives($links, $own));
         }
 
         if (post_type_supports($post->post_type, 'author')) {
             $author = get_author_posts_url((int) $post->post_author);
             if (is_string($author) && $author !== '') {
-                $pages[] = self::prefix($author);
+                $pages = array_merge($pages, self::archives([$author], $own));
             }
         }
 
@@ -79,9 +82,7 @@ final class Rules
             if ($time !== false) {
                 [$y, $m, $d] = [(int) gmdate('Y', $time), (int) gmdate('m', $time), (int) gmdate('d', $time)];
                 foreach ([get_year_link($y), get_month_link($y, $m), get_day_link($y, $m, $d)] as $l) {
-                    if (is_string($l) && $l !== '') {
-                        $pages[] = self::prefix($l);
-                    }
+                    $pages = array_merge($pages, self::archives([$l], $own));
                 }
             }
         }
@@ -100,10 +101,7 @@ final class Rules
         if ($post->post_type === 'product' && function_exists('wc_get_page_id')) {
             $shop = wc_get_page_id('shop');
             if ($shop > 0) {
-                $l = get_permalink($shop);
-                if (is_string($l)) {
-                    $pages[] = self::prefix($l);
-                }
+                $pages = array_merge($pages, self::archives([get_permalink($shop)], $own));
             }
         }
 
@@ -119,10 +117,11 @@ final class Rules
         foreach (self::termAndParents($term) as $t) {
             $l = get_term_link($t);
             if (is_string($l)) {
-                $pages[] = self::prefix($l);
+                $pages = array_merge($pages, self::under($l));
             }
         }
-        $pages = array_merge($pages, self::listings());
+        // Its name is on its posts: with them under the blog page, they go with it.
+        $pages = array_merge($pages, self::listings(true));
         $pages = apply_filters('cipi_cache_term_pages', $pages, $term);
 
         return self::unique($pages);
@@ -133,18 +132,18 @@ final class Rules
      * pagination, the blog page when the front page is static, the feeds,
      * the sitemaps.
      *
+     * @param  bool  $posts  the posts under the blog page too, where they have their address there
      * @return list<string>
      */
-    public static function listings(): array
+    public static function listings(bool $posts = false): array
     {
         $home = home_url('/');
         $pages = [self::path($home), self::path(home_url('/page/')) . '*'];
         $blog = (int) get_option('page_for_posts');
         if (get_option('show_on_front') === 'page' && $blog > 0) {
-            $l = get_permalink($blog);
-            if (is_string($l)) {
-                $pages[] = self::prefix($l);
-            }
+            // Where posts are, whatever changed: /blog/ of /blog/%postname%/.
+            $front = strstr((string) get_option('permalink_structure'), '%', true);
+            $pages = array_merge($pages, self::archives([get_permalink($blog)], $posts ? [] : [self::path(home_url(is_string($front) ? $front : '/'))]));
         }
         $pages[] = self::path(home_url('/feed/')) . '*';
         $pages[] = self::path(home_url('/comments/feed/')) . '*';
@@ -203,16 +202,63 @@ final class Rules
         return $out;
     }
 
-    /** The page and everything under it. */
-    public static function prefix(string $url): string
+    /**
+     * The page and everything under it. Without a slash at its end, the page
+     * and what is after a slash: /a* would take /about along.
+     *
+     * @return list<string>
+     */
+    public static function under(string $url): array
     {
         $path = rtrim(self::path($url), '*');
-        // The home page as a prefix would be every page of the site.
-        if ($path === '' || $path === '/' || preg_match('#^https?://[^/]+/$#', $path)) {
-            return $path;
+        // The home page as a prefix would be every page of the site — in a folder too (/site/).
+        if ($path === '' || rtrim($path, '/') === rtrim(self::path(home_url('/')), '/')) {
+            return $path === '' ? [] : [$path];
         }
 
-        return $path . '*';
+        return str_ends_with($path, '/') ? [$path . '*'] : [$path, $path . '/*'];
+    }
+
+    /**
+     * Archives of one kind (the categories of a post), each with everything
+     * under it. When posts have their address under one of them, as a prefix it
+     * would take every one of those posts: then only its own page, its
+     * pagination, its feed and what a plugin adds to every archive (/amp/).
+     *
+     * @param  array<mixed>  $links  as WordPress gives them: what is not an address is left out
+     * @param  list<string>  $posts  addresses of posts, as path() gives them
+     * @return list<string>
+     */
+    private static function archives(array $links, array $posts): array
+    {
+        $links = array_filter($links, fn ($l) => is_string($l) && $l !== '');
+        $shared = false;
+        foreach ($links as $link) {
+            $base = rtrim(self::path($link), '/') . '/';
+            foreach ($posts as $post) {
+                $shared = $shared || str_starts_with($post, $base);
+            }
+        }
+        $pages = [];
+        foreach ($links as $link) {
+            $under = self::under($link);
+            if ($shared && count($under) > 0 && str_ends_with(end($under), '*')) {
+                $path = self::path($link);
+                $base = rtrim($path, '/') . '/';
+                $slash = str_ends_with($path, '/') ? '/' : '';
+                $rewrite = $GLOBALS['wp_rewrite'] ?? null;
+                $under = [$path, $base . ($rewrite->pagination_base ?? 'page') . '/*', ...self::under($base . ($rewrite->feed_base ?? 'feed') . $slash)];
+                // add_rewrite_endpoint(): [where, name, query var].
+                foreach ($rewrite->endpoints ?? [] as $endpoint) {
+                    if ($endpoint[0] & EP_ALL_ARCHIVES) {
+                        $under = array_merge($under, self::under($base . $endpoint[1] . $slash));
+                    }
+                }
+            }
+            $pages = array_merge($pages, $under);
+        }
+
+        return $pages;
     }
 
     /**
