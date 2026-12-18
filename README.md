@@ -66,7 +66,7 @@ None of it is set in WordPress. It is the server's, and the plugin only reads it
 sudo /usr/local/bin/cipi-cache-clear blog --status     # one line of JSON; nothing is deleted
 ```
 
-What needs a look is in bold: the cache off, memory asked for and not mounted, the app suspended. A Cipi from before `--status` says on or off and nothing more: the plugin shows that, and `sudo cipi self-update`.
+What needs a look is in bold: the cache off, memory asked for and not mounted, the app suspended, a cache nearly full (80% of its size or more), with the command that gives it more room. A Cipi from before `--status` says on or off and nothing more: the plugin shows that, and `sudo cipi self-update`.
 
 ## Pages that ask not to be cached
 
