@@ -22,7 +22,7 @@ wp cipi-cache status               # Cipi: … file(s) purged — the connection
 
 Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-wp/releases/latest/download/cipi-cache.zip), then **Plugins → Add New → Upload Plugin**, and activate it. With Composer (Bedrock, Radicle): [below](#bedrock-and-radicle).
 
-**Cipi Cache → Check the connection** (its own menu in wp-admin, or the toolbar) says whether the site reaches Cipi. That is all: there is nothing to configure.
+**Cipi Cache** (its own menu in wp-admin, or the toolbar) opens on **Overview**: whether the cache is on, whether the site reaches Cipi, how full the cache is, the last purge. **Check again** asks Cipi once more, with a purge of a page that does not exist. That is all: there is nothing to configure.
 
 ## What is purged, and when
 
@@ -58,7 +58,7 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 ## How the cache is set up
 
-**Cipi Cache → Settings → The page cache** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it.
+**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
 
 Below it, **What Cipi never caches** lists what Cipi keeps out of every site, whatever its settings: signed-in visitors and carts, wp-admin and the login page, anything but GET and HEAD, query strings (tracking ones apart), a response that sets a cookie or says `private`, `no-cache` or `no-store`. Those rules are Cipi's, in nginx, and always on; a site adds its own paths with `sudo cipi cache <app> exclude add <path>`.
 
@@ -86,11 +86,13 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 - **What to purge** — the pages a change touches (default), or every page on any change: simpler, and fine for a small site.
 - **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`). On a multisite, pages of this site only, as for *Purge a path*; one of another site is left out. On a single site, a URL goes as its path, on every domain of the app; every page of another domain (`https://old.example.com/*`) is left out.
 
-**Purge a path**, on the same page, purges one path by hand — a page behind a login, a listing, a section — and leaves the rest of the cache warm: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Query strings go, as everywhere; what is not a path is refused, with why, and nothing is purged. The log says which path.
+**Purge a path**, on **Overview**, purges one path by hand — a page behind a login, a listing, a section — and leaves the rest of the cache warm: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Query strings go, as everywhere; what is not a path is refused, with why, and nothing is purged. The log says which path.
 
-**Cipi Cache → Log** shows the last purges: when, why, what, and what Cipi answered.
+**Cipi Cache → Log** shows the last purges: when, why, what, and what Cipi answered, with a search and the failed ones alone.
 
-The toolbar has **Cipi Cache**, on every page of the admin and of the site, with **Settings**, **Log**, **Purge this page** and **Purge every page**; the lists of posts and pages have **Purge from cache**.
+**Purge every page**, at the top of every tab, asks before it purges.
+
+The four tabs — **Overview**, **Settings**, **Log**, **Server** — are one page, each with its address (`admin.php?page=cipi-cache&tab=log`) and its entry in the menu; the old address of the log leads to its tab. The toolbar has **Cipi Cache**, on every page of the admin and of the site, with **Settings**, **Log**, **Server**, **Purge this page** and **Purge every page**; the lists of posts and pages have **Purge from cache**.
 
 The page is React with WordPress's own components (`@wordpress/components`). It saves the settings through `/wp/v2/settings`, and purges and checks through `/wp-json/cipi-cache/v1/`, for who may manage options only: `POST …/purge` purges every page, or one with `{"path": "/hello-world/"}` (a `400` when it is not a path); `POST …/check` checks the connection.
 
@@ -189,7 +191,7 @@ Commit `composer.json` and `composer.lock`, deploy, then `wp plugin activate cip
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
-| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Cipi Cache → Settings → Never cached**); **What Cipi never caches**, on the same page, lists the rest |
+| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Cipi Cache → Server → Never cached**); **What Cipi never caches**, on the same tab, lists the rest |
 | Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements

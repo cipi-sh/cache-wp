@@ -1,27 +1,21 @@
-import { Button } from '@wordpress/components';
+import { Button, Flex, Modal } from '@wordpress/components';
+import { useState } from '@wordpress/element';
 
 import Logo from './Logo';
 
 /**
- * The band at the top of both pages: the name, the version, and what can be
- * done at once.
+ * The band at the top of the page: the name, the version, and the one thing
+ * that can be done from any tab — purging every page, asked once more first.
  *
  * @param {Object}     props
  * @param {string}     props.version
- * @param {boolean}    props.checking
  * @param {boolean}    props.purging  every page is being purged
  * @param {boolean}    props.canPurge nothing is being purged
- * @param {() => void} props.onCheck
  * @param {() => void} props.onPurge
  */
-export default function Header( {
-	version,
-	checking,
-	purging,
-	canPurge,
-	onCheck,
-	onPurge,
-} ) {
+export default function Header( { version, purging, canPurge, onPurge } ) {
+	const [ asking, setAsking ] = useState( false );
+
 	return (
 		<div className="cipi-header">
 			<div className="cipi-header__title">
@@ -33,22 +27,46 @@ export default function Header( {
 				<Button
 					__next40pxDefaultSize
 					variant="secondary"
-					onClick={ onCheck }
-					isBusy={ checking }
-					disabled={ checking }
-				>
-					{ 'Check the connection' }
-				</Button>
-				<Button
-					__next40pxDefaultSize
-					variant="primary"
-					onClick={ onPurge }
+					onClick={ () => setAsking( true ) }
 					isBusy={ purging }
 					disabled={ ! canPurge }
 				>
-					{ 'Purge every page' }
+					Purge every page
 				</Button>
 			</div>
+			{ asking && (
+				<Modal
+					title="Purge every page?"
+					size="medium"
+					onRequestClose={ () => setAsking( false ) }
+				>
+					<p className="cipi-modal__text">
+						Every page leaves the cache. Visitors get each one again
+						as soon as WordPress makes it, so for a few minutes the
+						site is slower. To refresh one page, purge its path
+						instead.
+					</p>
+					<Flex justify="flex-end" gap={ 2 }>
+						<Button
+							__next40pxDefaultSize
+							variant="tertiary"
+							onClick={ () => setAsking( false ) }
+						>
+							Cancel
+						</Button>
+						<Button
+							__next40pxDefaultSize
+							variant="primary"
+							onClick={ () => {
+								setAsking( false );
+								onPurge();
+							} }
+						>
+							Purge every page
+						</Button>
+					</Flex>
+				</Modal>
+			) }
 		</div>
 	);
 }

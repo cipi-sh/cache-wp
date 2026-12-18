@@ -1,14 +1,6 @@
 import { Card, CardBody, CardHeader } from '@wordpress/components';
-import { Fragment } from '@wordpress/element';
 
-// On a phone a command goes to the next line between its words, never inside one (--no-deploy-clear).
-const words = ( command ) =>
-	command.split( ' ' ).map( ( word, i ) => (
-		<Fragment key={ i }>
-			{ i > 0 && ' ' }
-			<span className="cipi-nobr">{ word }</span>
-		</Fragment>
-	) );
+import CopyCommand from './CopyCommand';
 
 /**
  * How Cipi caches this site, as Cipi says it (Status::rows() on the server):
@@ -17,7 +9,7 @@ const words = ( command ) =>
  * set in WordPress. What needs a look is in bold.
  *
  * @param {Object}   props
- * @param {Object[]} props.rows { label, value, commands, hint, attention }
+ * @param {Object[]} props.rows { key, label, value, commands, hint, attention }
  */
 export default function PageCache( { rows } ) {
 	return (
@@ -43,7 +35,7 @@ export default function PageCache( { rows } ) {
 					</thead>
 					<tbody>
 						{ rows.map( ( row ) => (
-							<tr key={ row.label }>
+							<tr key={ row.key }>
 								<th scope="row">{ row.label }</th>
 								<td data-label="Now">
 									{ row.attention ? (
@@ -57,9 +49,10 @@ export default function PageCache( { rows } ) {
 									data-label="To change it, on the server"
 								>
 									{ row.commands.map( ( command ) => (
-										<code key={ command }>
-											{ words( command ) }
-										</code>
+										<CopyCommand
+											key={ command }
+											command={ command }
+										/>
 									) ) }
 									{ row.hint && (
 										<span className="cipi-hint">
