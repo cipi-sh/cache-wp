@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.1.7
+Stable tag: 1.2.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -35,6 +35,16 @@ The plugin is in English.
 3. Cipi Cache → Check the connection. Tools → Site Health asks it too, and says what to do when the site cannot reach Cipi.
 
 == Changelog ==
+
+= 1.2.0 =
+* An archive that posts have their address under (permalinks by day or month, posts under the blog page, products under the shop) is purged as its own page, its pagination and its feed: one edit no longer purges every post of the year or every product. Elsewhere, as before.
+* The archives a post leaves are purged too: its old category, tag, author and year, from Quick Edit, the classic editor and WP-CLI; and a term's old address when its slug or its parent changes.
+* WooCommerce: a price changed through its REST API, a scheduled sale or a variation purges the product, its categories and the shop.
+* Post types and taxonomies that are publicly queryable but not public purge their pages. Filters: `cipi_cache_post_type_public`, `cipi_cache_taxonomy_public`.
+* Multisite: the toolbar's Purge this page and Also purge, every time purge only pages of this site. On a single site, a URL of another domain in Also purge, every time no longer stops the whole purge.
+* The page cache card says when the cache is nearly full, with the command that gives it more room.
+* Settings: Purge every page when these change, a checkbox for each group of site-wide changes (menus, widgets, the theme, templates, settings, updates, translations, plugins). All on by default.
+* README: a section for Bedrock and Radicle.
 
 = 1.1.7 =
 * Site Health: a test, The page cache of Cipi, under Performance. Critical when the site cannot reach Cipi, recommended when the app's page cache is off or Purge when content changes is off, each with what to do; good otherwise. Check the connection now asks Cipi on its own, apart from the pages the request has queued.
