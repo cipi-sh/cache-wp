@@ -266,6 +266,7 @@ namespace Cipi\Cache\Tests {
     $ok(Rules::under('https://blog.example.com/site/') === ['/site/'] && Rules::under('https://blog.example.com/site/a/') === ['/site/a/*'], '…nor is it in a folder');
     $w['home'] = 'https://blog.example.com';
     $ok(Rules::under('https://blog.example.com/a') === ['/a', '/a/*'], 'an address without a slash at its end: the page and what is under it, not /about');
+    $ok(Rules::prefix('https://blog.example.com/a/') === '/a/*' && Rules::prefix('https://blog.example.com/') === '/', 'prefix(), what under() was called: still there for code that calls it, one target as before');
 
     // Posts whose address starts as an archive's: the archive, not every post.
     $has = fn (array $pages, array $in, array $out) => array_diff($in, $pages) === [] && array_intersect($out, $pages) === [];
@@ -476,6 +477,14 @@ namespace Cipi\Cache\Tests {
     do_action('edited_term', 7, 7, 'genre');
     do_action('shutdown');
     $ok(count($ran) === 1 && in_array('/genre/jazz/*', $ran[0], true), 'a term of a taxonomy that is not public but publicly queryable: its archive');
+
+    $ran = [];
+    do_action('edit_terms', 7, 'genre');
+    $w['terms'][7]->slug = 'bebop';
+    do_action('edited_term', 7, 7, 'genre');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/genre/jazz/*', $ran[0], true) && in_array('/genre/bebop/*', $ran[0], true), '…with a new slug: its old address too, as for a public taxonomy');
+    $w['terms'][7]->slug = 'jazz';
 
     $ran = [];
     do_action('transition_post_status', 'publish', 'publish', $w['posts'][71]);

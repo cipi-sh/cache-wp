@@ -190,9 +190,8 @@ final class Hooks
     /** Before a term is edited: its address now. A new slug or parent moves it, and the old one stayed in the cache. */
     public function onTermEditing(int $termId, string $taxonomy): void
     {
-        $tax = get_taxonomy($taxonomy);
         $term = get_term($termId, $taxonomy);
-        if ($tax !== false && ! empty($tax->public) && $term instanceof \WP_Term) {
+        if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
             $this->purger->addMany(Rules::forTerm($term));
         }
     }

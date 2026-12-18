@@ -220,6 +220,23 @@ final class Rules
     }
 
     /**
+     * What 1.1 called under(), as one target: kept for code that calls it from
+     * a filter, with the answers it gave. An address without a slash at its end
+     * is two targets, which one string cannot say: use under().
+     *
+     * @deprecated 1.2.0 use under()
+     */
+    public static function prefix(string $url): string
+    {
+        $path = rtrim(self::path($url), '*');
+        if ($path === '' || $path === '/' || preg_match('#^https?://[^/]+/$#', $path)) {
+            return $path;
+        }
+
+        return $path . '*';
+    }
+
+    /**
      * Archives of one kind (the categories of a post), each with everything
      * under it. When posts have their address under one of them, as a prefix it
      * would take every one of those posts: then only its own page, its
