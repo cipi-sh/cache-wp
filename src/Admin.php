@@ -207,6 +207,7 @@ final class Admin
         check_admin_referer('cipi_cache_purge');
         $what = sanitize_key((string) ($_GET['what'] ?? ''));
         $target = wp_unslash((string) ($_GET['target'] ?? ''));
+        $notice = null;
         switch ($what) {
             case 'all':
                 $this->purger->everything(Reason::of('by_hand'));
@@ -219,14 +220,24 @@ final class Admin
                 break;
             case 'page':
                 $page = Purger::normalize($target);
-                if ($page !== null) {
-                    $this->purger->add($page, Reason::of('by_hand_page', $page));
+                if ($page === null) {
+                    break;
                 }
+                // On a multisite, a page of this site only, as on the Cipi Cache page: the sites
+                // share one cache, and a link can name another site's page, or a path of them all.
+                $page = Api::onThisSite($page);
+                if ($page === null) {
+                    $notice = ['ok' => false, 'text' => Api::notThisSite($target) . ' Nothing was purged.'];
+                    break;
+                }
+                $this->purger->add($page, Reason::of('by_hand_page', $page));
                 break;
         }
-        $result = $this->purger->flush();
-        $this->settings->record($result);
-        set_transient('cipi_cache_notice_' . get_current_user_id(), $result, 60);
+        if ($notice === null) {
+            $notice = $this->purger->flush();
+            $this->settings->record($notice);
+        }
+        set_transient('cipi_cache_notice_' . get_current_user_id(), $notice, 60);
         wp_safe_redirect(wp_get_referer() ?: self::pageUrl());
         exit;
     }
@@ -240,7 +251,9 @@ final class Admin
         }
         delete_transient($key);
         $class = $result['ok'] ? 'notice-success' : 'notice-error';
-        echo '<div class="notice ' . esc_attr($class) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html(self::purged($result)) . '</p></div>';
+        // A purge's result, or what was refused before anything ran (`text`).
+        $text = isset($result['text']) ? (string) $result['text'] : self::purged($result);
+        echo '<div class="notice ' . esc_attr($class) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html($text) . '</p></div>';
     }
 
     /**

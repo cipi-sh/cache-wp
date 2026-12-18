@@ -147,6 +147,21 @@ namespace {
     function rest_url(string $p = ''): string { return home_url('/wp-json/' . $p); }
     function register_rest_route(string $ns, string $route, array $args): bool { $GLOBALS['wp']['routes'][$ns . $route] = $args; return true; }
     function current_user_can(string $cap): bool { return in_array($cap, $GLOBALS['wp']['caps'] ?? [], true); }
+
+    // A link of the toolbar or of a list of posts, clicked: admin-post.php, then back where the click was.
+    final class Redirected extends \Exception {}
+    function wp_die($message = '', $code = 0): void { throw new Redirected('wp_die: ' . $message); }
+    function check_admin_referer(string $action) { return 1; }
+    function sanitize_key(string $key): string { return (string) preg_replace('/[^a-z0-9_\-]/', '', strtolower($key)); }
+    function wp_unslash($value) { return is_string($value) ? stripslashes($value) : $value; }
+    function get_current_user_id(): int { return 1; }
+    function set_transient(string $key, $value, int $expiration = 0): bool { $GLOBALS['wp']['transients'][$key] = $value; return true; }
+    function get_transient(string $key) { return $GLOBALS['wp']['transients'][$key] ?? false; }
+    function delete_transient(string $key): bool { unset($GLOBALS['wp']['transients'][$key]); return true; }
+    function wp_get_referer() { return false; }
+    function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
+    // Not exit, as WordPress's handler goes on to: the test goes on.
+    function wp_safe_redirect(string $location): void { throw new Redirected($location); }
 }
 
 namespace Cipi\Cache\Tests {
@@ -669,6 +684,64 @@ namespace Cipi\Cache\Tests {
     $ok(Api::onThisSite('/x/') === null && Api::onThisSite('/*') === null && Api::onThisSite('/shopping/') === null && Api::onThisSite('/shop*') === null, '…and nothing outside it: not the main site, not every site, not a site whose folder starts the same');
     $w['home'] = 'https://blog.example.com';
     $w['multisite'] = false;
+
+    // The toolbar's Purge this page (and the lists' Purge from cache): a link to admin-post.php,
+    // with the page in `target`. The notice is shown on the next page of wp-admin, as a purge's result is.
+    $w['caps'] = ['manage_options'];
+    $admin = new Admin(new Purger('blog', $runner), $settings);
+    $click = function (string $what, string $target) use ($admin): array {
+        $_GET = ['action' => 'cipi_cache_purge', 'what' => $what, 'target' => $target, '_wpnonce' => 'x'];
+        try {
+            $admin->handlePurge();
+        } catch (\Redirected $e) {
+        }
+        ob_start();
+        $admin->notice();
+        $html = (string) ob_get_clean();
+
+        return ['notice' => $html, 'redirect' => $e->getMessage()];
+    };
+    $ran = [];
+    $c = $click('page', '/hello-world/');
+    $ok($ran === [['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog', '/hello-world/']] && $settings->log()[0]['reasons'] === [['by_hand_page', '/hello-world/']] && str_contains($c['notice'], 'notice-success') && str_contains($c['notice'], '1 page purged from the cache.') && $c['redirect'] === 'https://blog.example.com/wp-admin/admin.php?page=cipi-cache', 'Purge this page, a single site: that path, the same command as before, logged, and a notice');
+    $ran = [];
+    $click('page', 'https://shop.example.com/x/');
+    $click('page', '/*');
+    $ok(array_column($ran, 4) === ['https://shop.example.com/x/', '/*'], '…and as before for any page: on a single site the domains are the app\'s, and Cipi refuses one that is not');
+    $ran = [];
+    $click('post', '10');
+    $ok(count($ran) === 1 && $ran[0][4] === '/' && in_array('/hello-world/*', $ran[0], true), 'Purge from cache, in the list of posts: the pages of the post');
+
+    $w['multisite'] = true;
+    $ran = [];
+    $c = $click('page', 'https://blog.example.com/hello-world/');
+    $ok(array_slice($ran[0] ?? [], 4) === ['https://blog.example.com/hello-world/'] && str_contains($c['notice'], '1 page purged from the cache.'), 'multisite: Purge this page, on a page of this site, purges it');
+    $ran = [];
+    $c = $click('page', '/*');
+    $ok(array_slice($ran[0] ?? [], 4) === ['https://blog.example.com/*'], 'multisite: a target of /* is every page of this site, not of the network');
+    $ran = [];
+    $before = count($settings->log());
+    $c = $click('page', 'https://shop.example.com/<b>x</b>/');
+    $ok($ran === [] && count($settings->log()) === $before && str_contains($c['notice'], 'notice-error') && str_contains($c['notice'], 'Not a page of this site: https://shop.example.com/&lt;b&gt;x&lt;/b&gt;/.') && str_contains($c['notice'], 'those under https://blog.example.com/. Nothing was purged.'), 'multisite: a page of another site is refused with a notice that says why; nothing runs, nothing is logged');
+    $ok(get_transient('cipi_cache_notice_1') === false, '…and the notice is shown once');
+    $w['home'] = 'https://example.com/shop';
+    $ran = [];
+    $click('page', 'https://example.com/shop/x/');
+    $ok(array_slice($ran[0] ?? [], 4) === ['https://example.com/shop/x/'], 'multisite, a site in a folder: a page under its folder is purged');
+    $ran = [];
+    $refused = 0;
+    foreach (['/*', 'https://example.com/*', 'https://example.com/x/', 'https://example.com/shopping/'] as $target) {
+        $refused += str_contains($click('page', $target)['notice'], 'Not a page of this site') ? 1 : 0;
+    }
+    $ok($ran === [] && $refused === 4, '…and nothing outside it: every site, the main site, a site whose folder starts the same');
+    $w['home'] = 'https://blog.example.com';
+    $w['multisite'] = false;
+    $w['caps'] = [];
+    $ran = [];
+    $c = $click('page', '/hello-world/');
+    $ok($ran === [] && str_starts_with($c['redirect'], 'wp_die'), 'who may not manage options: stopped before anything runs');
+    $_GET = [];
+
     $ok(Admin::MARK !== '' && str_contains(Admin::markSvg('#fff'), 'fill-rule="evenodd"'), "Cipi's mark, one path, for the menu and the toolbar");
 
     echo "--- the files of the plugin\n";
