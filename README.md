@@ -33,7 +33,7 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | A post trashed or deleted | The same, from before it went |
 | A comment approved, edited, removed | The post and the comments feed |
 | A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings |
-| WooCommerce: stock or stock status of a product or a variation | The product, its categories, the shop |
+| WooCommerce: price, stock or stock status of a product or a variation, also from its REST API or a scheduled sale | The product, its categories, the shop |
 | A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin or a theme, a plugin activated or deactivated | Every page — they are on every page |
 | A draft, a revision, an autosave, a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
 

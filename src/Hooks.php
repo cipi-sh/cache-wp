@@ -91,7 +91,11 @@ final class Hooks
         foreach (['woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status'] as $hook) {
             add_action($hook, [$this, 'onProduct'], 10, 1);
         }
-
+        // A product saved through WooCommerce itself (its REST API, a scheduled sale, a variation): with only
+        // a price changed it writes the row directly, and none of WordPress's events for a post fires.
+        foreach (['woocommerce_update_product', 'woocommerce_update_product_variation'] as $hook) {
+            add_action($hook, fn ($product) => $this->onProduct($product, 'updated'), 10, 1);
+        }
     }
 
     /**
@@ -210,15 +214,19 @@ final class Hooks
     }
 
     /** @param  mixed  $product  a WC_Product, or its id */
-    public function onProduct($product): void
+    public function onProduct($product, string $why = 'stock'): void
     {
         $id = is_object($product) && method_exists($product, 'get_id') ? (int) $product->get_id() : (int) $product;
         if (is_object($product) && method_exists($product, 'get_parent_id') && (int) $product->get_parent_id() > 0) {
             $id = (int) $product->get_parent_id();
         }
         $post = $id > 0 ? get_post($id) : null;
+        // WooCommerce gives some events the id alone: a variation is shown on its product's page.
+        if ($post instanceof \WP_Post && $post->post_type === 'product_variation') {
+            $post = $post->post_parent > 0 ? get_post($post->post_parent) : null;
+        }
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
-            $this->post($post, 'stock');
+            $this->post($post, $why);
         }
     }
 

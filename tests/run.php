@@ -502,6 +502,27 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $ran[0], true) && in_array('/shop/*', $ran[0], true), 'stock of a variation: its product, the shop');
 
+    // WooCommerce gives these the id first: of a variation, its own.
+    $w['posts'][31] = new \WP_Post(['ID' => 31, 'post_type' => 'product_variation', 'post_name' => 'red-shoes-42', 'post_parent' => 30]);
+    foreach (['woocommerce_variation_set_stock_status' => 'post_stock', 'woocommerce_update_product_variation' => 'post_updated'] as $hook => $why) {
+        $ran = [];
+        do_action($hook, 31);
+        do_action('shutdown');
+        $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $ran[0], true) && in_array('/shop/*', $ran[0], true) && $settings->log()[0]['reasons'] === [[$why, 'product', 'red-shoes']], "{$hook} with the id of a variation: its product, the shop");
+    }
+    $ran = [];
+    do_action('woocommerce_update_product', 30);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $ran[0], true) && in_array('/product-category/shoes/*', $ran[0], true), 'a price changed through WooCommerce (REST API, scheduled sale): the product, its category, the shop');
+    $w['posts'][30]->post_status = 'draft';
+    $ran = [];
+    do_action('woocommerce_update_product', 30);
+    do_action('woocommerce_update_product_variation', 31);
+    do_action('shutdown');
+    $ok($ran === [], 'a draft product, a variation of one: nothing');
+    $w['posts'][30]->post_status = 'publish';
+    unset($w['posts'][31]);
+
     $ran = [];
     do_action('activated_plugin', 'contact-form/contact-form.php');
     do_action('activated_plugin', 'seo/seo.php');
