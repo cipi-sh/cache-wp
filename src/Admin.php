@@ -73,7 +73,7 @@ final class Admin
     {
         register_setting('cipi_cache', Settings::OPTION, [
             'type' => 'object',
-            'default' => ['enabled' => true, 'mode' => Settings::MODE_SMART, 'always' => []],
+            'default' => Settings::defaults(),
             'sanitize_callback' => [Settings::class, 'sanitize'],
             'show_in_rest' => ['schema' => Settings::schema()],
         ]);
@@ -131,6 +131,8 @@ final class Admin
             'canRun' => Purger::canRun(),
             'command' => 'sudo ' . Purger::HELPER . ' ' . $app . ' <page>…',
             'settings' => $this->settings->all(),
+            // What is on every page, by group, as the settings name each: [id, label].
+            'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
             // How Cipi caches the site is asked of Cipi: only on the page that shows it.
             'cache' => $view === 'settings' ? $this->purger->status()->rows($app) : [],
             'log' => self::logRows($this->settings),

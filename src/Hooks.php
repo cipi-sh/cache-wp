@@ -64,28 +64,31 @@ final class Hooks
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
 
+        // What is on every page, with its group in the settings (Settings::SITE_WIDE): every page
+        // goes, unless the site turned that group off.
         $everywhere = [
-            'wp_update_nav_menu' => 'menu_updated',
-            'wp_delete_nav_menu' => 'menu_deleted',
-            'switch_theme' => 'theme_switched',
-            'customize_save_after' => 'customizer_saved',
-            'update_option_sidebars_widgets' => 'widgets_changed',
+            'wp_update_nav_menu' => ['menu_updated', 'menus'],
+            'wp_delete_nav_menu' => ['menu_deleted', 'menus'],
+            'switch_theme' => ['theme_switched', 'theme'],
+            'customize_save_after' => ['customizer_saved', 'theme'],
+            'update_option_sidebars_widgets' => ['widgets_changed', 'widgets'],
             // Block themes: templates, template parts, global styles and navigation are on every page.
-            'save_post_wp_template' => 'template_saved',
-            'save_post_wp_template_part' => 'template_part_saved',
-            'save_post_wp_global_styles' => 'global_styles_saved',
-            'save_post_wp_navigation' => 'navigation_saved',
+            'save_post_wp_template' => ['template_saved', 'templates'],
+            'save_post_wp_template_part' => ['template_part_saved', 'templates'],
+            'save_post_wp_global_styles' => ['global_styles_saved', 'templates'],
+            'save_post_wp_navigation' => ['navigation_saved', 'templates'],
         ];
-        foreach ($everywhere as $hook => $code) {
-            add_action($hook, fn () => $this->purger->everything(Reason::of($code)));
+        foreach ($everywhere as $hook => [$code, $group]) {
+            add_action($hook, fn () => $this->everywhere($group, Reason::of($code)));
         }
         // The files of WordPress, of a plugin or of a theme: on a multisite every site runs them.
-        add_action('upgrader_process_complete', fn () => $this->purger->everything(Reason::of('upgrade'), true));
+        // Translations too, which WordPress also updates on its own: a group of their own.
+        add_action('upgrader_process_complete', [$this, 'onUpgrade'], 10, 2);
         add_action('updated_option', [$this, 'onOption'], 10, 1);
         // A plugin turned on or off can change every page: its scripts, styles, widgets, shortcodes.
         // For one site of a multisite, that site; for the network, every site.
-        add_action('activated_plugin', fn (string $plugin, $network = false) => $this->purger->everything(Reason::of('plugin_activated', $plugin), (bool) $network), 10, 2);
-        add_action('deactivated_plugin', fn (string $plugin, $network = false) => $this->purger->everything(Reason::of('plugin_deactivated', $plugin), (bool) $network), 10, 2);
+        add_action('activated_plugin', fn (string $plugin, $network = false) => $this->everywhere('plugins', Reason::of('plugin_activated', $plugin), (bool) $network), 10, 2);
+        add_action('deactivated_plugin', fn (string $plugin, $network = false) => $this->everywhere('plugins', Reason::of('plugin_deactivated', $plugin), (bool) $network), 10, 2);
 
         // WooCommerce: stock and price change without the product being saved.
         foreach (['woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status'] as $hook) {
@@ -205,10 +208,47 @@ final class Hooks
     {
         foreach (self::SITE_OPTIONS as $o) {
             if ($option === $o || (str_ends_with($o, '_') && str_starts_with($option, $o)) || str_starts_with($option, 'widget_')) {
-                $this->purger->everything(Reason::of('option', $option));
+                $this->everywhere(self::optionGroup($option), Reason::of('option', $option));
 
                 return;
             }
+        }
+    }
+
+    /** The group of Settings::SITE_WIDE an option is in: widgets, the theme, or the site's settings. */
+    public static function optionGroup(string $option): string
+    {
+        if ($option === 'sidebars_widgets' || str_starts_with($option, 'widget_')) {
+            return 'widgets';
+        }
+
+        return str_starts_with($option, 'theme_mods_') ? 'theme' : 'settings';
+    }
+
+    /**
+     * An update is done. WordPress says of what in its second argument (`type`:
+     * core, plugin, theme or translation); with none, as from code that fires
+     * the event itself, it is taken for an update of files.
+     *
+     * @param  mixed  $upgrader
+     * @param  mixed  $extra
+     */
+    public function onUpgrade($upgrader = null, $extra = null): void
+    {
+        $translations = is_array($extra) && ($extra['type'] ?? '') === 'translation';
+        $this->everywhere($translations ? 'translations' : 'updates', Reason::of($translations ? 'upgrade_translations' : 'upgrade'), true);
+    }
+
+    /**
+     * Every page, for a change of one of the groups of Settings::SITE_WIDE —
+     * unless the site turned that group off.
+     *
+     * @param  list<string>  $reason
+     */
+    private function everywhere(string $group, array $reason, bool $network = false): void
+    {
+        if ($this->settings->siteWide($group)) {
+            $this->purger->everything($reason, $network);
         }
     }
 

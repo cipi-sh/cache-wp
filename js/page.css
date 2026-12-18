@@ -228,6 +228,17 @@
 	font-family: Menlo, Consolas, monaco, monospace;
 }
 
+/* What is on every page, one checkbox for each group. */
+.cipi-site-wide fieldset {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.cipi-site-wide fieldset > * + * {
+	margin-top: 8px;
+}
+
 
 /*
  * The bar of unsaved changes: at the bottom, in the middle of the column

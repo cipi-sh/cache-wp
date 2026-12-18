@@ -124,7 +124,11 @@ export default function App( { boot } ) {
 									onPurge={ purge }
 								/>
 							</div>
-							<Settings saved={ saved } onSaved={ setSaved } />
+							<Settings
+								saved={ saved }
+								groups={ boot.siteWide }
+								onSaved={ setSaved }
+							/>
 						</div>
 						<PageCache rows={ cache } />
 						<NeverCached app={ boot.app } />

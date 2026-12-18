@@ -34,7 +34,7 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | A comment approved, edited, removed | The post and the comments feed |
 | A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings |
 | WooCommerce: price, stock or stock status of a product or a variation, also from its REST API or a scheduled sale | The product, its categories, the shop |
-| A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin or a theme, a plugin activated or deactivated | Every page — they are on every page |
+| A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin, a theme or translations, a plugin activated or deactivated | Every page — they are on every page (each group can be turned off in the [settings](#settings)) |
 | A draft, a revision, an autosave, a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.
@@ -85,6 +85,7 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 - **Purge on changes** — off, and only what you purge by hand (or code asks for) is purged.
 - **What to purge** — the pages a change touches (default), or every page on any change: simpler, and fine for a small site.
 - **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`). On a multisite, pages of this site only, as for *Purge a path*; one of another site is left out. On a single site, a URL goes as its path, on every domain of the app; every page of another domain (`https://old.example.com/*`) is left out.
+- **Purge every page when these change** — what is on every page, one checkbox for each: menus; widgets; the theme and the Customizer; templates, template parts, global styles and navigation; the site's settings (title, tagline, permalinks, reading); updates of WordPress, of plugins and of themes; updates of translations; plugins activated or deactivated. All on, and a site that never opens the page purges as it always did. Turn one off when it changes often on your site and shows nothing new to a visitor — translations, which WordPress also updates on its own, are the usual one: the pages in the cache then wait for the time a page is kept. Shown with *the pages a change touches*; *every page on any change* is not one of them.
 
 **Purge a path**, on the same page, purges one path by hand — a page behind a login, a listing, a section — and leaves the rest of the cache warm: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Query strings go, as everywhere; what is not a path is refused, with why, and nothing is purged. The log says which path.
 

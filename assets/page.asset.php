@@ -7,5 +7,5 @@
 		'wp-element',
 		'wp-notices'
 	),
-	'version' => '8477a250f9e4f0c9fbc4'
+	'version' => '2dc1317231cf9ef35796'
 );
