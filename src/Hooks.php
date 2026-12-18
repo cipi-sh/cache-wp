@@ -9,6 +9,7 @@
  * | A post published, updated, unpublished        | the post, its archives, the listings          |
  * | …its terms saved after it (the block editor)  | the archives of the terms it has now          |
  * | Its slug, parent, terms, author, date changed | the old address and the old archives too      |
+ * | A term given or taken alone (WooCommerce, CLI) | the post, the archive it joins or leaves      |
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
@@ -37,6 +38,9 @@ final class Hooks
         'site_icon', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
     ];
 
+    /** @var array<string, true> the posts (site:id) whose terms changed since the last purge: their pages are added once */
+    private array $termsOf = [];
+
     public function __construct(private Purger $purger, private Settings $settings) {}
 
     public function register(): void
@@ -51,6 +55,8 @@ final class Hooks
         add_action('pre_post_update', [$this, 'rememberLink'], 10, 1);
         add_action('post_updated', [$this, 'onUpdated'], 10, 3);
         add_action('wp_after_insert_post', [$this, 'onSaved'], 10, 4);
+        add_action('added_term_relationship', [$this, 'onTermAdded'], 10, 3);
+        add_action('deleted_term_relationships', [$this, 'onTermsRemoved'], 10, 3);
         add_action('wp_trash_post', [$this, 'onRemove'], 10, 1);
         add_action('before_delete_post', [$this, 'onRemove'], 10, 1);
 
@@ -150,6 +156,68 @@ final class Hooks
             return;
         }
         $this->post($post, $before instanceof \WP_Post && $before->post_status === 'publish' ? 'updated' : 'published');
+    }
+
+    /**
+     * A term given to a post, or taken from it, without the post being saved:
+     * wp_set_post_terms(), `wp post term`, WooCommerce saving a product (its
+     * REST API, an import, a sync), a plugin. Nothing above sees the archive the
+     * post leaves, and a product moved to another category stayed listed in the
+     * old one. WordPress says which term, and only when it really changes: terms
+     * set again as they were, as every save does, purge nothing here. The post's
+     * pages, once, and the archive of each term.
+     *
+     * Left untyped: WordPress passes on what its caller gave.
+     *
+     * @param  mixed  $objectId
+     * @param  mixed  $ttId  a term_taxonomy_id
+     * @param  mixed  $taxonomy
+     */
+    public function onTermAdded($objectId, $ttId, $taxonomy): void
+    {
+        $this->termsChanged((int) $objectId, [$ttId], (string) $taxonomy);
+    }
+
+    /**
+     * @param  mixed  $objectId
+     * @param  mixed  $ttIds  term_taxonomy_ids
+     * @param  mixed  $taxonomy
+     */
+    public function onTermsRemoved($objectId, $ttIds, $taxonomy): void
+    {
+        $this->termsChanged((int) $objectId, (array) $ttIds, (string) $taxonomy);
+    }
+
+    /** @param  list<mixed>  $ttIds */
+    private function termsChanged(int $objectId, array $ttIds, string $taxonomy): void
+    {
+        // Deleting a category moves each of its posts: once every page goes, the rest is work for nothing.
+        if ($this->purger->wantsEverything()) {
+            return;
+        }
+        $tax = get_taxonomy($taxonomy);
+        $post = get_post($objectId);
+        // An id of another kind of object (a link, a user) can be a post's too.
+        if ($tax === false || empty($tax->public) || ! $post instanceof \WP_Post || ! is_object_in_taxonomy($post->post_type, $taxonomy)
+            || $post->post_status !== 'publish' || ! self::public($post)) {
+            return;
+        }
+        // Once per post and per purge: a purge made meanwhile (a button, WP-CLI) starts again, and on
+        // a multisite post 1 of one site is not post 1 of another.
+        if (! $this->purger->pending()) {
+            $this->termsOf = [];
+        }
+        $key = get_current_blog_id() . ':' . $objectId;
+        if (! isset($this->termsOf[$key])) {
+            $this->termsOf[$key] = true;
+            $this->post($post, 'terms');
+        }
+        foreach ($ttIds as $ttId) {
+            $term = get_term_by('term_taxonomy_id', (int) $ttId, $taxonomy);
+            if ($term instanceof \WP_Term) {
+                $this->purger->addMany(Rules::forTerm($term));
+            }
+        }
     }
 
     public function onRemove(int $postId): void
@@ -271,6 +339,7 @@ final class Hooks
 
     public function flush(): void
     {
+        $this->termsOf = [];
         if (! $this->purger->pending()) {
             return;
         }

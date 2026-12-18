@@ -62,6 +62,7 @@ namespace {
 
     function home_url(string $path = ''): string { return $GLOBALS['wp']['home'] . $path; }
     function is_multisite(): bool { return $GLOBALS['wp']['multisite']; }
+    function get_current_blog_id(): int { return $GLOBALS['wp']['blog_id'] ?? 1; }
     function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
     function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
     function get_post($id) { return $GLOBALS['wp']['posts'][is_object($id) ? $id->ID : (int) $id] ?? null; }
@@ -115,6 +116,8 @@ namespace {
     function is_taxonomy_viewable($tax): bool { return ! empty($tax->publicly_queryable); }
     function get_the_terms($post, string $tax) { return $GLOBALS['wp']['post_terms'][$post->ID][$tax] ?? false; }
     function get_term(int $id, string $tax = '') { return $GLOBALS['wp']['terms'][$id] ?? null; }
+    function get_term_by(string $field, $value, string $tax = '') { $t = $GLOBALS['wp']['terms'][(int) $value] ?? null; return $field === 'term_taxonomy_id' && $t && $t->taxonomy === $tax ? $t : false; }
+    function is_object_in_taxonomy(string $type, string $tax): bool { return in_array($tax, get_object_taxonomies($type), true); }
     function get_ancestors(int $id, string $tax, string $kind = ''): array
     {
         $out = [];
@@ -429,6 +432,66 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $ok($ran === [], 'a draft or a revision saved: still nothing');
     unset($w['posts'][12], $w['post_terms'][12], $w['terms'][5]);
+
+    // The terms set alone: WooCommerce's REST API, an import, wp_set_post_terms(), `wp post term`.
+    // WordPress: added_term_relationship for each term the post did not have, deleted_term_relationships for the ones it loses.
+    $w['terms'][5] = new \WP_Term(['term_id' => 5, 'taxonomy' => 'category', 'slug' => 'events']);
+    $ran = [];
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    do_action('added_term_relationship', 10, 5, 'category');
+    do_action('deleted_term_relationships', 10, ['2'], 'category');
+    do_action('set_object_terms', 10, ['events'], [5], 'category', false, [2]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/category/news/*', $ran[0], true) && in_array('/category/events/*', $ran[0], true) && in_array('/hello-world/*', $ran[0], true) && in_array('/', $ran[0], true) && count($ran[0]) === count(array_unique($ran[0])),
+        'its category set alone: the post, the archive it leaves (and its parent\'s), the one it joins, each page once');
+    $ok($settings->log()[0]['reasons'] === [['post_terms', 'post', 'hello-world']], '…the log: its terms changed, once');
+    $ran = [];
+    do_action('deleted_term_relationships', 10, [5], 'category');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/category/events/*', $ran[0], true) && in_array('/hello-world/*', $ran[0], true), 'a term taken alone (`wp post term remove`): the post and the archive it leaves');
+    $ran = [];
+    do_action('added_term_relationship', '10', '5', 'category');
+    do_action('deleted_term_relationships', '10', '2', 'category');
+    do_action('shutdown');
+    $ok(count($ran) === 1, 'ids as strings, one id for a list: taken as WordPress means them');
+    $ran = [];
+    do_action('added_term_relationship', 10, 5, 'category');
+    $purger->flush();
+    do_action('deleted_term_relationships', 10, [5], 'category');
+    do_action('shutdown');
+    $ok(count($ran) === 2 && in_array('/hello-world/*', $ran[1], true), 'purged meanwhile (a button, WP-CLI), then another term: the post\'s pages again');
+    $counted = 0;
+    $w['filters']['cipi_cache_post_pages'][] = function (array $pages) use (&$counted): array { $counted++; return $pages; };
+    do_action('added_term_relationship', 10, 5, 'category');
+    do_action('deleted_term_relationships', 10, [5], 'category');
+    $once = $counted;
+    $w['blog_id'] = 2;
+    do_action('added_term_relationship', 10, 5, 'category');
+    do_action('deleted_term_relationships', 10, [5], 'category');
+    $ok($once === 1 && $counted === 2, 'the post\'s pages once per post; on a multisite, post 10 of another site (switch_to_blog) is another post');
+    unset($w['blog_id']);
+    array_pop($w['filters']['cipi_cache_post_pages']);
+    do_action('shutdown');
+    $ran = [];
+    do_action('set_object_terms', 10, ['events'], [5], 'category', null, [5]);
+    do_action('shutdown');
+    $ok($ran === [], 'the same terms set again (no term added or taken), with an append that is not a bool: nothing, and no error');
+    $ran = [];
+    do_action('added_term_relationship', 11, 5, 'category');
+    do_action('added_term_relationship', 40, 5, 'category');
+    do_action('added_term_relationship', 10, 9, 'post_format');
+    do_action('added_term_relationship', 10, 7, 'link_category');
+    do_action('added_term_relationship', 30, 5, 'category');
+    do_action('shutdown');
+    $ok($ran === [], 'a draft, a private type, a taxonomy that is not public here, an id of another kind of object, a taxonomy the type does not have: nothing');
+    $ran = [];
+    $purger->everything();
+    $before = count(array_filter($purger->pages() ?? []));
+    do_action('deleted_term_relationships', 10, [5], 'category');
+    $ok(count(array_filter($purger->pages() ?? [])) === $before, 'every page purged already: nothing more is worked out');
+    do_action('shutdown');
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+    unset($w['terms'][5]);
 
     $ran = [];
     do_action('wp_trash_post', 10);

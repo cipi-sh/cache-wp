@@ -78,6 +78,7 @@ final class Reason
             'post_unpublished' => 'Unpublished: %1$s “%2$s”',
             'post_removed' => 'Trashed or deleted: %1$s “%2$s”',
             'post_stock' => 'Stock changed: %1$s “%2$s”',
+            'post_terms' => 'Terms changed: %1$s “%2$s”',
             'comment' => 'Comment on “%s”',
             'term_edited' => 'Edited: %1$s “%2$s”',
             'term_deleted' => 'Deleted: %1$s “%2$s”',
