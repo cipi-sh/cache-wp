@@ -71,11 +71,20 @@ export default function Settings( { saved, onSaved } ) {
 	};
 
 	return (
-		<Card className="cipi-card">
+		<Card className="cipi-card cipi-settings-card">
 			<CardHeader>
 				<h3>{ 'Settings' }</h3>
 			</CardHeader>
 			<CardBody className="cipi-settings">
+				<p className="cipi-card__intro">
+					This site&apos;s pages are kept by nginx on the Cipi server,
+					and visitors get them without PHP running. When something
+					changes in WordPress, this plugin purges{ ' ' }
+					<em>the pages that change touches</em> — the post, its
+					categories and tags, its author, its archives, the home
+					page, the feeds, the sitemaps — and leaves the rest of the
+					cache warm.
+				</p>
 				<ToggleControl
 					__nextHasNoMarginBottom
 					label={ 'Purge when content changes' }
