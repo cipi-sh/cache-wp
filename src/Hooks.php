@@ -8,7 +8,7 @@
  * | --------------------------------------------- | --------------------------------------------- |
  * | A post published, updated, unpublished        | the post, its archives, the listings          |
  * | …its terms saved after it (the block editor)  | the archives of the terms it has now          |
- * | Its slug or its parent changed                | the old address too                           |
+ * | Its slug, parent, terms, author, date changed | the old address and the old archives too      |
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
@@ -60,6 +60,7 @@ final class Hooks
         add_action('deleted_comment', [$this, 'onCommentId'], 10, 1);
         add_action('trashed_comment', [$this, 'onCommentId'], 10, 1);
 
+        add_action('edit_terms', [$this, 'onTermEditing'], 10, 2);
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
 
@@ -90,10 +91,19 @@ final class Hooks
         foreach (['woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status'] as $hook) {
             add_action($hook, [$this, 'onProduct'], 10, 1);
         }
-
+        // A product saved through WooCommerce itself (its REST API, a scheduled sale, a variation): with only
+        // a price changed it writes the row directly, and none of WordPress's events for a post fires.
+        foreach (['woocommerce_update_product', 'woocommerce_update_product_variation'] as $hook) {
+            add_action($hook, fn ($product) => $this->onProduct($product, 'updated'), 10, 1);
+        }
     }
 
-    /** Before an update: where the post is now, if it is public. */
+    /**
+     * Before an update: where the post is now, if it is public, and the archives
+     * it is on. Quick Edit, the classic editor and wp_update_post() save its
+     * terms before transition_post_status, and its author and date are in the
+     * database by then too: the archives it leaves are known only here.
+     */
     public function rememberLink(int $postId): void
     {
         $post = get_post($postId);
@@ -102,6 +112,7 @@ final class Hooks
             if (is_string($link)) {
                 update_post_meta($postId, '_cipi_cache_old_link', $link);
             }
+            $this->purger->addMany(Rules::forPost($post));
         }
     }
 
@@ -176,6 +187,15 @@ final class Hooks
         }
     }
 
+    /** Before a term is edited: its address now. A new slug or parent moves it, and the old one stayed in the cache. */
+    public function onTermEditing(int $termId, string $taxonomy): void
+    {
+        $term = get_term($termId, $taxonomy);
+        if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
+            $this->purger->addMany(Rules::forTerm($term));
+        }
+    }
+
     public function onTermGoing(int $termId, string $taxonomy): void
     {
         $this->onTerm($termId, 0, $taxonomy, 'term_deleted');
@@ -193,15 +213,19 @@ final class Hooks
     }
 
     /** @param  mixed  $product  a WC_Product, or its id */
-    public function onProduct($product): void
+    public function onProduct($product, string $why = 'stock'): void
     {
         $id = is_object($product) && method_exists($product, 'get_id') ? (int) $product->get_id() : (int) $product;
         if (is_object($product) && method_exists($product, 'get_parent_id') && (int) $product->get_parent_id() > 0) {
             $id = (int) $product->get_parent_id();
         }
         $post = $id > 0 ? get_post($id) : null;
+        // WooCommerce gives some events the id alone: a variation is shown on its product's page.
+        if ($post instanceof \WP_Post && $post->post_type === 'product_variation') {
+            $post = $post->post_parent > 0 ? get_post($post->post_parent) : null;
+        }
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
-            $this->post($post, 'stock');
+            $this->post($post, $why);
         }
     }
 
@@ -255,7 +279,7 @@ final class Hooks
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
             $link = get_permalink($post);
             if (is_string($link)) {
-                $this->purger->add(Rules::prefix($link), Reason::of('comment', $post->post_name));
+                $this->purger->addMany(Rules::under($link), Reason::of('comment', $post->post_name));
                 $this->purger->add(Rules::path(home_url('/comments/feed/')) . '*');
             }
         }
