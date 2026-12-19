@@ -857,6 +857,7 @@ namespace Cipi\Cache\Tests {
     $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'exclude' => ['/cart*', '/feed'], 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
     $rows = $st->rows('blog');
     $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
+    $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'exclude', 'cipi'], '…each line with a key that does not change with its words');
     $ok($find($rows, 'A page is kept')['value'] === '10 minutes' && $find($rows, 'Size')['value'] === 'up to 256 MB' && $find($rows, 'Where')['value'] === 'on disk' && $find($rows, 'It holds')['value'] === '412 pages, 8.8 MB' && $find($rows, 'After a deploy')['value'] === 'emptied' && $find($rows, 'Cipi')['value'] === '5.20.1', '…in words: 10 minutes, up to 256 MB, on disk, 412 pages, 8.8 MB');
     $ok(str_starts_with($find($rows, 'Never cached')['value'], '/cart* /feed — and what Cipi never caches'), '…the paths of its own, and what Cipi keeps out for every app');
     $ok($find($rows, 'Page cache')['commands'] === ['sudo cipi cache blog off'] && $find($rows, 'A page is kept')['commands'] === ['sudo cipi cache blog ttl <time>'] && $find($rows, 'Size')['commands'] === ['sudo cipi cache blog size <size>']
@@ -940,6 +941,24 @@ namespace Cipi\Cache\Tests {
     $off = Admin::checked(['ok' => true, 'output' => "The page cache of 'blog' is off"], 'blog');
     $ok($off['state'] === 'off' && str_contains($off['text'], 'sudo cipi cache blog on'), 'a check: the page cache is off, and how to turn it on');
     $ok(Admin::checked(['ok' => false, 'output' => 'sudo: a password is required'], 'blog')['state'] === 'error', 'a check: Cipi not reached');
+    $_GET = ['page' => 'cipi-cache', 'tab' => 'log'];
+    $ok(Admin::currentTab() === 'log' && (new Admin(new Purger('blog', $runner), $settings))->submenuFile('cipi-cache', 'cipi-cache') === 'admin.php?page=cipi-cache&tab=log', 'the page opens on the tab of its address, and the menu marks its entry');
+    $_GET = ['page' => 'cipi-cache', 'tab' => 'nope'];
+    $ok(Admin::currentTab() === 'overview' && (new Admin(new Purger('blog', $runner), $settings))->submenuFile('cipi-cache', 'cipi-cache') === 'cipi-cache', '…a tab it does not have: the overview');
+    $_GET = ['page' => 'cipi-cache', 'tab' => ['log']];
+    $ok(Admin::currentTab() === 'overview', '…?tab[]=: the overview, not an error');
+    $_GET = [];
+    $ok(Admin::tabUrl('overview') === Admin::pageUrl() && str_ends_with(Admin::tabUrl('server'), '/wp-admin/admin.php?page=cipi-cache&tab=server'), 'a tab\'s address: the page for the overview, ?tab= for the others');
+    $on = '{"enabled":true,"active":true,"supported":true,"ttl":"10m","size":"256m","files":4127,"bytes":241172480}';
+    $ok(Admin::answered(Status::fromAnswer(0, $on), 'blog')['state'] === 'ok', 'the page opens: Cipi answered --status, so it is connected');
+    $ok(Admin::answered(Status::fromAnswer(0, '{"enabled":false}'), 'blog')['state'] === 'off', '…connected, with the page cache off');
+    $ok(Admin::answered(Status::fromAnswer(2, "cipi-cache-clear: not a page of 'blog': --status"), 'blog')['state'] === 'ok', '…connected to a Cipi too old to say more');
+    $gone = Admin::answered(Status::fromAnswer(1, 'sudo: a password is required'), 'blog');
+    $ok($gone['state'] === 'error' && str_contains($gone['text'], 'a password is required'), '…not reached, with what sudo said');
+    $sum = Status::fromAnswer(0, $on)->summary();
+    $ok($sum['state'] === 'on' && $sum['ttl'] === '10 minutes' && $sum['max'] === 268435456 && $sum['used'] === 241172480 && $sum['pages'] === 4127 && $sum['nearlyFull'], 'at a glance: on, kept 10 minutes, 230 MB of 256 MB, nearly full');
+    $ok($sum['canGrow'] && ! Status::fromAnswer(0, '{"enabled":true,"active":true,"size":"100g","bytes":100000000000}')->summary()['canGrow'], '…a larger size is there to take, but not at 100g, the largest Cipi takes');
+    $ok(Status::fromAnswer(1, 'nope')->summary()['state'] === 'unknown' && Status::fromAnswer(0, '{"enabled":true,"active":true,"suspended":true}')->summary()['state'] === 'suspended', '…unknown when Cipi did not say; suspended');
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
 

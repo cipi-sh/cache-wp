@@ -2,7 +2,7 @@
 
 ## [1.2.0] — 2026-12-18
 
-Eight pull requests by Davide Prevosto — what a change purges, on a multisite and off — and one new setting.
+Nine pull requests by Davide Prevosto — what a change purges, on a multisite and off — and one new setting.
 
 **An archive that posts live under is purged as its own pages, not with every post** (#34). An archive goes as a prefix, for its pagination and its feed: `/2026/*`, `/shop/*`, `/blog/*`. Where posts have their address under it — permalinks by day or month (`/2026/11/27/hello/`), `/blog/%postname%/` with `/blog/` as the posts page, products under the shop — one edit purged them all: every post of the year, every product at each order that changes a stock. Such an archive now goes as its own page, its pagination, its feed and the endpoints a plugin adds to every archive (`/2026/`, `/2026/page/*`, `/2026/feed/*`, `/2026/amp/*`, with the site's own word for *page*), and the other posts stay in the cache. Elsewhere the prefix stays. A term that is edited still takes everything under it, and the posts under the blog page: its name is on them.
 
@@ -20,6 +20,8 @@ Eight pull requests by Davide Prevosto — what a change purges, on a multisite 
 **Multisite: a site purges its own pages, by hand and every time** (#24, #31). The sites of a network are one Cipi app with one cache. The toolbar's *Purge this page* sent the page its link named, and *Also purge, every time* what was typed: with a link changed by hand, or `/*` in the settings, the administrator of one site purged the pages of the others. Both now go through the check *Purge a path* has: a path is this site's (`/*` is every page of this site), a page of another site is refused — the toolbar says why on the next page of wp-admin — or left out.
 
 - On a single site, a URL in *Also purge, every time* on a domain the app does not have (a staging site, an alias removed since) made Cipi refuse the whole call, the pages of the change with it, and only the log said so. A URL there goes as its path, on every domain of the app; every page of another domain (`https://old.example.com/*`) is left out.
+
+**The Cipi Cache page: four tabs, and how things stand at a glance** (#37, by Davide Prevosto). The page was one long column, with the log on a page of its own. It is one page of four tabs, each with its address (`?tab=`) and its entry in the menu: **Overview** — the page cache, the connection, the space used and the last purge side by side, a notice when the cache is nearly full or a line of the server needs a look, a path to purge and the last purges; **Settings** — the settings, *Purge every page when these change* (#25) among them; **Log** — the last purges, with a search and the failed ones alone; **Server** — how Cipi caches the site, each command with a button that copies it, how WordPress reaches Cipi, what Cipi never caches. The connection is known as the page opens, from Cipi's answer to `--status`; *Check again* runs the whole check; *Purge every page* asks first. The old address of the log leads to its tab.
 
 **The page cache says when it is nearly full** (#29). At 80% of its size or more, *It holds* is in bold — *nearly full: nginx deletes the pages asked for least recently to make room* — with the command that gives it twice the room (`sudo cipi cache <app> size 512m`, up to the 100g Cipi takes), and `storage disk` too for a cache in memory. `wp cipi-cache status` ends its line with it. Not while the app is suspended or nginx is not caching.
 

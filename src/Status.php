@@ -86,52 +86,54 @@ final class Status
      * What is shown: a label, what it is, and the commands that change it —
      * to run on the server.
      *
+     * `key` names the line whatever its words: cache, settings (a Cipi too
+     * old to say more), ttl, size, where, holds, deploy, exclude, cipi.
      * `attention` is for what the admin should look at; `hint`, the values a
      * command takes.
      *
-     * @return list<array{label: string, value: string, commands: list<string>, hint: string, attention: bool}>
+     * @return list<array{key: string, label: string, value: string, commands: list<string>, hint: string, attention: bool}>
      */
     public function rows(string $app): array
     {
         $cipi = "sudo cipi cache {$app}";
-        $row = static fn (string $label, string $value, array $commands = [], bool $attention = false, string $hint = ''): array => ['label' => $label, 'value' => $value, 'commands' => $commands, 'hint' => $hint, 'attention' => $attention];
+        $row = static fn (string $key, string $label, string $value, array $commands = [], bool $attention = false, string $hint = ''): array => ['key' => $key, 'label' => $label, 'value' => $value, 'commands' => $commands, 'hint' => $hint, 'attention' => $attention];
 
         if ($this->state === self::FAILED) {
-            return [$row('Page cache', 'Cipi did not say: ' . $this->output, [], true)];
+            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, [], true)];
         }
         $d = $this->data;
         if ($this->state === self::OLDER) {
             return [
-                $d['enabled'] ? $row('Page cache', 'on', ["{$cipi} off"]) : $row('Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true),
-                $row('Its settings', 'Cipi on this server is too old to tell the site: update it', ['sudo cipi self-update'], true),
+                $d['enabled'] ? $row('cache', 'Page cache', 'on', ["{$cipi} off"]) : $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true),
+                $row('settings', 'Its settings', 'Cipi on this server is too old to tell the site: update it', ['sudo cipi self-update'], true),
             ];
         }
 
         $rows = [];
         if (! $d['supported']) {
-            $rows[] = $row('Page cache', 'not available for this kind of app', [], true);
+            $rows[] = $row('cache', 'Page cache', 'not available for this kind of app', [], true);
         } elseif (! $d['enabled']) {
-            $rows[] = $row('Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true);
+            $rows[] = $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true);
         } elseif ($d['suspended']) {
-            $rows[] = $row('Page cache', 'on, but the app is suspended: no page is served', ["sudo cipi app unsuspend {$app}"], true);
+            $rows[] = $row('cache', 'Page cache', 'on, but the app is suspended: no page is served', ["sudo cipi app unsuspend {$app}"], true);
         } elseif (! $d['active']) {
-            $rows[] = $row('Page cache', 'on in Cipi\'s settings, but nginx is not caching: turn it on again', ["{$cipi} on"], true);
+            $rows[] = $row('cache', 'Page cache', 'on in Cipi\'s settings, but nginx is not caching: turn it on again', ["{$cipi} on"], true);
         } else {
-            $rows[] = $row('Page cache', 'on — nginx answers visitors with the pages it keeps', ["{$cipi} off"]);
+            $rows[] = $row('cache', 'Page cache', 'on — nginx answers visitors with the pages it keeps', ["{$cipi} off"]);
         }
         if ($d['supported'] && $d['enabled']) {
             if ($d['ttl'] !== '') {
-                $rows[] = $row('A page is kept', self::duration($d['ttl']), ["{$cipi} ttl <time>"], false, '30s · 10m · 1h · 7d');
+                $rows[] = $row('ttl', 'A page is kept', self::duration($d['ttl']), ["{$cipi} ttl <time>"], false, '30s · 10m · 1h · 7d');
             }
             if ($d['size'] !== '') {
-                $rows[] = $row('Size', 'up to ' . self::size($d['size']), ["{$cipi} size <size>"], false, '256m · 2g');
+                $rows[] = $row('size', 'Size', 'up to ' . self::size($d['size']), ["{$cipi} size <size>"], false, '256m · 2g');
             }
             if ($d['storage'] === 'memory' && ! $d['in_memory']) {
-                $rows[] = $row('Where', 'on disk — memory was asked for, and is not mounted', ["{$cipi} storage memory"], true);
+                $rows[] = $row('where', 'Where', 'on disk — memory was asked for, and is not mounted', ["{$cipi} storage memory"], true);
             } elseif ($d['in_memory']) {
-                $rows[] = $row('Where', 'in memory (empty after a restart of the server)', ["{$cipi} storage disk"]);
+                $rows[] = $row('where', 'Where', 'in memory (empty after a restart of the server)', ["{$cipi} storage disk"]);
             } else {
-                $rows[] = $row('Where', 'on disk', ["{$cipi} storage memory"]);
+                $rows[] = $row('where', 'Where', 'on disk', ["{$cipi} storage memory"]);
             }
             $holds = Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']);
             if (self::nearlyFull($d)) {
@@ -140,25 +142,58 @@ final class Status
                 // the caches take of the RAM: on disk it does.
                 $commands = array_merge($larger !== '' ? ["{$cipi} size {$larger}"] : [], $d['storage'] === 'memory' || ! empty($d['in_memory']) ? ["{$cipi} storage disk"] : []);
                 $rows[] = $larger !== ''
-                    ? $row('It holds', "{$holds} — nearly full: nginx deletes the pages asked for least recently to make room", $commands, true)
-                    : $row('It holds', "{$holds} — nearly full, at the largest size Cipi takes: nginx deletes the pages asked for least recently to make room", $commands, true);
+                    ? $row('holds', 'It holds', "{$holds} — nearly full: nginx deletes the pages asked for least recently to make room", $commands, true)
+                    : $row('holds', 'It holds', "{$holds} — nearly full, at the largest size Cipi takes: nginx deletes the pages asked for least recently to make room", $commands, true);
             } else {
-                $rows[] = $row('It holds', $holds);
+                $rows[] = $row('holds', 'It holds', $holds);
             }
             $rows[] = $d['clear_on_deploy']
-                ? $row('After a deploy', 'emptied', ["{$cipi} on --no-deploy-clear"])
-                : $row('After a deploy', 'not emptied', ["{$cipi} on --deploy-clear"]);
+                ? $row('deploy', 'After a deploy', 'emptied', ["{$cipi} on --no-deploy-clear"])
+                : $row('deploy', 'After a deploy', 'not emptied', ["{$cipi} on --deploy-clear"]);
             // Besides what Cipi keeps out for every app, listed on its own on the page.
             $never = 'what Cipi never caches on any site (below)';
             $rows[] = $d['exclude'] === []
-                ? $row('Never cached', "no path of this site's own — only {$never}", ["{$cipi} exclude add <path>"], false, "/cart* · /feed")
-                : $row('Never cached', implode(' ', $d['exclude']) . " — and {$never}", ["{$cipi} exclude add <path>", "{$cipi} exclude remove <path>"], false, "/cart* · /feed");
+                ? $row('exclude', 'Never cached', "no path of this site's own — only {$never}", ["{$cipi} exclude add <path>"], false, "/cart* · /feed")
+                : $row('exclude', 'Never cached', implode(' ', $d['exclude']) . " — and {$never}", ["{$cipi} exclude add <path>", "{$cipi} exclude remove <path>"], false, "/cart* · /feed");
         }
         if ($d['cipi'] !== '') {
-            $rows[] = $row('Cipi', $d['cipi']);
+            $rows[] = $row('cipi', 'Cipi', $d['cipi']);
         }
 
         return $rows;
+    }
+
+    /**
+     * At a glance, for the top of the Cipi Cache page: how the cache stands
+     * in one word, and how full it is. The words of each line are in rows().
+     *
+     * `state`: on, off, suspended, inactive (nginx not caching), unsupported,
+     * unknown (Cipi did not say). `used` and `max` are bytes, 0 when not known.
+     * `canGrow`: Cipi takes a larger size than this one (not at 100g already).
+     *
+     * @return array{state: string, ttl: string, used: int, max: int, pages: int, nearlyFull: bool, canGrow: bool}
+     */
+    public function summary(): array
+    {
+        $d = $this->data;
+        $state = match (true) {
+            $this->state === self::FAILED => 'unknown',
+            ! ($d['supported'] ?? true) => 'unsupported',
+            ! $d['enabled'] => 'off',
+            ! empty($d['suspended']) => 'suspended',
+            $this->state === self::OK && empty($d['active']) => 'inactive',
+            default => 'on',
+        };
+
+        return [
+            'state' => $state,
+            'ttl' => ($d['ttl'] ?? '') !== '' ? self::duration($d['ttl']) : '',
+            'used' => (int) ($d['bytes'] ?? 0),
+            'max' => self::megabytes($d['size'] ?? '') * 1048576,
+            'pages' => (int) ($d['files'] ?? 0),
+            'nearlyFull' => $this->state === self::OK && self::nearlyFull($d),
+            'canGrow' => self::larger($d['size'] ?? '') !== '',
+        ];
     }
 
     /** One line: "on — a page is kept 10 minutes, up to 256 MB on disk; now 412 pages, 8.8 MB". */

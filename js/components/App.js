@@ -1,51 +1,95 @@
 import apiFetch from '@wordpress/api-fetch';
+import { TabPanel } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
-import { useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { store as noticesStore } from '@wordpress/notices';
+import { addQueryArgs } from '@wordpress/url';
 
 import Header from './Header';
 import Log from './Log';
-import NeverCached from './NeverCached';
 import Notices from './Notices';
-import PageCache from './PageCache';
-import PurgePath from './PurgePath';
+import Overview from './Overview';
+import Server from './Server';
 import Settings from './Settings';
-import Status from './Status';
+
+const TABS = [
+	{ name: 'overview', title: 'Overview' },
+	{ name: 'settings', title: 'Settings' },
+	{ name: 'log', title: 'Log' },
+	{ name: 'server', title: 'Server' },
+];
 
 /**
- * Both pages of Cipi Cache, as boot.view says: the settings (with the status,
- * how Cipi caches the site and what it never caches) or the log. Check and purge go through
- * cipi-cache/v1 and answer in place.
+ * The Cipi Cache page, one tab at a time: the overview (how things stand, at
+ * a glance, and a path to purge), the settings, the log, and the server (how
+ * Cipi caches the site, with its commands). The tab is in the address
+ * (?tab=), so a reload or a link opens the same one. Check and purge go
+ * through cipi-cache/v1 and answer in place.
  *
  * @param {Object} props
  * @param {Object} props.boot what the page opened with (window.cipiCache)
  */
 export default function App( { boot } ) {
+	const [ tab, setTab ] = useState( boot.tab );
+	// Changed only when the page itself moves to a tab: TabPanel starts again on it.
+	const [ jumps, setJumps ] = useState( 0 );
 	const [ saved, setSaved ] = useState( boot.settings );
 	const [ log, setLog ] = useState( boot.log );
 	const [ cache, setCache ] = useState( boot.cache );
-	const [ connection, setConnection ] = useState( null );
+	const [ summary, setSummary ] = useState( boot.summary );
+	const [ connection, setConnection ] = useState( boot.connection );
 	const [ checking, setChecking ] = useState( false );
 	// What is being purged: 'all', 'path', or nothing.
 	const [ purging, setPurging ] = useState( null );
+	const tabs = useRef();
 	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
 	const failed = ( err ) =>
 		createNotice( 'error', err.message || 'The request failed.' );
 
+	const select = ( name ) => {
+		setTab( name );
+		// WordPress's menu marks the entry of the tab: ?tab=, none for the overview.
+		document
+			.querySelectorAll( '#toplevel_page_cipi-cache .wp-submenu a' )
+			.forEach( ( link ) => {
+				const current =
+					( new URL( link.href ).searchParams.get( 'tab' ) ||
+						'overview' ) === name;
+				link.classList.toggle( 'current', current );
+				link.parentElement.classList.toggle( 'current', current );
+			} );
+		window.history.replaceState(
+			null,
+			'',
+			name === 'overview'
+				? boot.pageUrl
+				: addQueryArgs( boot.pageUrl, { tab: name } )
+		);
+	};
+
+	const goTo = ( name ) => {
+		select( name );
+		setJumps( ( n ) => n + 1 );
+	};
+
+	// After the page moved to a tab, the focus goes to it, as if it had been clicked.
+	useEffect( () => {
+		if ( jumps > 0 ) {
+			tabs.current?.querySelector( '[aria-selected="true"]' )?.focus();
+		}
+	}, [ jumps ] );
+
 	const check = () => {
-		removeAllNotices();
 		setChecking( true );
 		apiFetch( { path: '/cipi-cache/v1/check', method: 'POST' } )
 			.then( ( res ) => {
 				setConnection( res );
 				setCache( res.cache );
-				const status =
-					{ ok: 'success', off: 'warning' }[ res.state ] || 'error';
-				createNotice( status, res.text, {
-					type: res.state === 'ok' ? 'snackbar' : 'default',
-				} );
+				setSummary( res.summary );
 			} )
-			.catch( failed )
+			.catch( ( err ) =>
+				setConnection( { state: 'error', text: err.message } )
+			)
 			.finally( () => setChecking( false ) );
 	};
 
@@ -69,14 +113,17 @@ export default function App( { boot } ) {
 		} )
 			.then( ( res ) => {
 				setLog( res.log );
-				// On the settings page the log is not in sight: the notice leads to it.
-				const actions =
-					boot.view === 'log'
-						? []
-						: [ { label: 'See the log', url: boot.logUrl } ];
 				createNotice( res.ok ? 'success' : 'error', res.text, {
 					type: res.ok ? 'snackbar' : 'default',
-					actions,
+					actions:
+						tab === 'log'
+							? []
+							: [
+									{
+										label: 'See the log',
+										onClick: () => goTo( 'log' ),
+									},
+								],
 				} );
 				return res.ok;
 			} )
@@ -87,54 +134,60 @@ export default function App( { boot } ) {
 			.finally( () => setPurging( null ) );
 	};
 
+	const content = ( name ) => {
+		switch ( name ) {
+			case 'settings':
+				return (
+					<Settings
+						saved={ saved }
+						groups={ boot.siteWide }
+						onSaved={ setSaved }
+					/>
+				);
+			case 'log':
+				return <Log rows={ log } />;
+			case 'server':
+				return <Server boot={ boot } rows={ cache } />;
+			default:
+				return (
+					<Overview
+						boot={ boot }
+						summary={ summary }
+						connection={ connection }
+						checking={ checking }
+						onCheck={ check }
+						log={ log }
+						cache={ cache }
+						purging={ purging }
+						onPurge={ purge }
+						goTo={ goTo }
+					/>
+				);
+		}
+	};
+
 	return (
-		<div className="cipi-app">
+		<div className="cipi-app" ref={ tabs }>
 			<Header
 				version={ boot.version }
-				checking={ checking }
 				purging={ purging === 'all' }
 				canPurge={ ! purging }
-				onCheck={ check }
 				onPurge={ () => purge() }
 			/>
-			<div className="cipi-body">
-				<Notices />
-				{ boot.view === 'log' ? (
-					<Log rows={ log } />
-				) : (
-					<>
-						<p className="cipi-intro">
-							This site&apos;s pages are kept by nginx on the Cipi
-							server, and visitors get them without PHP running.
-							When something changes in WordPress, this plugin
-							purges <em>the pages that change touches</em> — the
-							post, its categories and tags, its author, its
-							archives, the home page, the feeds, the sitemaps —
-							and leaves the rest of the cache warm.
-						</p>
-						<div className="cipi-grid">
-							<div className="cipi-column">
-								<Status
-									boot={ boot }
-									connection={ connection }
-								/>
-								<PurgePath
-									busy={ purging === 'path' }
-									canPurge={ ! purging }
-									onPurge={ purge }
-								/>
-							</div>
-							<Settings
-								saved={ saved }
-								groups={ boot.siteWide }
-								onSaved={ setSaved }
-							/>
-						</div>
-						<PageCache rows={ cache } />
-						<NeverCached app={ boot.app } />
-					</>
+			<TabPanel
+				key={ jumps }
+				className="cipi-tabs"
+				tabs={ TABS }
+				initialTabName={ tab }
+				onSelect={ select }
+			>
+				{ ( current ) => (
+					<div className="cipi-body">
+						<Notices />
+						{ content( current.name ) }
+					</div>
 				) }
-			</div>
+			</TabPanel>
 		</div>
 	);
 }
