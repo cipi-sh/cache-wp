@@ -91,6 +91,7 @@ final class Reason
             'global_styles_saved' => 'The global styles were saved',
             'navigation_saved' => 'A navigation menu was saved',
             'upgrade' => 'WordPress, a plugin or a theme was updated',
+            'upgrade_translations' => 'Translations were updated',
             'plugin_activated' => 'Plugin activated: %s',
             'plugin_deactivated' => 'Plugin deactivated: %s',
             'option' => 'Setting changed: %s',

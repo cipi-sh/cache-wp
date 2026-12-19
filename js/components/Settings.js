@@ -1,8 +1,10 @@
 import apiFetch from '@wordpress/api-fetch';
 import {
+	BaseControl,
 	Card,
 	CardBody,
 	CardHeader,
+	CheckboxControl,
 	RadioControl,
 	TextareaControl,
 	ToggleControl,
@@ -27,22 +29,30 @@ const same = ( a, b ) => JSON.stringify( a ) === JSON.stringify( b );
  * bar that saves it or undoes it (UnsavedBar).
  *
  * @param {Object}     props
- * @param {Object}     props.saved   the settings as stored: { enabled, mode, always }
+ * @param {Object}     props.saved   the settings as stored: { enabled, mode, always, site_wide }
+ * @param {Array}      props.groups  what is on every page, by group: [ id, label ] each
  * @param {() => void} props.onSaved
  */
-export default function Settings( { saved, onSaved } ) {
+export default function Settings( { saved, groups, onSaved } ) {
 	const [ enabled, setEnabled ] = useState( saved.enabled );
 	const [ mode, setMode ] = useState( saved.mode );
 	const [ always, setAlways ] = useState( saved.always.join( '\n' ) );
+	const [ siteWide, setSiteWide ] = useState( saved.site_wide );
 	const [ saving, setSaving ] = useState( false );
 	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
-	const value = { enabled, mode, always: linesOf( always ) };
+	const value = {
+		enabled,
+		mode,
+		always: linesOf( always ),
+		site_wide: siteWide,
+	};
 	const changed = ! same( value, saved );
 
 	const undo = () => {
 		setEnabled( saved.enabled );
 		setMode( saved.mode );
 		setAlways( saved.always.join( '\n' ) );
+		setSiteWide( saved.site_wide );
 	};
 
 	const save = () => {
@@ -56,6 +66,7 @@ export default function Settings( { saved, onSaved } ) {
 			.then( ( res ) => {
 				const stored = res.cipi_cache;
 				setAlways( stored.always.join( '\n' ) );
+				setSiteWide( stored.site_wide );
 				onSaved( stored );
 				createNotice( 'success', 'Settings saved.', {
 					type: 'snackbar',
@@ -71,11 +82,20 @@ export default function Settings( { saved, onSaved } ) {
 	};
 
 	return (
-		<Card className="cipi-card">
+		<Card className="cipi-card cipi-settings-card">
 			<CardHeader>
 				<h3>{ 'Settings' }</h3>
 			</CardHeader>
 			<CardBody className="cipi-settings">
+				<p className="cipi-card__intro">
+					This site&apos;s pages are kept by nginx on the Cipi server,
+					and visitors get them without PHP running. When something
+					changes in WordPress, this plugin purges{ ' ' }
+					<em>the pages that change touches</em> — the post, its
+					categories and tags, its author, its archives, the home
+					page, the feeds, the sitemaps — and leaves the rest of the
+					cache warm.
+				</p>
 				<ToggleControl
 					__nextHasNoMarginBottom
 					label={ 'Purge when content changes' }
@@ -115,6 +135,36 @@ export default function Settings( { saved, onSaved } ) {
 					value={ always }
 					onChange={ setAlways }
 				/>
+				{ mode === 'smart' && (
+					<BaseControl
+						__nextHasNoMarginBottom
+						className="cipi-site-wide"
+						help={
+							'They are on every page. Turn one off only when it changes often on this site and shows nothing new to a visitor: the pages in the cache then wait for the time a page is kept.'
+						}
+					>
+						<fieldset>
+							<BaseControl.VisualLabel as="legend">
+								{ 'Purge every page when these change' }
+							</BaseControl.VisualLabel>
+							{ groups.map( ( [ id, label ] ) => (
+								<CheckboxControl
+									__nextHasNoMarginBottom
+									key={ id }
+									label={ label }
+									checked={ siteWide[ id ] !== false }
+									disabled={ ! enabled }
+									onChange={ ( on ) =>
+										setSiteWide( {
+											...siteWide,
+											[ id ]: on,
+										} )
+									}
+								/>
+							) ) }
+						</fieldset>
+					</BaseControl>
+				) }
 			</CardBody>
 			{ ( changed || saving ) && (
 				<UnsavedBar saving={ saving } onUndo={ undo } onSave={ save } />
