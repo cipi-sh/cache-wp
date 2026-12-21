@@ -1,8 +1,16 @@
-import { Card, CardBody, CardHeader } from '@wordpress/components';
+import {
+	Card,
+	CardBody,
+	CardHeader,
+	SearchControl,
+	ToggleControl,
+} from '@wordpress/components';
+import { useState } from '@wordpress/element';
 
 /**
  * The last purges, put into words by the server: when, why, what, and what
- * Cipi answered. On a phone each row reads as a list (see page.css).
+ * Cipi answered. A search over why and what, and the failed ones alone. On a
+ * phone each row reads as a list (see page.css).
  *
  * @param {Object}   props
  * @param {Object[]} props.rows
@@ -13,6 +21,18 @@ export default function Log( { rows } ) {
 	const purged = 'Purged';
 	const said = 'Cipi said';
 	const failed = 'failed:';
+	const [ search, setSearch ] = useState( '' );
+	const [ onlyFailed, setOnlyFailed ] = useState( false );
+	const needle = search.trim().toLowerCase();
+	const shown = rows.filter(
+		( row ) =>
+			( ! onlyFailed || ! row.ok ) &&
+			( needle === '' ||
+				`${ row.why } ${ row.purged } ${ row.output }`
+					.toLowerCase()
+					.includes( needle ) )
+	);
+	const failures = rows.filter( ( row ) => ! row.ok ).length;
 
 	return (
 		<Card className="cipi-card cipi-log">
@@ -22,9 +42,31 @@ export default function Log( { rows } ) {
 					<span className="cipi-count">{ rows.length }</span>
 				) }
 			</CardHeader>
-			{ rows.length === 0 ? (
+			{ rows.length > 0 && (
+				<CardBody className="cipi-log__tools">
+					<SearchControl
+						__nextHasNoMarginBottom
+						label="Search the log"
+						placeholder="A page, a reason…"
+						value={ search }
+						onChange={ setSearch }
+					/>
+					<ToggleControl
+						__nextHasNoMarginBottom
+						label={ `Failed only (${ failures })` }
+						checked={ onlyFailed }
+						onChange={ setOnlyFailed }
+						disabled={ failures === 0 && ! onlyFailed }
+					/>
+				</CardBody>
+			) }
+			{ rows.length === 0 || shown.length === 0 ? (
 				<CardBody>
-					<p className="cipi-empty">{ 'Nothing purged yet.' }</p>
+					<p className="cipi-empty">
+						{ rows.length === 0
+							? 'Nothing purged yet.'
+							: 'No purge matches.' }
+					</p>
 				</CardBody>
 			) : (
 				<div className="cipi-table-wrap">
@@ -39,7 +81,7 @@ export default function Log( { rows } ) {
 							</tr>
 						</thead>
 						<tbody>
-							{ rows.map( ( row, i ) => (
+							{ shown.map( ( row, i ) => (
 								<tr key={ `${ row.time }-${ i }` }>
 									<td className="cipi-table__state">
 										<span

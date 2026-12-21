@@ -19,11 +19,14 @@ final class Admin
 
     public const SLUG = 'cipi-cache';
 
-    /** The log, a page of its own under the menu. */
+    /** The log's address before it was a tab: it leads to the tab now. */
     public const LOG_SLUG = 'cipi-cache-log';
 
-    /** The pages' hooks, as WordPress names them: the settings, the log. */
-    public const HOOKS = ['toplevel_page_cipi-cache' => 'settings', 'cipi-cache_page_cipi-cache-log' => 'log'];
+    /** The tabs of the page, as ?tab= names them. */
+    public const TABS = ['overview', 'settings', 'log', 'server'];
+
+    /** The page's hook, as WordPress names it. */
+    public const HOOK = 'toplevel_page_cipi-cache';
 
     /**
      * Cipi's mark (cipi.sh) in one colour: four squares, the top right one with its prompt (>_) cut out.
@@ -53,6 +56,29 @@ final class Admin
         add_filter('page_row_actions', [$this, 'rowAction'], 10, 2);
         add_filter('plugin_action_links_' . plugin_basename(CIPI_CACHE_FILE), [$this, 'pluginLinks']);
         add_action('admin_notices', [$this, 'notice']);
+        add_filter('submenu_file', [$this, 'submenuFile'], 10, 2);
+    }
+
+    /**
+     * The page is one, its tabs are many: the menu marks the entry of the tab
+     * the page opens on (?tab=). The page itself keeps it right after that.
+     */
+    public function submenuFile(?string $file, string $parent = ''): ?string
+    {
+        $tab = self::currentTab();
+        if ($parent === self::SLUG && ($_GET['page'] ?? '') === self::SLUG && $tab !== 'overview') {
+            return self::tabSlug($tab);
+        }
+
+        return $file;
+    }
+
+    /** The tab the address asks for (?tab=), when it is one of the page's: else the overview. */
+    public static function currentTab(): string
+    {
+        $tab = is_string($_GET['tab'] ?? null) ? sanitize_key(wp_unslash($_GET['tab'])) : '';
+
+        return in_array($tab, self::TABS, true) ? $tab : 'overview';
     }
 
     public static function pageUrl(string $slug = self::SLUG): string
@@ -60,12 +86,34 @@ final class Admin
         return admin_url('admin.php?page=' . $slug);
     }
 
+    /** A tab's address in the menu, as WordPress takes it: relative to wp-admin. */
+    public static function tabSlug(string $tab): string
+    {
+        return 'admin.php?page=' . self::SLUG . '&tab=' . $tab;
+    }
+
+    /** A tab's address: the page itself for the overview. */
+    public static function tabUrl(string $tab): string
+    {
+        return $tab === 'overview' ? self::pageUrl() : admin_url(self::tabSlug($tab));
+    }
+
     public function menu(): void
     {
+        // The log was a page of its own: a bookmark of it opens its tab. Here, not on admin_init: by then
+        // WordPress has turned away a page it does not know.
+        global $pagenow;
+        if ($pagenow === 'admin.php' && ($_GET['page'] ?? '') === self::LOG_SLUG && current_user_can(self::CAP)) {
+            wp_safe_redirect(self::tabUrl('log'));
+            exit;
+        }
         $icon = 'data:image/svg+xml;base64,' . base64_encode(self::markSvg('#a7aaad'));
         add_menu_page('Cipi Cache', 'Cipi Cache', self::CAP, self::SLUG, [$this, 'page'], $icon, 81);
-        add_submenu_page(self::SLUG, 'Cipi Cache', 'Settings', self::CAP, self::SLUG, [$this, 'page']);
-        add_submenu_page(self::SLUG, 'Log ‹ Cipi Cache', 'Log', self::CAP, self::LOG_SLUG, [$this, 'page']);
+        add_submenu_page(self::SLUG, 'Cipi Cache', 'Overview', self::CAP, self::SLUG, [$this, 'page']);
+        // One entry for each other tab of the page: an address, with no page of its own.
+        foreach (['settings' => 'Settings', 'log' => 'Log', 'server' => 'Server'] as $tab => $label) {
+            add_submenu_page(self::SLUG, "{$label} ‹ Cipi Cache", $label, self::CAP, self::tabSlug($tab));
+        }
     }
 
     /** Registered on init, not admin_init: the settings page saves through the REST API. */
@@ -73,7 +121,7 @@ final class Admin
     {
         register_setting('cipi_cache', Settings::OPTION, [
             'type' => 'object',
-            'default' => ['enabled' => true, 'mode' => Settings::MODE_SMART, 'always' => []],
+            'default' => Settings::defaults(),
             'sanitize_callback' => [Settings::class, 'sanitize'],
             'show_in_rest' => ['schema' => Settings::schema()],
         ]);
@@ -92,14 +140,14 @@ final class Admin
     /** @param  list<string>|array<string, string>  $links */
     public function pluginLinks(array $links): array
     {
-        array_unshift($links, '<a href="' . esc_url(self::pageUrl()) . '">Settings</a>');
+        array_unshift($links, '<a href="' . esc_url(self::tabUrl('settings')) . '">Settings</a>');
 
         return $links;
     }
 
     public function assets(string $hook): void
     {
-        if (! isset(self::HOOKS[$hook])) {
+        if ($hook !== self::HOOK) {
             return;
         }
         // Built by `npm run build` (js/ → assets/): page.asset.php lists the scripts of WordPress the page uses.
@@ -112,18 +160,18 @@ final class Admin
         wp_enqueue_style('cipi-cache-admin', $url . 'page.css', ['wp-components'], $asset['version']);
         wp_style_add_data('cipi-cache-admin', 'rtl', 'replace');
         wp_enqueue_script('cipi-cache-admin', $url . 'page.js', $asset['dependencies'], $asset['version'], true);
-        wp_add_inline_script('cipi-cache-admin', 'window.cipiCache = ' . wp_json_encode($this->boot(self::HOOKS[$hook])) . ';', 'before');
+        wp_add_inline_script('cipi-cache-admin', 'window.cipiCache = ' . wp_json_encode($this->boot()) . ';', 'before');
     }
 
     /**
      * What the page shows when it opens, so it has no loading state.
      *
-     * @param  string  $view  `settings` or `log`
      * @return array<string, mixed>
      */
-    public function boot(string $view = 'settings'): array
+    public function boot(): array
     {
         $app = $this->purger->app();
+        $status = $this->purger->status();
 
         return [
             'app' => $app,
@@ -131,12 +179,15 @@ final class Admin
             'canRun' => Purger::canRun(),
             'command' => 'sudo ' . Purger::HELPER . ' ' . $app . ' <page>…',
             'settings' => $this->settings->all(),
-            // How Cipi caches the site is asked of Cipi: only on the page that shows it.
-            'cache' => $view === 'settings' ? $this->purger->status()->rows($app) : [],
+            // What is on every page, by group, as the settings name each: [id, label].
+            'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
+            'cache' => $status->rows($app),
+            'summary' => $status->summary(),
+            'connection' => self::answered($status, $app),
             'log' => self::logRows($this->settings),
             'version' => CIPI_CACHE_VERSION,
-            'view' => $view,
-            'logUrl' => self::pageUrl(self::LOG_SLUG),
+            'tab' => self::currentTab(),
+            'pageUrl' => self::pageUrl(),
         ];
     }
 
@@ -163,8 +214,9 @@ final class Admin
             'href' => self::pageUrl(),
             'meta' => ['title' => 'Cipi Cache'],
         ]);
-        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-settings', 'title' => 'Settings', 'href' => self::pageUrl()]);
-        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-log', 'title' => 'Log', 'href' => self::pageUrl(self::LOG_SLUG)]);
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-settings', 'title' => 'Settings', 'href' => self::tabUrl('settings')]);
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-log', 'title' => 'Log', 'href' => self::tabUrl('log')]);
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-server', 'title' => 'Server', 'href' => self::tabUrl('server')]);
         if (! is_admin()) {
             $host = sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? '')));
             $uri = wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/'));
@@ -284,13 +336,37 @@ final class Admin
     public static function checked(array $result, string $app): array
     {
         if (! $result['ok']) {
-            return ['state' => 'error', 'text' => 'Cipi could not be reached: ' . $result['output']];
-        }
-        if (str_contains($result['output'], 'is off')) {
-            return ['state' => 'off', 'text' => 'Cipi answers, and the page cache of this app is off: turn it on with sudo cipi cache ' . $app . ' on (or from the Cipi panel).'];
+            return self::connection('error', $app, $result['output']);
         }
 
-        return ['state' => 'ok', 'text' => 'Cipi answers: this site can purge its pages.'];
+        return self::connection(str_contains($result['output'], 'is off') ? 'off' : 'ok', $app);
+    }
+
+    /**
+     * The connection as the page opens, from what `--status` answered: the
+     * command is the one a purge runs, through the same sudo rule, so an
+     * answer is enough — the page asks Cipi once, not three times.
+     * Check again, on the page, runs a whole check.
+     *
+     * @return array{state: string, text: string}
+     */
+    public static function answered(Status $status, string $app): array
+    {
+        if ($status->state() === Status::FAILED) {
+            return self::connection('error', $app, $status->output());
+        }
+
+        return self::connection(empty($status->data()['enabled']) ? 'off' : 'ok', $app);
+    }
+
+    /** @return array{state: string, text: string} */
+    private static function connection(string $state, string $app, string $output = ''): array
+    {
+        return match ($state) {
+            'error' => ['state' => 'error', 'text' => 'Cipi could not be reached: ' . $output],
+            'off' => ['state' => 'off', 'text' => 'Cipi answers, and the page cache of this app is off: turn it on with sudo cipi cache ' . $app . ' on (or from the Cipi panel).'],
+            default => ['state' => 'ok', 'text' => 'Cipi answers: this site can purge its pages.'],
+        };
     }
 
     /**

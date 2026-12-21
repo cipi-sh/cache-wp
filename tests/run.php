@@ -562,6 +562,68 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $ok($ran === [], 'an option nobody sees changes nothing');
 
+    // What is on every page, by group (Settings::SITE_WIDE): each purges every page unless the site turned it off.
+    $fires = [
+        'menus' => [['wp_update_nav_menu', 3], ['wp_delete_nav_menu', 3]],
+        'widgets' => [['update_option_sidebars_widgets'], ['updated_option', 'sidebars_widgets'], ['updated_option', 'widget_text']],
+        'theme' => [['switch_theme'], ['customize_save_after'], ['updated_option', 'theme_mods_twentytwentyfive']],
+        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation']],
+        'settings' => [['updated_option', 'blogname'], ['updated_option', 'permalink_structure'], ['updated_option', 'posts_per_page']],
+        'updates' => [['upgrader_process_complete'], ['upgrader_process_complete', null, ['action' => 'update', 'type' => 'plugin']], ['upgrader_process_complete', null, ['type' => 'core']]],
+        'translations' => [['upgrader_process_complete', null, ['action' => 'update', 'type' => 'translation', 'bulk' => true]]],
+        'plugins' => [['activated_plugin', 'seo/seo.php'], ['deactivated_plugin', 'seo/seo.php', false]],
+    ];
+    $ok(array_keys($fires) === array_keys(Settings::SITE_WIDE), 'every group of the settings has its events here');
+    $fired = function (array $event) use (&$ran): bool {
+        $ran = [];
+        do_action(...$event);
+        do_action('shutdown');
+
+        return count($ran) === 1 && count($ran[0]) === 4;
+    };
+    $on = 0;
+    $off = 0;
+    $others = 0;
+    foreach ($fires as $group => $events) {
+        $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+        foreach ($events as $event) {
+            $on += $fired($event) ? 0 : 1;
+        }
+        $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'site_wide' => [$group => false]];
+        foreach ($events as $event) {
+            $off += $fired($event) ? 1 : 0;
+        }
+        foreach ($fires as $other => $theirs) {
+            $others += $other === $group || $fired($theirs[0]) ? 0 : 1;
+        }
+    }
+    $ok($on === 0, 'each of them purges every page, as it always did');
+    $ok($off === 0, 'a group turned off: its events purge nothing');
+    $ok($others === 0, '…and the other groups still purge every page');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'site_wide' => ['menus' => false, 'translations' => false]];
+    $ran = [];
+    do_action('wp_update_nav_menu', 3);
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && in_array('/hello-world/*', $ran[0], true) && ! in_array('/*', $ran[0], true) && $settings->log()[0]['everything'] === false, 'menus off: a post saved in the same request still purges its pages, not every page');
+    $ran = [];
+    do_action('upgrader_process_complete', null, ['type' => 'translation']);
+    do_action('upgrader_process_complete', null, ['type' => 'plugin']);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && Reason::labels($settings->log()[0]['reasons']) === 'WordPress, a plugin or a theme was updated', 'translations off: the update of the plugin they came with purges every page, and the log names it alone');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+    $ran = [];
+    do_action('upgrader_process_complete', null, ['type' => 'translation']);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && Reason::labels($settings->log()[0]['reasons']) === 'Translations were updated', 'translations updated: every page, and the log says translations');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'site_wide' => array_fill_keys(array_keys(Settings::SITE_WIDE), false)];
+    $ran = [];
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, '"every page on any change" is not one of the groups: with them all off, a saved post still purges every page');
+    $ok(Hooks::optionGroup('widget_text') === 'widgets' && Hooks::optionGroup('sidebars_widgets') === 'widgets' && Hooks::optionGroup('theme_mods_x') === 'theme' && Hooks::optionGroup('blogname') === 'settings', 'an option\'s group: widgets, the theme, or the site\'s settings');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+
     $ran = [];
     do_action('woocommerce_product_set_stock', new class {
         public function get_id(): int { return 31; }
@@ -629,7 +691,7 @@ namespace Cipi\Cache\Tests {
     $ok(! $every('https://old.example.org/*') && ! $every('https://old.example.org//*'), '…every page of another domain: left out, not every page of every domain');
     $ok($every('/*') && $every($w['home'] . '/*') && $every(str_replace('://', '://www.', $w['home']) . '/*'), '…every page of this site, as a path or a URL, with www or not: every page');
     $s = Settings::sanitize(['enabled' => '1', 'mode' => 'weird', 'always' => "/a/\n\n /b/* \nnot a page\n/a/"]);
-    $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*']], 'the form: pages cleaned, once, a mode it knows');
+    $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the form: pages cleaned, once, a mode it knows');
     // The first save of a site that never saved: WordPress adds the option, and add_option() sanitizes again
     // what the first pass returned — `always` as a list. It came back empty, with "Array to string conversion".
     $warnings = [];
@@ -795,6 +857,7 @@ namespace Cipi\Cache\Tests {
     $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'exclude' => ['/cart*', '/feed'], 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
     $rows = $st->rows('blog');
     $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
+    $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'exclude', 'cipi'], '…each line with a key that does not change with its words');
     $ok($find($rows, 'A page is kept')['value'] === '10 minutes' && $find($rows, 'Size')['value'] === 'up to 256 MB' && $find($rows, 'Where')['value'] === 'on disk' && $find($rows, 'It holds')['value'] === '412 pages, 8.8 MB' && $find($rows, 'After a deploy')['value'] === 'emptied' && $find($rows, 'Cipi')['value'] === '5.20.1', '…in words: 10 minutes, up to 256 MB, on disk, 412 pages, 8.8 MB');
     $ok(str_starts_with($find($rows, 'Never cached')['value'], '/cart* /feed — and what Cipi never caches'), '…the paths of its own, and what Cipi keeps out for every app');
     $ok($find($rows, 'Page cache')['commands'] === ['sudo cipi cache blog off'] && $find($rows, 'A page is kept')['commands'] === ['sudo cipi cache blog ttl <time>'] && $find($rows, 'Size')['commands'] === ['sudo cipi cache blog size <size>']
@@ -863,15 +926,39 @@ namespace Cipi\Cache\Tests {
 
     echo "--- the Cipi Cache page\n";
     $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
-    $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*']], 'the settings from the REST API: the pages as a list, cleaned the same way');
+    $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the settings from the REST API: the pages as a list, cleaned the same way');
     $ok(Settings::sanitize(['always' => "/a/\n/b/"])['always'] === ['/a/', '/b/'], '…or as lines of text, as before');
-    $ok(Settings::sanitize(null) === ['enabled' => false, 'mode' => 'smart', 'always' => []], 'nothing sent: a valid option, not an error');
+    $ok(Settings::sanitize(null) === ['enabled' => false, 'mode' => 'smart', 'always' => [], 'site_wide' => Settings::groups(null)], 'nothing sent: a valid option, not an error');
+    $all = array_fill_keys(['menus', 'widgets', 'theme', 'templates', 'settings', 'updates', 'translations', 'plugins'], true);
+    $ok(Settings::groups(null) === $all && array_keys(Settings::SITE_WIDE) === array_keys($all) && Settings::defaults()['site_wide'] === $all, 'what is on every page, in groups: all on for a site that never chose');
+    $ok(Settings::sanitize(['site_wide' => ['translations' => false, 'menus' => '0', 'widgets' => 1, 'unknown' => false]])['site_wide'] === array_merge($all, ['menus' => false, 'translations' => false])
+        && Settings::sanitize(['site_wide' => 'x'])['site_wide'] === $all, '…a group turned off stays off, one left out is on, one this does not know is not kept');
+    $schema = Settings::schema()['properties']['site_wide'];
+    $ok($schema['type'] === 'object' && array_keys($schema['properties']) === array_keys($all) && $schema['additionalProperties'] === false && $schema['properties']['menus'] === ['type' => 'boolean'], '…and the REST schema takes each group as a boolean, nothing else');
     $ok(Settings::schema()['properties']['mode']['enum'] === ['smart', 'all'] && Settings::schema()['additionalProperties'] === false, 'the REST schema takes the modes it knows, nothing else');
 
     $ok(Admin::checked(['ok' => true, 'output' => "Page cache of 'blog': 0 file(s) purged"], 'blog')['state'] === 'ok', 'a check: Cipi answers');
     $off = Admin::checked(['ok' => true, 'output' => "The page cache of 'blog' is off"], 'blog');
     $ok($off['state'] === 'off' && str_contains($off['text'], 'sudo cipi cache blog on'), 'a check: the page cache is off, and how to turn it on');
     $ok(Admin::checked(['ok' => false, 'output' => 'sudo: a password is required'], 'blog')['state'] === 'error', 'a check: Cipi not reached');
+    $_GET = ['page' => 'cipi-cache', 'tab' => 'log'];
+    $ok(Admin::currentTab() === 'log' && (new Admin(new Purger('blog', $runner), $settings))->submenuFile('cipi-cache', 'cipi-cache') === 'admin.php?page=cipi-cache&tab=log', 'the page opens on the tab of its address, and the menu marks its entry');
+    $_GET = ['page' => 'cipi-cache', 'tab' => 'nope'];
+    $ok(Admin::currentTab() === 'overview' && (new Admin(new Purger('blog', $runner), $settings))->submenuFile('cipi-cache', 'cipi-cache') === 'cipi-cache', '…a tab it does not have: the overview');
+    $_GET = ['page' => 'cipi-cache', 'tab' => ['log']];
+    $ok(Admin::currentTab() === 'overview', '…?tab[]=: the overview, not an error');
+    $_GET = [];
+    $ok(Admin::tabUrl('overview') === Admin::pageUrl() && str_ends_with(Admin::tabUrl('server'), '/wp-admin/admin.php?page=cipi-cache&tab=server'), 'a tab\'s address: the page for the overview, ?tab= for the others');
+    $on = '{"enabled":true,"active":true,"supported":true,"ttl":"10m","size":"256m","files":4127,"bytes":241172480}';
+    $ok(Admin::answered(Status::fromAnswer(0, $on), 'blog')['state'] === 'ok', 'the page opens: Cipi answered --status, so it is connected');
+    $ok(Admin::answered(Status::fromAnswer(0, '{"enabled":false}'), 'blog')['state'] === 'off', '…connected, with the page cache off');
+    $ok(Admin::answered(Status::fromAnswer(2, "cipi-cache-clear: not a page of 'blog': --status"), 'blog')['state'] === 'ok', '…connected to a Cipi too old to say more');
+    $gone = Admin::answered(Status::fromAnswer(1, 'sudo: a password is required'), 'blog');
+    $ok($gone['state'] === 'error' && str_contains($gone['text'], 'a password is required'), '…not reached, with what sudo said');
+    $sum = Status::fromAnswer(0, $on)->summary();
+    $ok($sum['state'] === 'on' && $sum['ttl'] === '10 minutes' && $sum['max'] === 268435456 && $sum['used'] === 241172480 && $sum['pages'] === 4127 && $sum['nearlyFull'], 'at a glance: on, kept 10 minutes, 230 MB of 256 MB, nearly full');
+    $ok($sum['canGrow'] && ! Status::fromAnswer(0, '{"enabled":true,"active":true,"size":"100g","bytes":100000000000}')->summary()['canGrow'], '…a larger size is there to take, but not at 100g, the largest Cipi takes');
+    $ok(Status::fromAnswer(1, 'nope')->summary()['state'] === 'unknown' && Status::fromAnswer(0, '{"enabled":true,"active":true,"suspended":true}')->summary()['state'] === 'suspended', '…unknown when Cipi did not say; suspended');
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
 

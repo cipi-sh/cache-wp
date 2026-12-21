@@ -110,12 +110,14 @@ final class Api
     /**
      * Whether Cipi answers, and how it caches the site now.
      *
-     * @return array{ok: bool, state: string, text: string, cache: list<array<string, mixed>>}
+     * @return array{ok: bool, state: string, text: string, cache: list<array<string, mixed>>, summary: array<string, mixed>}
      */
     public function check(): array
     {
         $result = $this->purger->probe();
 
-        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $this->purger->status()->rows($this->purger->app())];
+        $status = $this->purger->status();
+
+        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $status->rows($this->purger->app()), 'summary' => $status->summary()];
     }
 }

@@ -13,9 +13,8 @@
 	gap: 12px 24px;
 	align-items: center;
 	justify-content: space-between;
-	padding: 16px 32px;
+	padding: 16px 32px 8px;
 	background: #fff;
-	border-bottom: 1px solid #dcdcde;
 }
 
 .cipi-header__title {
@@ -228,6 +227,17 @@
 	font-family: Menlo, Consolas, monaco, monospace;
 }
 
+/* What is on every page, one checkbox for each group. */
+.cipi-site-wide fieldset {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.cipi-site-wide fieldset > * + * {
+	margin-top: 8px;
+}
+
 
 /*
  * The bar of unsaved changes: at the bottom, in the middle of the column
@@ -300,7 +310,231 @@
 	}
 }
 
+/* The tabs: under the name, on its white band; their line is its edge. */
+.cipi-tabs .components-tab-panel__tabs {
+	gap: 8px;
+	padding: 0 20px;
+	background: #fff;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.cipi-tabs .components-tab-panel__tabs-item {
+	height: 48px;
+	padding: 0 12px;
+	font-size: 13px;
+}
+
+/* The overview: four figures side by side, one line between them. */
+.cipi-summary.components-card {
+	margin-bottom: 24px;
+}
+
+.cipi-summary__grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cipi-figure {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 20px 24px;
+}
+
+.cipi-figure + .cipi-figure {
+	border-left: 1px solid #f0f0f1;
+}
+
+.cipi-figure__label {
+	color: #50575e;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 16px;
+	text-transform: uppercase;
+}
+
+.cipi-figure__value {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	color: #1e1e1e;
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 28px;
+}
+
+.cipi-figure__value .cipi-dot {
+	flex: none;
+	margin: 0;
+}
+
+.cipi-figure__value .components-spinner {
+	margin: 0;
+}
+
+.cipi-figure__detail {
+	overflow: hidden;
+	color: #50575e;
+	font-size: 13px;
+	line-height: 20px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cipi-figure .cipi-figure__action.components-button {
+	align-self: flex-start;
+	height: auto;
+	margin-top: 4px;
+	font-size: 13px;
+}
+
+.cipi-meter {
+	display: block;
+	height: 6px;
+	margin-top: 6px;
+	overflow: hidden;
+	border-radius: 3px;
+	background: #f0f0f1;
+}
+
+.cipi-meter span {
+	display: block;
+	height: 100%;
+	border-radius: 3px;
+	background: var(--wp-admin-theme-color, #3858e9);
+}
+
+.cipi-meter.is-warning span {
+	background: #dba617;
+}
+
+.cipi-dot.is-warning {
+	background: #dba617;
+}
+
+.cipi-dot.is-neutral {
+	background: #a7aaad;
+}
+
+.cipi-body > .components-notice.cipi-look {
+	margin-bottom: 24px;
+}
+
+.cipi-look p {
+	margin: 0;
+}
+
+.cipi-look p + p {
+	margin-top: 4px;
+}
+
+.cipi-look__title {
+	font-size: 14px;
+}
+
+/* The last purges, on the overview: one line each. */
+.cipi-recent__list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cipi-recent__list li {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	margin: 0;
+	padding: 12px 24px;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.cipi-recent__list li:last-child {
+	border-bottom: 0;
+}
+
+.cipi-recent__list .cipi-dot {
+	flex: none;
+	margin: 0;
+}
+
+.cipi-recent__why {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cipi-recent__when {
+	flex: none;
+	color: #50575e;
+	font-variant-numeric: tabular-nums;
+}
+
+.cipi-grid > .cipi-card {
+	height: 100%;
+}
+
+.cipi-recent.components-card {
+	display: flex;
+	flex-direction: column;
+}
+
+.cipi-recent .cipi-recent__list {
+	flex: 1;
+}
+
+/* Settings: one column, as wide as a form reads well. */
+.cipi-settings-card {
+	max-width: 760px;
+}
+
+.cipi-modal__text {
+	max-width: 480px;
+	margin: 0 0 24px;
+	line-height: 1.6;
+}
+
+/* The server's tab: one card under the other. */
+.cipi-reach {
+	margin-bottom: 24px;
+}
+
+/* A command and its copy button, on one line. */
+.cipi-command {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	margin: 0 0 4px;
+}
+
+.cipi-command:last-of-type {
+	margin-bottom: 0;
+}
+
+.cipi-command code {
+	white-space: nowrap;
+}
+
+.cipi-command__copy.components-button {
+	flex: none;
+	color: #50575e;
+}
+
 /* Log */
+.cipi-log__tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px 24px;
+	align-items: center;
+}
+
+.cipi-log__tools .components-search-control {
+	flex: 1;
+	max-width: 360px;
+}
+
 .cipi-log .components-card__header {
 	justify-content: flex-start;
 	gap: 8px;
@@ -414,20 +648,9 @@
 	background: none;
 }
 
-.cipi-table__commands code {
-	display: block;
-	width: fit-content;
-	margin: 0 0 4px;
-	white-space: nowrap;
-}
-
-.cipi-table__commands code:last-child {
-	margin-bottom: 0;
-}
-
-/* The first command on the line of its name (its padding lowered it). */
-.cipi-table__commands code:first-child {
-	margin-top: -2.5px;
+/* The first command on the line of its name (its button lowered it). */
+.cipi-table__commands .cipi-command:first-child {
+	margin-top: -3px;
 }
 
 /* What Cipi never caches: short items, side by side. */
@@ -493,6 +716,35 @@
 	.cipi-body {
 		padding-left: 16px;
 		padding-right: 16px;
+	}
+
+	.cipi-tabs .components-tab-panel__tabs {
+		padding: 0 4px;
+		overflow-x: auto;
+	}
+
+	.cipi-summary__grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.cipi-figure {
+		padding: 16px;
+	}
+
+	.cipi-figure__detail {
+		white-space: normal;
+	}
+
+	.cipi-figure:nth-child(3) {
+		border-left: 0;
+	}
+
+	.cipi-figure:nth-child(n + 3) {
+		border-top: 1px solid #f0f0f1;
+	}
+
+	.cipi-recent__list li {
+		padding: 12px 16px;
 	}
 
 	.cipi-grid {
@@ -606,11 +858,11 @@
 		font-weight: 600;
 	}
 
-	.cipi-table--cache .cipi-table__commands code {
+	.cipi-table--cache .cipi-command code {
 		white-space: normal;
 	}
 
-	.cipi-table--cache .cipi-table__commands code:first-child {
+	.cipi-table--cache .cipi-table__commands .cipi-command:first-child {
 		margin-top: 0;
 	}
 
