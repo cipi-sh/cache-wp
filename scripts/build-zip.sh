@@ -54,5 +54,5 @@ for f in $(unzip -Z1 "$zip" | grep '\.php$'); do
 done
 
 says="$(sed -nE "s/^define\('CIPI_CACHE_VERSION', '([^']*)'\);$/\1/p" "$root/cipi-cache.php")"
-[[ "$says" == "$v" ]] || echo "note: the repository's files still say ${says}; the zip says ${v} (the version workflow, or scripts/bump-version.sh, brings them in line)"
+[[ "$says" == "$v" ]] || echo "note: the repository's files still say ${says}; the zip says ${v} (scripts/bump-version.sh brings them in line)"
 echo "cipi-cache.zip ${v}: $(unzip -Z1 "$zip" | grep -vc '/$') files"
