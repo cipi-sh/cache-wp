@@ -14,7 +14,7 @@ Not sure which repository? Report it in [cipi-sh/cipi](https://github.com/cipi-s
 
 ## Report a vulnerability
 
-**Never in a public issue.** Use [private vulnerability reporting](https://github.com/cipi-sh/cache-wp/security/advisories/new): only the maintainers see it, and we work on the fix with you there. See [SECURITY.md](https://github.com/cipi-sh/cipi/blob/master/SECURITY.md).
+**Never in a public issue.** Use [private vulnerability reporting](https://github.com/cipi-sh/cache-wp/security/advisories/new): only the maintainers see it, and we work on the fix with you there. Our [security policy](https://github.com/cipi-sh/cache-wp/security/policy) says what happens next.
 
 ## Propose a feature
 
@@ -32,7 +32,7 @@ Read [the docs and guides](https://cipi.sh/help) first. If they don't answer it,
 4. Add a test that fails without your change, and run the tests:
 
    ```bash
-   composer dump-autoload && php tests/run.php && npm ci && npm run lint:js && npm run lint:css
+   composer dump-autoload && php tests/run.php && php tests/version.php && npm ci && npm run lint:js && npm run lint:css
    ```
 
 5. Open the pull request against `main` and fill the template. Say how you tested it.
