@@ -1,15 +1,26 @@
 name: release
 
 # The zip WordPress installs — cipi-cache.zip, the plugin in a cipi-cache/
-# folder — attached to the GitHub release of a tag: 1.2.3, or v1.2.3, pushed
-# with git or made on GitHub's release page. The release is created when
-# there is none, with the tag's entry of CHANGELOG.md as its notes.
+# folder — attached to the GitHub release of a tag: 1.2.3, or v1.2.3.
 #
-# A tag needs only its entry in CHANGELOG.md. The zip says the tag's version
-# whatever cipi-cache.php and readme.txt said at that commit: build-zip.sh
-# stamps it (scripts/version.php). The plugin is the tag's; the tools are the
-# ones of this run (the default branch's, for Run workflow and a push to
-# main), so a tag made before a fix of the tools is built all the same.
+# A release is a pull request that writes the version's entry in CHANGELOG.md
+# (and runs scripts/bump-version.sh, which the tests workflow checks). When
+# the merge brings a version that CHANGELOG.md did not have before and that
+# has no tag, this makes the release on the merge commit: the tag, the entry
+# as its notes, and the zip. A version that was in CHANGELOG.md before the
+# push is never tagged by it. Nothing is pushed to main.
+#
+# The tag is made with the workflow's token, and such a tag starts no other
+# workflow: that is why the zip is built in this run, before the release is
+# made, so that a build that fails leaves no release without its zip.
+#
+# A tag pushed with git or made on GitHub's release page still works: the
+# release is created when there is none, with the tag's entry of CHANGELOG.md
+# as its notes. The zip says the tag's version whatever cipi-cache.php and
+# readme.txt said at that commit: build-zip.sh stamps it (scripts/version.php).
+# The plugin is the tag's; the tools are the ones of this run (the default
+# branch's, for Run workflow and a push to main), so a tag made before a fix
+# of the tools is built all the same.
 #
 # A release left without its zip is built again:
 # - by the next push to main, for the latest release (the one that
@@ -28,39 +39,82 @@ on:
 permissions:
   contents: write
 
+# One run at a time: two merges close together must not both see the same
+# version as new and both try to release it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   zip:
     runs-on: ubuntu-latest
     steps:
+      # The whole history: a push to main reads CHANGELOG.md as it was before.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
       - name: Which release
         id: which
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          new=false
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
           elif [ -n "$INPUT_TAG" ]; then
             tag="$INPUT_TAG"
           else
-            tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,assets \
-              --jq 'select(any(.assets[]; .name == "cipi-cache.zip") | not) | .tagName' 2>/dev/null || true)"
-            [ -n "$tag" ] || echo "The latest release has its cipi-cache.zip: nothing to build."
+            tag=""
+            # A push to main: a version of CHANGELOG.md that is new in it.
+            # BEFORE is empty for Run workflow and all zeros for a new branch:
+            # nothing to compare with, so nothing is tagged.
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+              v="$(php scripts/version.php latest)"
+              before="$RUNNER_TEMP/CHANGELOG.before.md"
+              if ! git show "${BEFORE}:CHANGELOG.md" > "$before" 2>/dev/null; then
+                echo "CHANGELOG.md before this push (${BEFORE}) cannot be read: ${v} is not tagged."
+              # The heading scripts/version.php reads a version from.
+              elif grep -qE "^## \[${v//./\\.}\]" "$before"; then
+                echo "${v} was in CHANGELOG.md before this push: it is not tagged by it."
+              elif git ls-remote --exit-code --tags origin "refs/tags/${v}" "refs/tags/v${v}" >/dev/null; then
+                echo "${v} is new in CHANGELOG.md and tagged already."
+              else
+                tag="$v"
+                new=true
+                echo "${v} is new in CHANGELOG.md: the release ${v} is made on ${GITHUB_SHA}."
+              fi
+            fi
+            if [ -z "$tag" ]; then
+              tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,assets \
+                --jq 'select(any(.assets[]; .name == "cipi-cache.zip") | not) | .tagName' 2>/dev/null || true)"
+              [ -n "$tag" ] || echo "The latest release has its cipi-cache.zip: nothing to build."
+            fi
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The plugin to build: this commit for a new version (its tag does
+          # not exist yet), the tag's commit otherwise.
+          if [ "$new" = true ]; then ref="$GITHUB_SHA"; else ref="refs/tags/${tag}"; fi
+          {
+            echo "tag=$tag"
+            echo "new=$new"
+            echo "ref=$ref"
+          } >> "$GITHUB_OUTPUT"
 
       - if: steps.which.outputs.tag != ''
         uses: actions/checkout@v5
-      - if: steps.which.outputs.tag != ''
-        uses: actions/checkout@v5
         with:
-          ref: refs/tags/${{ steps.which.outputs.tag }}
+          ref: ${{ steps.which.outputs.ref }}
           path: plugin
-      - if: steps.which.outputs.tag != ''
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
+
+      - name: CHANGELOG.md is in order
+        if: steps.which.outputs.new == 'true'
+        run: python3 .github/scripts/changelog.py check
 
       - name: Build the zip (the version is the tag's)
         if: steps.which.outputs.tag != ''
@@ -73,8 +127,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.which.outputs.tag }}
+          NEW: ${{ steps.which.outputs.new }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if [ "$NEW" = true ]; then
+            php scripts/version.php notes "$TAG" plugin/CHANGELOG.md > notes.md
+            gh release create "$TAG" plugin/cipi-cache.zip --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
+          elif gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" plugin/cipi-cache.zip --clobber
           else
             php scripts/version.php notes "$TAG" plugin/CHANGELOG.md > notes.md 2>/dev/null \

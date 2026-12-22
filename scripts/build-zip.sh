@@ -34,7 +34,7 @@ done
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 mkdir "$build/cipi-cache"
-(cd "$root" && cp -r cipi-cache.php readme.txt README.md LICENSE composer.json src assets "$build/cipi-cache/")
+(cd "$root" && cp -R cipi-cache.php readme.txt README.md LICENSE composer.json src assets "$build/cipi-cache/")
 php "$tools/version.php" stamp "$v" "$build/cipi-cache" "$changelog" | sed 's/^/zip: /'
 # Only the autoloader: the plugin has no dependencies to install.
 composer dump-autoload --quiet --no-dev --classmap-authoritative --working-dir="$build/cipi-cache"
@@ -46,13 +46,17 @@ rm -f "$zip"
 # What WordPress needs is there, at the top of the folder, at this version.
 unzip -Z1 "$zip" | grep -x 'cipi-cache/cipi-cache.php' >/dev/null || { echo "cipi-cache.php is not in cipi-cache/"; exit 1; }
 unzip -Z1 "$zip" | grep -x 'cipi-cache/vendor/autoload.php' >/dev/null || { echo "vendor/autoload.php is not in cipi-cache/"; exit 1; }
-unzip -p "$zip" cipi-cache/cipi-cache.php | grep -qE "^ \* Version: +${v//./\\.}$" || { echo "the zip's cipi-cache.php does not say ${v}"; exit 1; }
-unzip -p "$zip" cipi-cache/cipi-cache.php | grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" || { echo "the zip's CIPI_CACHE_VERSION is not ${v}"; exit 1; }
-unzip -p "$zip" cipi-cache/readme.txt | grep -qE "^Stable tag: ${v//./\\.}$" || { echo "the zip's readme.txt does not say ${v}"; exit 1; }
+# Read whole, then grep -q: at the end of a pipe grep -q stops at the first
+# match, unzip can get SIGPIPE, and pipefail made that a failure.
+main_php="$(unzip -p "$zip" cipi-cache/cipi-cache.php)"
+readme="$(unzip -p "$zip" cipi-cache/readme.txt)"
+grep -qE "^ \* Version: +${v//./\\.}$" <<< "$main_php" || { echo "the zip's cipi-cache.php does not say ${v}"; exit 1; }
+grep -qE "define\('CIPI_CACHE_VERSION', '${v//./\\.}'\)" <<< "$main_php" || { echo "the zip's CIPI_CACHE_VERSION is not ${v}"; exit 1; }
+grep -qE "^Stable tag: ${v//./\\.}$" <<< "$readme" || { echo "the zip's readme.txt does not say ${v}"; exit 1; }
 for f in $(unzip -Z1 "$zip" | grep '\.php$'); do
     unzip -p "$zip" "$f" | php -l >/dev/null || { echo "PHP error in ${f}"; exit 1; }
 done
 
 says="$(sed -nE "s/^define\('CIPI_CACHE_VERSION', '([^']*)'\);$/\1/p" "$root/cipi-cache.php")"
-[[ "$says" == "$v" ]] || echo "note: the repository's files still say ${says}; the zip says ${v} (the version workflow, or scripts/bump-version.sh, brings them in line)"
+[[ "$says" == "$v" ]] || echo "note: the repository's files still say ${says}; the zip says ${v} (scripts/bump-version.sh brings them in line)"
 echo "cipi-cache.zip ${v}: $(unzip -Z1 "$zip" | grep -vc '/$') files"

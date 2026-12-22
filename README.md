@@ -227,13 +227,12 @@ A class goes in `src/`, one per file, named as the file (`Cipi\Cache\NoCache` �
 
 ## Releasing
 
-Write the version's entry in `CHANGELOG.md` — `## [1.2.3] — 2026-01-31` and what changes — and push a tag with that version: `1.2.3` or `v1.2.3`, with git or from GitHub's release page. That is all:
+A release is a pull request into `main`. In it, write the version's entry in `CHANGELOG.md` — `## [1.2.3] — 2026-01-31` and what changes — and run `scripts/bump-version.sh`: it puts the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`) and `readme.txt` (`Stable tag`, and an entry made from `CHANGELOG.md`'s when it has none). Commit both. Merging it is all:
 
-- The **`release`** workflow builds `cipi-cache.zip` from the tag and attaches it to the release, which it creates (with the entry as its notes) when there is none. The zip says the tag's version whatever `cipi-cache.php` and `readme.txt` said at that commit: `scripts/build-zip.sh` stamps it (`scripts/version.php`), and adds a `readme.txt` changelog entry made from `CHANGELOG.md`'s when it has none. The only thing a release refuses is a version without its entry.
-- The **`version`** workflow brings `main` in line after every change of `CHANGELOG.md`: it commits the version in `cipi-cache.php` (the header and `CIPI_CACHE_VERSION`) and `readme.txt` (`Stable tag`, and the entry). `scripts/bump-version.sh` does the same by hand.
+- The **`tests`** workflow fails a pull request whose `cipi-cache.php` and `readme.txt` do not say the version of `CHANGELOG.md`'s last entry, and says which command to run. Its `zip` job builds what the release would; the zip is in the run's artifacts.
+- The **`release`** workflow, on the merge into `main`, sees a version that `CHANGELOG.md` did not have before and that has no tag: it builds `cipi-cache.zip`, then makes the release on the merge commit — the tag `1.2.3`, the entry as its notes, the zip attached. A version that was already in `CHANGELOG.md` is never tagged by a later push.
+- A tag pushed by hand (`1.2.3` or `v1.2.3`, with git or from GitHub's release page) still works: the workflow builds the zip from the tag and attaches it to the release, which it creates (with the entry as its notes) when there is none. The zip says the tag's version whatever `cipi-cache.php` and `readme.txt` said at that commit: `scripts/build-zip.sh` stamps it (`scripts/version.php`). The only thing a release refuses is a version without its entry.
 - A release left without its zip is built again by the next push to `main`, if it is the latest, or by **Actions → release → Run workflow**, with its tag.
-
-Before tagging, the `zip` job of the **`tests`** workflow builds what the release would, from `CHANGELOG.md`'s last entry; the zip is in the run's artifacts.
 
 ## License
 
