@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The whole history: a push to main reads CHANGELOG.md as it was before.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: shivammathur/setup-php@v2
@@ -107,7 +107,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - if: steps.which.outputs.tag != ''
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.which.outputs.ref }}
           path: plugin
