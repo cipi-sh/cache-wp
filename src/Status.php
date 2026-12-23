@@ -35,6 +35,9 @@ final class Status
     /** Cipi was not reached, or what it said is not an answer. */
     public const FAILED = 'failed';
 
+    /** The Cipi that warms after a purge from the site too, not only after a deploy or a purge on the server. */
+    public const WARMS_FROM = '6.1.0';
+
     /** @param  array<string, mixed>  $data */
     private function __construct(private string $state, private array $data, private string $output) {}
 
@@ -87,7 +90,7 @@ final class Status
      * to run on the server.
      *
      * `key` names the line whatever its words: cache, settings (a Cipi too
-     * old to say more), ttl, size, where, holds, deploy, exclude, cipi.
+     * old to say more), ttl, size, where, holds, deploy, warm, exclude, cipi.
      * `attention` is for what the admin should look at; `hint`, the values a
      * command takes.
      *
@@ -150,6 +153,14 @@ final class Status
             $rows[] = $d['clear_on_deploy']
                 ? $row('deploy', 'After a deploy', 'emptied', ["{$cipi} on --no-deploy-clear"])
                 : $row('deploy', 'After a deploy', 'not emptied', ["{$cipi} on --deploy-clear"]);
+            // Who asks for the pages again: Cipi, never this plugin, so a deploy counts as well (#26).
+            if ($d['warm'] === true) {
+                $rows[] = $d['cipi'] !== '' && version_compare($d['cipi'], self::WARMS_FROM, '<')
+                    ? $row('warm', 'Warmed', 'after a deploy, not after a purge from WordPress: Cipi ' . self::WARMS_FROM . ' does both', ['sudo cipi self-update'], true)
+                    : $row('warm', 'Warmed', 'after a purge or a deploy, Cipi asks for the pages again in the background', ["{$cipi} warm off"]);
+            } elseif ($d['warm'] === false) {
+                $rows[] = $row('warm', 'Warmed', 'no — after a purge, the first visitor of each page waits for PHP', ["{$cipi} warm on"]);
+            }
             // Besides what Cipi keeps out for every app, listed on its own on the page.
             $never = 'what Cipi never caches on any site (below)';
             $rows[] = $d['exclude'] === []
@@ -317,6 +328,8 @@ final class Status
             'storage' => ($json['storage'] ?? '') === 'memory' ? 'memory' : 'disk',
             'in_memory' => ($json['in_memory'] ?? null) === true,
             'clear_on_deploy' => ($json['clear_on_deploy'] ?? true) !== false,
+            // Null: a Cipi from before 6.0.0, which has no warming and does not say.
+            'warm' => is_bool($json['warm'] ?? null) ? $json['warm'] : null,
             'exclude' => $exclude,
             'files' => $count('files'),
             'bytes' => $count('bytes'),

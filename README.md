@@ -58,9 +58,23 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 ## How the cache is set up
 
-**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, the paths never cached — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
+**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
 
 Below it, **What Cipi never caches** lists what Cipi keeps out of every site, whatever its settings: signed-in visitors and carts, wp-admin and the login page, anything but GET and HEAD, query strings (tracking ones apart), a response that sets a cookie or says `private`, `no-cache` or `no-store`. Those rules are Cipi's, in nginx, and always on; a site adds its own paths with `sudo cipi cache <app> exclude add <path>`.
+
+### Pages ready before the next visitor
+
+After a purge, the first visitor of each page waits for PHP. Cipi can ask for the pages first — off by default, one command on the server:
+
+```bash
+sudo cipi cache blog warm on             # up to 30 pages; --max=100 for more, 200 at most
+sudo cipi cache blog warm off
+```
+
+- **After a purge from WordPress** (Cipi 6.1.0 and later): the pages purged, and of a section (`/category/news/*`) the page it starts at. After *Purge every page*: the home page and the pages of the sitemap.
+- **After a deploy**, or `cipi cache blog clear` on the server (Cipi 6.0.0 and later): the home page and the pages of the sitemap.
+
+It is Cipi that asks, in the background, one page at a time with a pause, never the request that purged. The plugin has no setting for it and does not need WP-Cron. Pages purged again while they wait are asked for once.
 
 None of it is set in WordPress. It is the server's, and the plugin only reads it, with the command it purges with:
 
@@ -115,6 +129,7 @@ Mode:     the pages a change touches
 Cipi:     Page cache of 'blog': 0 file(s) purged for 1 page(s)
 Cache:    on — a page is kept 10 minutes, up to 256 MB on disk; now 412 pages, 8.8 MB
 Excluded: /cart* /feed
+Warmed:   after a purge or a deploy, Cipi asks for the pages again in the background
 ```
 
 ## From a theme or a plugin
@@ -157,14 +172,23 @@ sudo cipi app create --wordpress --docroot=public   # Radicle (Cipi 5.27.0 and l
 
 Each deploy runs `composer install`, shares the `.env` and the uploads between releases (on Radicle, Acorn's logs and sessions too, and `acorn optimize` before the release goes live), and empties the page cache once the new release is live (unless it was turned on with `cipi cache <app> on --no-deploy-clear`). WordPress's cron and WP-CLI point at `/wp`: with WP-CLI installed (`sudo cipi package install wp-cli`), `wp cipi-cache status` works from any folder.
 
-**The plugin**: the package is not on Packagist yet, so add its repository first, then require it in the project:
+**The plugin** is [`cipi/cache-wp`](https://packagist.org/packages/cipi/cache-wp) on Packagist:
 
 ```bash
-composer config repositories.cipi-cache vcs https://github.com/cipi-sh/cache-wp
-composer require cipi-sh/cache-wp:^1.1
+composer require cipi/cache-wp
 ```
 
-Commit `composer.json` and `composer.lock`, deploy, then `wp plugin activate cipi-cache`. It goes to `web/app/plugins/` (Bedrock) or `public/content/plugins/` (Radicle), and its classes are loaded by the project's autoloader. As a must-use plugin, add `cipi-sh/cache-wp` to the `installer-paths` of `mu-plugins`: Bedrock's autoloader loads it, there is nothing to activate. If it was installed as a plugin before, delete that folder first (`web/app/plugins/cipi-cache`, or `public/content/plugins/cipi-cache`), then run `composer update --lock` and `composer install`: Composer leaves the old copy there, and two copies stop the site with an error.
+Commit `composer.json` and `composer.lock`, deploy, then `wp plugin activate cipi-cache`. It goes to `web/app/plugins/` (Bedrock) or `public/content/plugins/` (Radicle), and its classes are loaded by the project's autoloader. As a must-use plugin, add `cipi/cache-wp` to the `installer-paths` of `mu-plugins`: Bedrock's autoloader loads it, there is nothing to activate. If it was installed as a plugin before, delete that folder first (`web/app/plugins/cipi-cache`, or `public/content/plugins/cipi-cache`), then run `composer update --lock` and `composer install`: Composer leaves the old copy there, and two copies stop the site with an error.
+
+**Installed as `cipi-sh/cache-wp`**, from the GitHub repository? That was its name before it was on Packagist. `composer install` goes on working from your `composer.lock`; `composer update` no longer finds the old name. Change it once:
+
+```bash
+composer remove cipi-sh/cache-wp
+composer config --unset repositories.cipi-cache
+composer require cipi/cache-wp
+```
+
+The folder is the same (`cipi-cache`) and so are the settings, and the plugin stays active. As a must-use plugin, change the name in `installer-paths` too, before the last command.
 
 - **Releases of your own** (a Deployer recipe of yours, a custom app): serve `current/web` (or `current/public`), run `composer install` in the deploy, and end it with `wp cipi-cache purge --all` (`--network` on a multisite). A deploy Cipi does not run itself does not empty the cache.
 - **Acorn's routes** (`routes/web.php`) are not WordPress pages: the plugin does not know them, and Cipi does not cache them. They are in Acorn's `web` group, which starts a session: every response sets its cookie, and Cipi caches no response that sets one; it also says `Cache-Control: no-cache, private` unless the route says otherwise. A route to cache needs both: no session (`->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class])`) and a public `Cache-Control` (`->middleware('cache.headers:public;max_age=600')`). It is then kept for its `max-age`: purge it from code with `cipi_cache_purge(['/route', '/route/'])`: Acorn answers at both addresses, and each is a page of its own in the cache. The session cookie counts for the whole site: a visitor who has been on one of these routes, even by a request in JavaScript, sends it with every page, and Cipi then skips the cache for that visitor until it expires (two hours by default). Leave the session out of the routes every visitor calls.

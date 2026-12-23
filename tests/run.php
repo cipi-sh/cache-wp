@@ -854,7 +854,7 @@ namespace Cipi\Cache\Tests {
 
     $st = $cipi(0, $answer)->status();
     $ok($asked === [['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog', '--status']], 'one call: sudo -n cipi-cache-clear <app> --status, and nothing else');
-    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'exclude' => ['/cart*', '/feed'], 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
+    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'warm' => null, 'exclude' => ['/cart*', '/feed'], 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
     $rows = $st->rows('blog');
     $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
     $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'exclude', 'cipi'], '…each line with a key that does not change with its words');
@@ -870,6 +870,16 @@ namespace Cipi\Cache\Tests {
     $rows = $with(['storage' => 'memory', 'in_memory' => true, 'exclude' => [], 'clear_on_deploy' => false, 'ttl' => '1h', 'size' => '2g', 'files' => 1])->rows('blog');
     $ok(str_starts_with($find($rows, 'Where')['value'], 'in memory') && $find($rows, 'Where')['commands'] === ['sudo cipi cache blog storage disk'] && $find($rows, 'A page is kept')['value'] === '1 hour' && $find($rows, 'Size')['value'] === 'up to 2 GB'
         && $find($rows, 'After a deploy')['value'] === 'not emptied' && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --deploy-clear'] && str_starts_with($find($rows, 'Never cached')['value'], "no path of this site's own") && str_starts_with($find($rows, 'It holds')['value'], '1 page,'), 'in memory, an hour, 2 GB, not emptied after a deploy, no path of its own');
+
+    // Warming is Cipi's (#26): said when Cipi says it, with the command that changes it.
+    $rows = $with(['warm' => false, 'cipi' => '6.1.0'])->rows('blog');
+    $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'warm', 'exclude', 'cipi'] && str_starts_with($find($rows, 'Warmed')['value'], 'no — ') && $find($rows, 'Warmed')['commands'] === ['sudo cipi cache blog warm on'] && ! $find($rows, 'Warmed')['attention'], 'not warmed: said, with the command that turns it on, and nothing to worry about');
+    $row = $find($with(['warm' => true, 'cipi' => '6.1.0'])->rows('blog'), 'Warmed');
+    $ok(str_starts_with($row['value'], 'after a purge or a deploy') && $row['commands'] === ['sudo cipi cache blog warm off'] && ! $row['attention'], 'warmed: after a purge or a deploy, and the command that stops it');
+    $ok($find($with(['warm' => true, 'cipi' => '6.10.0'])->rows('blog'), 'Warmed')['commands'] === ['sudo cipi cache blog warm off'] && $find($with(['warm' => true, 'cipi' => 7])->rows('blog'), 'Warmed')['commands'] === ['sudo cipi cache blog warm off'], '…on 6.10.0, which is later than 6.1.0, and where the version is not said');
+    $row = $find($with(['warm' => true, 'cipi' => '6.0.5'])->rows('blog'), 'Warmed');
+    $ok($row['attention'] && str_contains($row['value'], 'not after a purge from WordPress') && $row['commands'] === ['sudo cipi self-update'], 'asked for on a Cipi before 6.1.0, which does not warm after a purge of the site: said, and update Cipi');
+    $ok(! in_array('warm', array_column($with(['warm' => 'yes'])->rows('blog'), 'key'), true) && ! in_array('warm', array_column($with(['warm' => true, 'enabled' => false])->rows('blog'), 'key'), true), 'no line where Cipi does not say it, nor with the cache off');
 
     // Nearly full: 80% of the size or more, with the command that gives it twice the room.
     $holds = fn (array $change) => $find($with($change)->rows('blog'), 'It holds');

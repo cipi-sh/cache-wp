@@ -1,5 +1,5 @@
 {
-    "name": "cipi-sh/cache-wp",
+    "name": "cipi/cache-wp",
     "description": "Purges the pages of Cipi's nginx page cache that a change in WordPress touches.",
     "type": "wordpress-plugin",
     "license": "MIT",
