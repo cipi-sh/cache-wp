@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+## [1.3.0] — 2026-12-23
+
+### Added
+
+**The cache warmed after a purge** (#26, proposed by Davide Prevosto). Cipi does it, not the plugin: it also knows when a deploy empties the cache, and it needs no WP-Cron. `sudo cipi cache <app> warm on`, off by default. From Cipi 6.1.0 it works after a purge from WordPress too: the pages purged are asked for again in the background, and after *Purge every page* the home page and the sitemap's.
+
+- **Cipi Cache → Server** and `wp cipi-cache status` have a line for it, *Warmed*, with the command that turns it on or off. On Cipi 6.0, where only a deploy and the server's own commands warm, a site with it on is told so. A Cipi before 6.0.0 has no warming, and the line is not there.
+- `Status::data()` has `warm`: true, false, or null when Cipi does not say.
+
+### Changed
+
+**`composer require cipi/cache-wp`** (#27, reported by Davide Prevosto). The package's name is `cipi/cache-wp`, the one it has on Packagist: no repository to add by hand. It was `cipi-sh/cache-wp`, which was never there, so the command failed on Bedrock and Radicle. The versions already released install under the new name as well.
+
+- **If you added the GitHub repository and required `cipi-sh/cache-wp`**: `composer install` goes on working from your `composer.lock`, and `composer update` no longer finds the old name. Three commands change it, in the README ([Bedrock and Radicle](README.md#bedrock-and-radicle)). The plugin's folder and its settings are the same. Installed from the zip, nothing changes.
+
 ## [1.2.0] — 2026-12-18
 
 Nine pull requests by Davide Prevosto — what a change purges, on a multisite and off — and one new setting.

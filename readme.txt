@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -35,6 +35,10 @@ The plugin is in English.
 3. Cipi Cache: Overview says whether the site reaches Cipi. Tools → Site Health asks it too, and says what to do when the site cannot reach Cipi.
 
 == Changelog ==
+
+= 1.3.0 =
+* Composer: the package is `cipi/cache-wp`, on Packagist. If you had added the GitHub repository and required `cipi-sh/cache-wp`, change the name once: three commands, in the README (Bedrock and Radicle). Installed from the zip, nothing changes.
+* The cache warmed after a purge: Cipi asks for the pages again in the background, from Cipi 6.1.0, with `sudo cipi cache <app> warm on`. The Server tab and `wp cipi-cache status` say whether it is on, with the command that changes it.
 
 = 1.2.0 =
 * An archive that posts have their address under (permalinks by day or month, posts under the blog page, products under the shop) is purged as its own page, its pagination and its feed: one edit no longer purges every post of the year or every product. Elsewhere, as before.

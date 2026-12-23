@@ -96,6 +96,11 @@ final class Command
         if ($status->state() === Status::OK && $status->data()['exclude'] !== []) {
             \WP_CLI::line('Excluded: ' . implode(' ', $status->data()['exclude']));
         }
+        foreach ($status->rows($this->purger->app()) as $row) {
+            if ($row['key'] === 'warm') {
+                \WP_CLI::line('Warmed:   ' . $row['value']);
+            }
+        }
         foreach (array_slice($this->settings->log(), 0, 5) as $row) {
             \WP_CLI::line(sprintf('  %s  %s  %s', wp_date('Y-m-d H:i', (int) $row['time']), $row['everything'] ? 'every page' : $row['count'] . ' page(s)', Reason::labels((array) $row['reasons'])));
         }
