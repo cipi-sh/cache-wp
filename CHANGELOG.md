@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-23
+
 ### Added
 
 **The cache warmed after a purge** (#26, proposed by Davide Prevosto). Cipi does it, not the plugin: it also knows when a deploy empties the cache, and it needs no WP-Cron. `sudo cipi cache <app> warm on`, off by default. From Cipi 6.1.0 it works after a purge from WordPress too: the pages purged are asked for again in the background, and after *Purge every page* the home page and the sitemap's.
