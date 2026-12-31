@@ -6,6 +6,8 @@
 
 **A product moved to another category stayed listed in the old one.** WooCommerce's REST API, an import or a sync, `wp post term` and `wp_set_post_terms()` change a post's terms without saving the post, and nothing was purged. The post, the archives it leaves and the ones it joins are purged now, once, and only when a term really changes. Deleting a term purges each post that had it too.
 
+**`wp cipi-cache status` purged pages that were waiting.** It checked the connection through the request's own queue: a page another change had queued in the same request was purged with the check, outside the log. The check asks for one page that does not exist, on its own. And a check that failed with no output stopped at *Cipi could not be reached:*; it says that the command failed and the server said nothing.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

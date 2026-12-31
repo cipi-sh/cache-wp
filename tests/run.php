@@ -186,6 +186,16 @@ namespace {
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
+
+    // WP-CLI: what a command prints, kept.
+    class WP_CLI
+    {
+        /** @var list<string> */
+        public static array $lines = [];
+        public static function line(string $m): void { self::$lines[] = $m; }
+        public static function success(string $m): void { self::$lines[] = "Success: {$m}"; }
+        public static function error(string $m): void { throw new \RuntimeException($m); }
+    }
 }
 
 namespace Cipi\Cache\Tests {
@@ -1032,6 +1042,24 @@ namespace Cipi\Cache\Tests {
     $ok($sum['state'] === 'on' && $sum['ttl'] === '10 minutes' && $sum['max'] === 268435456 && $sum['used'] === 241172480 && $sum['pages'] === 4127 && $sum['nearlyFull'], 'at a glance: on, kept 10 minutes, 230 MB of 256 MB, nearly full');
     $ok($sum['canGrow'] && ! Status::fromAnswer(0, '{"enabled":true,"active":true,"size":"100g","bytes":100000000000}')->summary()['canGrow'], '…a larger size is there to take, but not at 100g, the largest Cipi takes');
     $ok(Status::fromAnswer(1, 'nope')->summary()['state'] === 'unknown' && Status::fromAnswer(0, '{"enabled":true,"active":true,"suspended":true}')->summary()['state'] === 'suspended', '…unknown when Cipi did not say; suspended');
+
+    $empty = Admin::checked(['ok' => false, 'output' => ''], 'blog');
+    $ok($empty['state'] === 'error' && $empty['text'] === 'Cipi could not be reached: the command failed, and the server said nothing.', 'a check that fails with no answer: says so, not a sentence cut short');
+
+    // wp cipi-cache status asks Cipi with a page of its own: what this request queued stays queued.
+    $ran = [];
+    $purger->add('/queued-by-a-change/', 'post_updated');
+    \WP_CLI::$lines = [];
+    (new \Cipi\Cache\Command($purger, $settings))->status([], []);
+    $ok(in_array(['sudo', '-n', Purger::HELPER, 'blog', '/cipi-cache-check-abcdefgh/'], $ran, true) && ! in_array('/queued-by-a-change/', array_merge(...$ran), true), 'wp cipi-cache status: one page that does not exist, never the queued ones');
+    $ok($purger->pages() === ['/queued-by-a-change/'], '…which are still queued, to be purged and logged at the end of the request');
+    $cipiLine = fn (): string => (string) current(array_filter(\WP_CLI::$lines, static fn (string $l): bool => str_starts_with($l, 'Cipi:')));
+    $ok(str_starts_with($cipiLine(), "Cipi:     Page cache of 'blog'"), '…and the line says what Cipi answered');
+    $purger->flush();
+    \WP_CLI::$lines = [];
+    (new \Cipi\Cache\Command(new Purger('blog', fn (array $argv): array => [1, '']), $settings))->status([], []);
+    $ok($cipiLine() === 'Cipi:     not reached — the command failed, and the server said nothing', 'wp cipi-cache status, no answer at all: says so, not a line cut short');
+    $ran = [];
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
 
