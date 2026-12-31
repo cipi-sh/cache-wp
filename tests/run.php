@@ -160,6 +160,7 @@ namespace {
     {
         public function __construct(private array $params = []) {}
         public function get_param(string $key) { return $this->params[$key] ?? null; }
+        public function has_param(string $key): bool { return array_key_exists($key, $this->params); }
     }
     function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
     function esc_html(string $t): string { return htmlspecialchars($t, ENT_QUOTES); }
@@ -1075,8 +1076,13 @@ namespace Cipi\Cache\Tests {
     $r = $api->purge(new \WP_REST_Request(['path' => 'hello world']));
     $ok($r instanceof \WP_Error && $r->code === 'cipi_cache_not_a_path' && $r->data['status'] === 400 && str_contains($r->message, 'hello world') && $ran === [] && count($settings->log()) === $before, 'not a path: a 400 that says why; nothing runs, nothing is logged');
     $ran = [];
-    $r = $api->purge(new \WP_REST_Request(['path' => '   ']));
-    $ok($r['ok'] && count($ran[0]) === 4, 'an empty path: every page, as the button without one');
+    $before = $settings->log();
+    foreach ([['path' => ''], ['path' => '   '], ['path' => null], ['page' => ''], ['page' => ['/x/']], ['path' => '', 'page' => '/x/']] as $sent) {
+        $r = $api->purge(new \WP_REST_Request($sent));
+        $ok($r instanceof \WP_Error && $r->code === 'cipi_cache_empty_path' && $r->data['status'] === 400 && $ran === [] && $settings->log() === $before, 'a path that is there and empty, ' . json_encode($sent) . ': a 400; never every page');
+    }
+    $r = $api->purge(new \WP_REST_Request());
+    $ok($r['ok'] && count($ran[0]) === 4, 'no path at all: every page, as the button sends it');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['page' => '/hello-world/']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['/hello-world/'], '`page`, as 1.1.2 called it: still that path, not every page');

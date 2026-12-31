@@ -111,7 +111,7 @@ After a purge, the page and the notices in wp-admin say what Cipi answered: what
 
 The four tabs — **Overview**, **Settings**, **Log**, **Server** — are one page, each with its address (`admin.php?page=cipi-cache&tab=log`) and its entry in the menu; the old address of the log leads to its tab. The toolbar has **Cipi Cache**, on every page of the admin and of the site, with **Settings**, **Log**, **Server**, **Purge this page** and **Purge every page**; the lists of posts and pages have **Purge from cache**.
 
-The page is React with WordPress's own components (`@wordpress/components`). It saves the settings through `/wp/v2/settings`, and purges and checks through `/wp-json/cipi-cache/v1/`, for who may manage options only: `POST …/purge` purges every page, or one with `{"path": "/hello-world/"}` (a `400` when it is not a path); `POST …/check` checks the connection.
+The page is React with WordPress's own components (`@wordpress/components`). It saves the settings through `/wp/v2/settings`, and purges and checks through `/wp-json/cipi-cache/v1/`, for who may manage options only: `POST …/purge` purges every page, or one with `{"path": "/hello-world/"}` (a `400` when it is not a path, or is empty: only a request without `path` purges every page); `POST …/check` checks the connection.
 
 ## WP-CLI
 

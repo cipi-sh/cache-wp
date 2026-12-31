@@ -10,6 +10,7 @@
 - **A purge that failed with no output** stopped at *The cache could not be purged:*, and at *Error:* in WP-CLI. It says that the command failed and the server said nothing; so do the log and the connection, as the page opens and after a purge, which said *exit code 1*. Several calls that failed for one reason give it once.
 - **What the cache holds**, on **Overview** and **Server**, is read again after each purge. Before, it changed only with *Check again* or a reload. For this, a purge from the page or the REST API asks Cipi once more, and the answer of `POST …/purge` also has `connection`, `cache` and `summary`.
 - In the log, the column *Purged* is *Pages*: what Cipi was asked for, even when nothing was purged. `wp cipi-cache status` marks the purges that failed. An error of `wp cipi-cache purge` now says first that the cache, or some pages, could not be purged.
+- **`POST …/purge` with an empty path** (`{"path": ""}`) purged every page: a script whose variable was empty emptied the cache. It is a `400` now, and nothing is purged. Without `path`, it purges every page as before.
 
 ## [1.3.0] — 2026-12-23
 
