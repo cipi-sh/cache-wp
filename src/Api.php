@@ -32,24 +32,34 @@ final class Api
             'methods' => 'POST',
             'callback' => [$this, 'purge'],
             'permission_callback' => $allowed,
-            'args' => ['path' => ['type' => 'string', 'description' => 'A path (/x/), every page under one (/x/*), or a URL of this site. Every page when left out.']],
+            'args' => ['path' => ['type' => 'string', 'description' => 'A path (/x/), every page under one (/x/*), or a URL of this site. Every page when left out; refused when empty.']],
         ]);
         register_rest_route(self::REST_NAMESPACE, '/check', ['methods' => 'POST', 'callback' => [$this, 'check'], 'permission_callback' => $allowed]);
     }
 
     /**
-     * Every page, or the one path the request names (`path`).
+     * Every page, or the one path the request names (`path`). A path that is
+     * there and empty is refused: a script whose variable is empty meant one
+     * page, not all of them.
+     *
+     * The answer has the lines and the figures of the page too, read after the
+     * purge: how many pages the cache holds has just changed.
      *
      * @param  \WP_REST_Request|null  $request
-     * @return array{ok: bool, text: string, log: list<array<string, mixed>>}|\WP_Error
+     * @return array{ok: bool, text: string, log: list<array<string, mixed>>, connection: array{state: string, text: string}, cache: list<array<string, mixed>>, summary: array<string, mixed>}|\WP_Error
      */
     public function purge($request = null)
     {
         // `page` is what 1.1.2 called it: still taken, so a page left open across the update purges that path, not everything.
-        $typed = $request ? trim((string) ($request->get_param('path') ?? $request->get_param('page'))) : '';
-        if ($typed === '') {
+        $key = $request ? ($request->has_param('path') ? 'path' : ($request->has_param('page') ? 'page' : null)) : null;
+        if ($key === null) {
             $this->purger->everything(Reason::of('by_hand'));
         } else {
+            $typed = $request->get_param($key);
+            $typed = is_string($typed) ? trim($typed) : '';
+            if ($typed === '') {
+                return new \WP_Error('cipi_cache_empty_path', "No path in `{$key}`: nothing was purged. Send a path (/hello-world/), or leave `{$key}` out to purge every page.", ['status' => 400]);
+            }
             $page = Purger::normalize($typed);
             if ($page === null) {
                 return new \WP_Error('cipi_cache_not_a_path', "Not a path to purge: {$typed}. Type a path (/hello-world/), every page under one (/blog/*), or a URL of this site.", ['status' => 400]);
@@ -63,7 +73,9 @@ final class Api
         $result = $this->purger->flush();
         $this->settings->record($result);
 
-        return ['ok' => $result['ok'], 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings)];
+        $status = $this->purger->status();
+
+        return ['ok' => $result['ok'], 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings), 'connection' => Admin::answered($status, $this->purger->app())] + Admin::standing($status, $this->purger->app());
     }
 
     /**
@@ -116,8 +128,6 @@ final class Api
     {
         $result = $this->purger->probe();
 
-        $status = $this->purger->status();
-
-        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $status->rows($this->purger->app()), 'summary' => $status->summary()];
+        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + Admin::standing($this->purger->status(), $this->purger->app());
     }
 }

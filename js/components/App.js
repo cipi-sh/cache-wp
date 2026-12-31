@@ -113,6 +113,10 @@ export default function App( { boot } ) {
 		} )
 			.then( ( res ) => {
 				setLog( res.log );
+				// What the cache holds has changed: the overview and the server tab say it.
+				setConnection( res.connection );
+				setCache( res.cache );
+				setSummary( res.summary );
 				createNotice( res.ok ? 'success' : 'error', res.text, {
 					type: res.ok ? 'snackbar' : 'default',
 					actions:
