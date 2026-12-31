@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+**The site's own cookies and tracking parameters.** Cipi 6.0.0 lets an app name the cookies that skip its page cache and the parameters that do not change a page. **Cipi Cache → Server** has a line for each, *Cookies that skip it* and *Tracking parameters*, with the `cipi cache` command that changes it, and `wp cipi-cache status` lists them when there are any. A Cipi before 6.0.0 does not say, and the lines are not there. `Status::data()` has `cookies` and `params`: a list, or null when Cipi does not say.
+
+*What Cipi never caches*, on the same tab, has the word of `X-Cache-Skip` (Cipi 6.0.5) next to each rule, and the README says how to tell [why a page is never a `HIT`](README.md#why-a-page-is-never-a-hit).
+
+- Nothing changes in what is purged, nor on the server.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

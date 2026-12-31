@@ -183,6 +183,16 @@ namespace {
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
+
+    // WP-CLI: what a command prints, kept.
+    class WP_CLI
+    {
+        /** @var list<string> */
+        public static array $lines = [];
+        public static function line(string $m): void { self::$lines[] = $m; }
+        public static function success(string $m): void { self::$lines[] = "Success: {$m}"; }
+        public static function error(string $m): void { throw new \RuntimeException($m); }
+    }
 }
 
 namespace Cipi\Cache\Tests {
@@ -854,7 +864,7 @@ namespace Cipi\Cache\Tests {
 
     $st = $cipi(0, $answer)->status();
     $ok($asked === [['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog', '--status']], 'one call: sudo -n cipi-cache-clear <app> --status, and nothing else');
-    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'warm' => null, 'exclude' => ['/cart*', '/feed'], 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
+    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'warm' => null, 'exclude' => ['/cart*', '/feed'], 'cookies' => null, 'params' => null, 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
     $rows = $st->rows('blog');
     $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
     $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'exclude', 'cipi'], '…each line with a key that does not change with its words');
@@ -880,6 +890,28 @@ namespace Cipi\Cache\Tests {
     $row = $find($with(['warm' => true, 'cipi' => '6.0.5'])->rows('blog'), 'Warmed');
     $ok($row['attention'] && str_contains($row['value'], 'not after a purge from WordPress') && $row['commands'] === ['sudo cipi self-update'], 'asked for on a Cipi before 6.1.0, which does not warm after a purge of the site: said, and update Cipi');
     $ok(! in_array('warm', array_column($with(['warm' => 'yes'])->rows('blog'), 'key'), true) && ! in_array('warm', array_column($with(['warm' => true, 'enabled' => false])->rows('blog'), 'key'), true), 'no line where Cipi does not say it, nor with the cache off');
+
+    // The site's own cookies and tracking parameters: said from Cipi 6.0.0, with their commands.
+    $rows = $with(['cookies' => ['wmc_current_currency', 'pll_*'], 'params' => ['aff_id'], 'cipi' => '6.3.0'])->rows('blog');
+    $ok(array_slice(array_column($rows, 'key'), -4) === ['exclude', 'cookies', 'params', 'cipi'], 'the cookies and the parameters: after the paths, before the version of Cipi');
+    $ok(str_starts_with($find($rows, 'Cookies that skip it')['value'], 'wmc_current_currency pll_* — ') && $find($rows, 'Cookies that skip it')['commands'] === ['sudo cipi cache blog cookies add <name>', 'sudo cipi cache blog cookies remove <name>'], 'the cookies that skip the cache, and the commands that add and remove one');
+    $ok(str_starts_with($find($rows, 'Tracking parameters')['value'], 'aff_id — ') && $find($rows, 'Tracking parameters')['commands'] === ['sudo cipi cache blog params add <name>', 'sudo cipi cache blog params remove <name>'], 'the parameters that do not change a page, and theirs');
+    $rows = $with(['cookies' => [], 'params' => []])->rows('blog');
+    $ok(str_starts_with($find($rows, 'Cookies that skip it')['value'], "none of this site's own") && $find($rows, 'Cookies that skip it')['commands'] === ['sudo cipi cache blog cookies add <name>'] && str_starts_with($find($rows, 'Tracking parameters')['value'], "none of this site's own") && $find($rows, 'Tracking parameters')['commands'] === ['sudo cipi cache blog params add <name>'] && ! array_filter(array_column($rows, 'attention')), '…none: said, with the command that adds one and none to remove, and nothing to worry about');
+    $keys = array_column($with(['cookies' => ['pll_*']])->rows('blog'), 'key');
+    $ok(in_array('cookies', $keys, true) && ! in_array('params', $keys, true), 'Cipi says one and not the other: one line');
+    $ok(! array_intersect(['cookies', 'params'], array_column($with([])->rows('blog'), 'key')) && ! array_intersect(['cookies', 'params'], array_column($with(['cookies' => 'pll_*', 'params' => null])->rows('blog'), 'key')) && ! array_intersect(['cookies', 'params'], array_column($with(['cookies' => ['a'], 'params' => ['b'], 'enabled' => false])->rows('blog'), 'key')), 'no line on a Cipi before 6.0.0, for what is not a list, nor with the cache off');
+    $st = $with(['cookies' => ['ok_1', 'pll_*', '*', 'a*b', 'a b', '<b>', "x\n", str_repeat('a', 65), 7, ['x']], 'params' => ['aff_id', '9x', 'a*', 'a=b', "y\n", null]]);
+    $ok($st->data()['cookies'] === ['ok_1', 'pll_*'] && $st->data()['params'] === ['aff_id'], 'only what Cipi takes as a name is read: no *, no space, no tag, no line end');
+
+    // wp cipi-cache status: a line for each list that has something in it.
+    \WP_CLI::$lines = [];
+    $settings = new Settings();
+    (new \Cipi\Cache\Command(new Purger('blog', fn (array $argv) => [0, in_array('--status', $argv, true) ? (string) json_encode(['cookies' => ['wmc_current_currency', 'pll_*'], 'params' => ['aff_id']] + json_decode($answer, true)) : 'ok']), $settings))->status([], []);
+    $ok(in_array('Excluded: /cart* /feed', \WP_CLI::$lines, true) && in_array('Cookies:  wmc_current_currency pll_*', \WP_CLI::$lines, true) && in_array('Params:   aff_id', \WP_CLI::$lines, true), 'wp cipi-cache status: the paths, the cookies and the parameters of the site');
+    \WP_CLI::$lines = [];
+    (new \Cipi\Cache\Command(new Purger('blog', fn (array $argv) => [0, in_array('--status', $argv, true) ? (string) json_encode(['cookies' => [], 'params' => []] + json_decode($answer, true)) : 'ok']), $settings))->status([], []);
+    $ok(! preg_grep('/^(Cookies|Params):/', \WP_CLI::$lines), '…and no line for an empty one');
 
     // Nearly full: 80% of the size or more, with the command that gives it twice the room.
     $holds = fn (array $change) => $find($with($change)->rows('blog'), 'It holds');

@@ -96,6 +96,12 @@ final class Command
         if ($status->state() === Status::OK && $status->data()['exclude'] !== []) {
             \WP_CLI::line('Excluded: ' . implode(' ', $status->data()['exclude']));
         }
+        if ($status->state() === Status::OK && ! empty($status->data()['cookies'])) {
+            \WP_CLI::line('Cookies:  ' . implode(' ', $status->data()['cookies']));
+        }
+        if ($status->state() === Status::OK && ! empty($status->data()['params'])) {
+            \WP_CLI::line('Params:   ' . implode(' ', $status->data()['params']));
+        }
         foreach ($status->rows($this->purger->app()) as $row) {
             if ($row['key'] === 'warm') {
                 \WP_CLI::line('Warmed:   ' . $row['value']);
