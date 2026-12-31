@@ -9,7 +9,8 @@
  * | A post published, updated, unpublished        | the post, its archives, the listings          |
  * | …its terms saved after it (the block editor)  | the archives of the terms it has now          |
  * | Its slug, parent, terms, author, date changed | the old address and the old archives too      |
- * | A term given or taken alone (WooCommerce, CLI) | the post, the archive it joins or leaves      |
+ * | A term given or taken alone (WooCommerce, CLI) | the same as an update, with the archives and  |
+ * |                                               | the address it leaves                        |
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
@@ -39,7 +40,12 @@ final class Hooks
         'site_icon', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
     ];
 
-    /** @var array<string, true> the posts (site:id) whose terms changed since the last purge: their pages are added once */
+    /**
+     * By site and post: what a change of its terms left behind, until its pages are worked out, which
+     * a save does at its end, and flush() for the rest.
+     *
+     * @var array<int, array<int, array{link?: string, terms: array<string, list<int>>}>>
+     */
     private array $termsOf = [];
 
     public function __construct(private Purger $purger, private Settings $settings) {}
@@ -56,8 +62,9 @@ final class Hooks
         add_action('pre_post_update', [$this, 'rememberLink'], 10, 1);
         add_action('post_updated', [$this, 'onUpdated'], 10, 3);
         add_action('wp_after_insert_post', [$this, 'onSaved'], 10, 4);
-        add_action('added_term_relationship', [$this, 'onTermAdded'], 10, 3);
-        add_action('deleted_term_relationships', [$this, 'onTermsRemoved'], 10, 3);
+        // Before the terms are written, not after: the post is still at its old address (/%category%/%postname%/).
+        add_action('add_term_relationship', [$this, 'onTerms'], 10, 3);
+        add_action('delete_term_relationships', [$this, 'onTerms'], 10, 3);
         add_action('wp_trash_post', [$this, 'onRemove'], 10, 1);
         add_action('before_delete_post', [$this, 'onRemove'], 10, 1);
 
@@ -143,6 +150,10 @@ final class Hooks
         if (! self::public($post) || ($new !== 'publish' && $old !== 'publish')) {
             return;
         }
+        if ($old !== 'publish') {
+            // Not on the site until now: the address it had before its terms were set was never a page.
+            unset($this->termsOf[get_current_blog_id()][$post->ID]['link']);
+        }
         $this->post($post, $new === 'publish' ? ($old === 'publish' ? 'updated' : 'published') : 'unpublished');
     }
 
@@ -172,65 +183,71 @@ final class Hooks
     }
 
     /**
-     * A term given to a post, or taken from it, without the post being saved:
-     * wp_set_post_terms(), `wp post term`, WooCommerce saving a product (its
-     * REST API, an import, a sync), a plugin. Nothing above sees the archive the
-     * post leaves, and a product moved to another category stayed listed in the
-     * old one. WordPress says which term, and only when it really changes: terms
-     * set again as they were, as every save does, purge nothing here. The post's
-     * pages, once, and the archive of each term.
+     * A post is about to be given a term, or to lose some. A save does it, and
+     * then its own events purge what is written down here. So do, without a
+     * save, wp_set_post_terms(), `wp post term`, WooCommerce saving a product
+     * (its REST API, an import, a sync), a plugin: nothing above saw the
+     * archive the post left, and a product moved to another category stayed
+     * listed in the old one.
+     *
+     * Only the terms that change are here: set again as they were, as every
+     * save does, they fire nothing. What they touch is worked out later, once
+     * per post, when WordPress has its new terms and its new address.
      *
      * Left untyped: WordPress passes on what its caller gave.
      *
      * @param  mixed  $objectId
-     * @param  mixed  $ttId  a term_taxonomy_id
+     * @param  mixed  $ttIds  a term_taxonomy_id, or a list of them
      * @param  mixed  $taxonomy
      */
-    public function onTermAdded($objectId, $ttId, $taxonomy): void
+    public function onTerms($objectId, $ttIds, $taxonomy): void
     {
-        $this->termsChanged((int) $objectId, [$ttId], (string) $taxonomy);
-    }
-
-    /**
-     * @param  mixed  $objectId
-     * @param  mixed  $ttIds  term_taxonomy_ids
-     * @param  mixed  $taxonomy
-     */
-    public function onTermsRemoved($objectId, $ttIds, $taxonomy): void
-    {
-        $this->termsChanged((int) $objectId, (array) $ttIds, (string) $taxonomy);
-    }
-
-    /** @param  list<mixed>  $ttIds */
-    private function termsChanged(int $objectId, array $ttIds, string $taxonomy): void
-    {
+        $taxonomy = (string) $taxonomy;
         // Deleting a category moves each of its posts: once every page goes, the rest is work for nothing.
-        if ($this->purger->wantsEverything()) {
+        if ($this->purger->wantsSite() || ! Rules::publicTaxonomy($taxonomy)) {
             return;
         }
-        $tax = get_taxonomy($taxonomy);
-        $post = get_post($objectId);
+        $post = get_post((int) $objectId);
         // An id of another kind of object (a link, a user) can be a post's too.
-        if ($tax === false || empty($tax->public) || ! $post instanceof \WP_Post || ! is_object_in_taxonomy($post->post_type, $taxonomy)
-            || $post->post_status !== 'publish' || ! self::public($post)) {
+        if (! $post instanceof \WP_Post || $post->post_status !== 'publish' || ! self::public($post) || ! is_object_in_taxonomy($post->post_type, $taxonomy)) {
             return;
         }
-        // Once per post and per purge: a purge made meanwhile (a button, WP-CLI) starts again, and on
-        // a multisite post 1 of one site is not post 1 of another.
-        if (! $this->purger->pending()) {
-            $this->termsOf = [];
+        // Post 1 of one site of a multisite is not post 1 of another.
+        $site = get_current_blog_id();
+        $this->termsOf[$site][$post->ID] ??= ['link' => (string) get_permalink($post), 'terms' => []];
+        foreach ((array) $ttIds as $ttId) {
+            $this->termsOf[$site][$post->ID]['terms'][$taxonomy][] = (int) $ttId;
         }
-        $key = get_current_blog_id() . ':' . $objectId;
-        if (! isset($this->termsOf[$key])) {
-            $this->termsOf[$key] = true;
-            $this->post($post, 'terms');
+        // Each is a page at least: past that many, one clear of the site.
+        if (count($this->termsOf[$site]) > Purger::CLEAR_ABOVE) {
+            unset($this->termsOf[$site]);
+            $this->purger->everything(Reason::of('post_terms', $post->post_type, $post->post_name));
         }
-        foreach ($ttIds as $ttId) {
-            $term = get_term_by('term_taxonomy_id', (int) $ttId, $taxonomy);
-            if ($term instanceof \WP_Term) {
-                $this->purger->addMany(Rules::forTerm($term));
+    }
+
+    /** The posts whose terms changed and that no save has purged since. */
+    private function postsLeft(): void
+    {
+        foreach ($this->termsOf as $site => $posts) {
+            $elsewhere = $site !== get_current_blog_id();
+            if ($elsewhere) {
+                switch_to_blog($site);
+            }
+            foreach (array_keys($posts) as $id) {
+                if ($this->purger->wantsSite()) {
+                    break;
+                }
+                $post = get_post($id);
+                // Gone since, or not public any more: what it was on was purged then.
+                if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
+                    $this->post($post, 'terms');
+                }
+            }
+            if ($elsewhere) {
+                restore_current_blog();
             }
         }
+        $this->termsOf = [];
     }
 
     public function onRemove(int $postId): void
@@ -352,7 +369,7 @@ final class Hooks
 
     public function flush(): void
     {
-        $this->termsOf = [];
+        $this->postsLeft();
         if (! $this->purger->pending()) {
             return;
         }
@@ -392,7 +409,10 @@ final class Hooks
 
     private function post(\WP_Post $post, string $why): void
     {
-        $this->purger->addMany(Rules::forPost($post), Reason::of("post_{$why}", $post->post_type, $post->post_name));
+        $site = get_current_blog_id();
+        $left = $this->termsOf[$site][$post->ID] ?? [];
+        unset($this->termsOf[$site][$post->ID]);
+        $this->purger->addMany(Rules::forPost($post, $left['link'] ?? '', $left['terms'] ?? []), Reason::of("post_{$why}", $post->post_type, $post->post_name));
     }
 
     private function commentPost(int $postId): void
