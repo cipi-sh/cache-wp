@@ -18,6 +18,8 @@
 
 **A page without its styles after Elementor cleared its CSS files.** *Clear Files & Data*, its Site Settings, its global variables or `wp elementor flush-css` delete the CSS files the cached pages link, and Elementor writes a page's file again only when PHP makes that page: until it expired, a cached page stayed unstyled. Every page is purged then, and when its global classes are published; the log says *Elementor cleared its CSS files*. On a multisite, every page of that site.
 
+**A line under the first column only, at the end of the *The page cache* table** (**Cipi Cache → Server**). The last row has no line under it, and its name kept one.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
