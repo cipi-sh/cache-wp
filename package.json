@@ -7,7 +7,8 @@
     "build": "wp-scripts build js/page.js --output-path=assets",
     "start": "wp-scripts start js/page.js --output-path=assets",
     "lint:js": "wp-scripts lint-js js",
-    "lint:css": "wp-scripts lint-style 'js/**/*.css'"
+    "lint:css": "wp-scripts lint-style 'js/**/*.css'",
+    "test:js": "node --test tests/visit.test.mjs"
   },
   "devDependencies": {
     "@wordpress/scripts": "^37.2.0"

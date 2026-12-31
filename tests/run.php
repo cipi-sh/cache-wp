@@ -183,6 +183,7 @@ namespace {
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
+    function set_url_scheme(string $url): string { return (string) preg_replace('#^https?:#', 'https:', $url); }
 
     // WP-CLI: what a command prints, kept.
     class WP_CLI
@@ -1060,6 +1061,19 @@ namespace Cipi\Cache\Tests {
     $ok(Api::onThisSite('/x/') === null && Api::onThisSite('/*') === null && Api::onThisSite('/shopping/') === null && Api::onThisSite('/shop*') === null, '…and nothing outside it: not the main site, not every site, not a site whose folder starts the same');
     $w['home'] = 'https://blog.example.com';
     $w['multisite'] = false;
+
+    // The site whose pages the Server tab checks: its own address, not WordPress's folder, nor a language's home page.
+    defined('CIPI_CACHE_VERSION') || define('CIPI_CACHE_VERSION', '0.0.0');
+    $home = function (string $stored) use ($runner, $settings, &$w): string {
+        $w['options']['home'] = $stored;
+
+        return (new Admin(new Purger('blog', $runner), $settings))->boot()['home'];
+    };
+    $w['options']['siteurl'] = 'https://example.com/wp';
+    $w['home'] = 'https://example.com/en';
+    $ok($home('https://example.com') === 'https://example.com/' && $home('http://example.com/shop/') === 'https://example.com/shop/', 'the page has the address of the site: with WordPress in /wp/, a plugin that makes home_url() a language, a site in a folder of a network');
+    unset($w['options']['siteurl'], $w['options']['home']);
+    $w['home'] = 'https://blog.example.com';
 
     // The toolbar's Purge this page (and the lists' Purge from cache): a link to admin-post.php,
     // with the page in `target`. The notice is shown on the next page of wp-admin, as a purge's result is.

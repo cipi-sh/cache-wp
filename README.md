@@ -71,7 +71,16 @@ Two lines of that tab, from Cipi 6.0.0 (on an older Cipi they are not there). Th
 
 ### Why a page is never a HIT
 
-Ask for it twice from a terminal, and read the second answer:
+**Cipi Cache → Server → Is a page cached?** asks for any page of this site and says how the page cache answered, why, and what to do. Your browser asks, when you press **Check** and never by itself, without your cookies: as a new visitor does. If the first answer is not a copy it asks once more, since a page just purged is a `MISS` at its first visit.
+
+What it cannot see:
+
+- **A cookie the page sets.** A browser does not show `Set-Cookie` to a page: when nothing else says why, that is the most likely reason, and the command below shows it.
+- **A visitor who has cookies**: signed in, with a cart, with a session the site opened. For them the page comes from PHP, even when it is cached for the others.
+- **The redirect it follows**: it says which page answered. Not where a redirect to another site leads.
+- **Anything, when wp-admin is on another address than the site** (another domain, `www` or not): the browser may not read the answer, and the card has only the command.
+
+From a terminal, twice, reading the second answer:
 
 ```bash
 curl -s -o /dev/null -D - 'https://example.com/hello-world/'
@@ -170,7 +179,7 @@ Mode:     the pages a change touches
 Cipi:     Page cache of 'blog': 0 file(s) purged for 1 page(s)
 Cache:    on — a page is kept 10 minutes, up to 256 MB on disk; now 412 pages, 8.8 MB
 Excluded: /cart* /feed
-Cookies:  wmc_current_currency pll_*
+Cookies:  wmc_*
 Params:   aff_id
 Warmed:   after a purge or a deploy, Cipi asks for the pages again in the background
 ```
@@ -259,7 +268,7 @@ The folder is the same (`cipi-cache`) and so are the settings, and the plugin st
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
-| A page is never a `HIT` | [How to tell why](#why-a-page-is-never-a-hit): one command, and the headers Cipi answers with |
+| A page is never a `HIT` | **Cipi Cache → Server → Is a page cached?** says why, and [what it means](#why-a-page-is-never-a-hit) |
 | Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements
@@ -277,6 +286,7 @@ npm ci
 npm start                          # builds again on every change
 npm run build                      # js/ → assets/
 npm run lint:js && npm run lint:css
+npm run test:js                    # what the Server tab says of a page it asked for
 ```
 
 `assets/` is committed, built: a Composer install, and the release zip, take it as it is. CI checks that it is what `js/` builds to.

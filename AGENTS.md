@@ -42,7 +42,7 @@ It is one of the ten repositories of the Cipi ecosystem: [cipi](https://github.c
 ## Run the tests
 
 ```bash
-composer dump-autoload && php tests/run.php && php tests/version.php && npm ci && npm run lint:js && npm run lint:css
+composer dump-autoload && php tests/run.php && php tests/version.php && npm ci && npm run lint:js && npm run lint:css && npm run test:js
 ```
 
 ## Voice
@@ -55,7 +55,7 @@ Everything is in **English**: code, comments, messages, docs, commits, pull requ
 - It purges **only what a change touches**; anything that purges more must be a setting, on by default only when it was the plugin's behaviour before.
 - Multisite and WordPress in a folder are first-class: test both.
 - `CHANGELOG.md` is the source of the version. The release pull request runs `python3 .github/scripts/changelog.py release`, then `scripts/bump-version.sh`, which stamps `cipi-cache.php` and `readme.txt`; CI's `version` job fails while they disagree. Merging it tags `X.Y.Z`; the release workflow builds the zip and attaches it.
-- PHP tests, `npm run lint:js && npm run lint:css` and the zip build must pass (CI).
+- PHP tests, `npm run lint:js && npm run lint:css`, `npm run test:js` and the zip build must pass (CI).
 
 ## Definition of done
 
