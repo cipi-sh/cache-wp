@@ -182,6 +182,9 @@ final class Admin
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
             'cache' => $status->rows($app),
+            // Whose pages the Server tab can check. As stored: home_url() is a language's
+            // home page (/en/, ?lang=en) with some plugins, and the pages of the others are the site's too.
+            'home' => set_url_scheme(rtrim((string) get_option('home'), '/') . '/'),
             'summary' => $status->summary(),
             'connection' => self::answered($status, $app),
             'log' => self::logRows($this->settings),

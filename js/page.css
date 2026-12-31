@@ -496,11 +496,6 @@
 	line-height: 1.6;
 }
 
-/* The server's tab: one card under the other. */
-.cipi-reach {
-	margin-bottom: 24px;
-}
-
 /* A command and its copy button, on one line. */
 .cipi-command {
 	display: flex;
@@ -653,6 +648,70 @@
 	margin-top: -3px;
 }
 
+/* Is a page cached? The field, the answer, then the command. */
+.cipi-check,
+.cipi-never {
+	margin-bottom: 24px;
+}
+
+.cipi-check .cipi-purge-path {
+	margin-top: 16px;
+}
+
+/* Room between two lines for the names of the headers, none broken in two. */
+.cipi-never .cipi-card__intro {
+	line-height: 1.7;
+}
+
+.cipi-never .cipi-card__intro code {
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.cipi-check__answer.components-notice {
+	margin: 16px 0 0;
+}
+
+.cipi-check__answer p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.cipi-check__answer p + p,
+.cipi-check__answer .cipi-command + p {
+	margin-top: 8px;
+}
+
+.cipi-check__answer .cipi-command {
+	margin: 8px 0 0;
+}
+
+.cipi-check__said {
+	color: #50575e;
+	font-family: Menlo, Consolas, monaco, monospace;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.cipi-check__more {
+	margin: 24px 0 8px;
+}
+
+.cipi-check__limits {
+	margin: 16px 0 0;
+	color: #50575e;
+}
+
+/* The address goes on its own line when it has to, and a long one breaks. */
+.cipi-check .cipi-command code {
+	white-space: normal;
+}
+
+.cipi-check .cipi-command .cipi-nobr:last-child {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* What Cipi never caches: short items, side by side. */
 .cipi-never__list {
 	display: grid;
@@ -672,8 +731,6 @@
 }
 
 .cipi-never__list strong {
-	display: block;
-	margin-bottom: 2px;
 	color: #1e1e1e;
 	font-weight: 600;
 }
@@ -682,7 +739,18 @@
 	white-space: nowrap;
 }
 
-.cipi-never__list code {
+/* The word of X-Cache-Skip, on the line of the name. */
+.cipi-never__list li > code {
+	margin-left: 4px;
+	font-size: 12px;
+}
+
+.cipi-never__list li > span {
+	display: block;
+	margin-top: 2px;
+}
+
+.cipi-never__list span code {
 	display: block;
 	width: fit-content;
 	max-width: 100%;

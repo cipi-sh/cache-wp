@@ -1,19 +1,21 @@
 import { Card, CardBody, CardHeader } from '@wordpress/components';
 
 import Badge from './Badge';
+import CheckPage from './CheckPage';
 import NeverCached from './NeverCached';
 import PageCache from './PageCache';
 
 /**
  * The server's tab: how Cipi caches this site, with the commands that change
- * it; how WordPress reaches Cipi; what Cipi never caches. All of it is set on
- * the server, none of it in WordPress.
+ * it; whether a page is cached; what Cipi never caches; how WordPress reaches
+ * Cipi. All of it is set on the server, none of it in WordPress.
  *
  * @param {Object}   props
  * @param {Object}   props.boot
- * @param {Object[]} props.rows Status::rows()
+ * @param {Object[]} props.rows  Status::rows()
+ * @param {string}   props.state the page cache, as Status::summary() has it
  */
-export default function Server( { boot, rows } ) {
+export default function Server( { boot, rows, state } ) {
 	const facts = [
 		[
 			'Cipi app',
@@ -44,6 +46,15 @@ export default function Server( { boot, rows } ) {
 	return (
 		<>
 			<PageCache rows={ rows } />
+			{ /* With the cache off, no page is cached: nothing to check. Unknown is a Cipi that did not answer. */ }
+			{ [ 'on', 'unknown' ].includes( state ) && (
+				<CheckPage
+					home={ boot.home }
+					app={ boot.app }
+					state={ state }
+				/>
+			) }
+			<NeverCached app={ boot.app } />
 			<Card className="cipi-card cipi-reach">
 				<CardHeader>
 					<h3>How WordPress reaches Cipi</h3>
@@ -59,7 +70,6 @@ export default function Server( { boot, rows } ) {
 					</dl>
 				</CardBody>
 			</Card>
-			<NeverCached app={ boot.app } />
 		</>
 	);
 }
