@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+**An action after Cipi purged: `cipi_cache_purged`** (`$pages, $result`), to purge the same pages from a CDN in front of the site. It runs once for each purge, only when Cipi answered every call without an error, and not for a connection check. A callback that throws does not undo the purge: the log shows what it threw. The README has an example.
+
+### Fixed
+
+**`wp cipi-cache status` purged pages that were waiting.** It checked the connection through the request's own queue: a page another change had queued in the same request was purged with the check, outside the log. The check asks for one page that does not exist, on its own. And a check that failed with no output stopped at *Cipi could not be reached:*; it says that the command failed and the server said nothing.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
