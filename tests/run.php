@@ -196,6 +196,22 @@ namespace {
         public static function success(string $m): void { self::$lines[] = "Success: {$m}"; }
         public static function error(string $m): void { throw new \RuntimeException($m); }
     }
+
+    // The object cache: a folder of its own stands for wp-content and the folder of wp-config.php.
+    $GLOBALS['wp']['ext_object_cache'] = false;
+    defined('CIPI_CACHE_VERSION') || define('CIPI_CACHE_VERSION', '0.0.0');
+    define('WP_CONTENT_DIR', sys_get_temp_dir() . '/cipi-cache-tests-' . getmypid() . '/wp-content');
+    function wp_is_file_mod_allowed(string $context): bool { return $context === 'object_cache_dropin' && ! ($GLOBALS['wp']['no_file_mods'] ?? false); }
+    function wp_using_ext_object_cache($using = null): bool { return $GLOBALS['wp']['ext_object_cache']; }
+    function get_file_data(string $file, array $headers): array
+    {
+        $text = (string) file_get_contents($file, false, null, 0, 8192);
+        $out = [];
+        foreach ($headers as $key => $name) {
+            $out[$key] = preg_match('/^[ \t\/*#@]*' . preg_quote($name, '/') . ':(.*)$/mi', $text, $m) ? trim($m[1]) : '';
+        }
+        return $out;
+    }
 }
 
 namespace Cipi\Cache\Tests {
@@ -204,6 +220,7 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Health;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\NoCache;
+    use Cipi\Cache\ObjectCache;
     use Cipi\Cache\PageCacheTest;
     use Cipi\Cache\Purger;
     use Cipi\Cache\Reason;
@@ -1026,6 +1043,172 @@ namespace Cipi\Cache\Tests {
     $ok($st->state() === Status::FAILED, 'an answer that is not one: not read as a status');
     $st = $cipi(1, $answer)->status();
     $ok($st->state() === Status::FAILED, 'a command that failed is not believed, whatever it printed');
+
+    echo "--- the object cache, as WordPress has it\n";
+    $root = dirname(WP_CONTENT_DIR);
+    @mkdir(WP_CONTENT_DIR, 0777, true);
+    $dropin = WP_CONTENT_DIR . '/object-cache.php';
+    $roc = "<?php\n/**\n * Plugin Name: Redis Object Cache Drop-In\n * Version: 3.1.1\n */\n";
+    $cipiLines = "/* BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit */\ndefine( 'WP_REDIS_HOST', '127.0.0.1' );\ndefine( 'WP_REDIS_PORT', 6381 );\ndefine( 'WP_REDIS_PASSWORD', 'secretsecretsecret' );\n/* END Cipi object cache */\n";
+    $disabled = "/* BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit */\ndefine( 'WP_REDIS_DISABLED', true ); // off — on again: sudo cipi cache blog object on\n/* END Cipi object cache */\n";
+    // A site: its wp-config.php, its drop-in or none, what the drop-in says.
+    $site = function (string $config, ?string $header, mixed $cache = null) use ($root, $dropin): ObjectCache {
+        file_put_contents($root . '/wp-config.php', "<?php\n{$config}require_once ABSPATH . 'wp-settings.php';\n");
+        $header === null ? @unlink($dropin) : file_put_contents($dropin, $header);
+        $GLOBALS['wp']['ext_object_cache'] = $header !== null;
+        return ObjectCache::read(WP_CONTENT_DIR, $root . '/', $cache);
+    };
+    $redis = fn (bool $up) => new class ($up) {
+        public function __construct(private bool $up) {}
+        public function redis_status(): bool { return $this->up; }
+    };
+    $on = ['sudo cipi cache blog object on'];
+    $off = ['sudo cipi cache blog object off'];
+    $row = $site('', null)->row('blog');
+    $ok($row === ['key' => 'object', 'label' => 'Object cache', 'value' => 'off — WordPress asks the database every time', 'commands' => $on, 'hint' => '', 'attention' => false], 'no drop-in: off, and the command that turns it on');
+    $own = "define( 'WP_REDIS_HOST', 'redis.example.com' );\n";
+    $row = $site($own, null)->row('blog');
+    $ok($row['commands'] === [] && str_contains($row['hint'], 'WP_REDIS_* lines of its own'), "WP_REDIS_* lines of the site's own: no object on, Cipi refuses it");
+    $ok($site("// {$own} # define('WP_REDIS_PORT', 1);\n", null)->row('blog')['commands'] === $on, '…a commented one does not count, as for Cipi');
+    // With WP_REDIS_DISABLED, Redis Object Cache's drop-in defines nothing: WordPress does not use it.
+    $site($disabled, $roc);
+    $GLOBALS['wp']['ext_object_cache'] = false;
+    $row = ObjectCache::read(WP_CONTENT_DIR, $root . '/', null)->row('blog');
+    $ok($row['value'] === 'off — WordPress asks the database every time' && $row['commands'] === $on, 'Cipi turned it off (WP_REDIS_DISABLED, the drop-in left quiet): off, and on again');
+    $row = $site($cipiLines, $roc, $redis(true))->row('blog');
+    $ok($row === ['key' => 'object', 'label' => 'Object cache', 'value' => 'on — Redis Object Cache, connected', 'commands' => $off, 'hint' => '', 'attention' => false], "Cipi's lines and Redis Object Cache's drop-in, connected: on, and the command that turns it off");
+    $ok(! str_contains((string) json_encode($row), 'secret'), '…and the password is not shown');
+    mkdir($root . '/wp');
+    $ok(ObjectCache::read(WP_CONTENT_DIR, $root . '/wp/', $redis(true))->row('blog')['commands'] === $off, '…wp-config.php in the folder above, where WordPress looks too');
+    touch($root . '/wp-settings.php');
+    $ok(ObjectCache::read(WP_CONTENT_DIR, $root . '/wp/', $redis(true))->row('blog')['hint'] === 'Not set up by Cipi', "…but not another WordPress's");
+    unlink($root . '/wp-settings.php');
+    rmdir($root . '/wp');
+    $row = $site($cipiLines, $roc, $redis(false))->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache, not connected' && $row['attention'] && $row['commands'] === ['sudo cipi cache blog object'], 'not connected: in bold, and the command that says what is wrong, not one that drops the cache');
+    $row = $site($cipiLines, $roc, new \stdClass())->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache' && $row['commands'] === $off, 'a drop-in that does not say whether it is connected: nothing made up');
+    // Where Cipi looks for wp-config.php: the folder served, or the one above.
+    $served = $_SERVER['DOCUMENT_ROOT'] ?? null;
+    $_SERVER['DOCUMENT_ROOT'] = $root;
+    $ok($site('', null)->row('blog')['commands'] === $on, 'wp-config.php in the folder served: object on');
+    $_SERVER['DOCUMENT_ROOT'] = WP_CONTENT_DIR;
+    $ok($site('', null)->row('blog')['commands'] === $on, '…or in the one above');
+    $_SERVER['DOCUMENT_ROOT'] = dirname($root);
+    $row = $site('', null)->row('blog');
+    $ok($row['commands'] === [] && str_contains($row['hint'], 'this one is elsewhere'), "a WordPress in a subfolder of the site: no object on, Cipi does not find it");
+    $_SERVER['DOCUMENT_ROOT'] = $served;
+    if ($served === null) {
+        unset($_SERVER['DOCUMENT_ROOT']);
+    }
+    $row = $site($cipiLines . "define( 'WP_REDIS_DISABLED', true );\n", null)->row('blog');
+    $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'lines of its own too') && str_contains($row['hint'], 'Remove those'), "Cipi's lines, and the site's own that win over them: say so, not 'install the plugin'");
+    $ok($site('', "<?php\n/*\nPlugin Name: Foo – Drop-In\n*/\n")->row('blog')['value'] === 'on — Foo' && $site('', "<?php\n/*\nPlugin Name: Foo — drop-in\n*/\n")->row('blog')['value'] === 'on — Foo', "a drop-in's name, with a dash before Drop-In");
+    $broken = new class {
+        public function redis_status(): bool { throw new \RuntimeException('gone'); }
+    };
+    $ok($site($cipiLines, $roc, $broken)->row('blog')['value'] === 'on — Redis Object Cache', '…and one that fails when asked: the page goes on');
+    $row = $site($cipiLines, null)->row('blog');
+    $ok(str_starts_with($row['value'], 'off — Cipi set it up') && $row['attention'] && $row['commands'] === [] && str_contains($row['hint'], 'install and activate Redis Object Cache, then Settings → Redis → Enable Object Cache'), "Cipi's lines and no drop-in: what is left to do in WordPress");
+    $w['multisite'] = true;
+    $ok(str_contains($site($cipiLines, null)->row('blog')['hint'], 'Network Admin → Settings → Redis'), '…on a multisite, in Network Admin');
+    $w['multisite'] = false;
+    $w['no_file_mods'] = true;
+    $row = $site($cipiLines, null)->row('blog');
+    $ok($row['attention'] && $row['commands'] === ['wp redis enable'] && ! str_contains($row['hint'], 'Settings') && str_contains($row['hint'], 'commit the plugin and wp-content/object-cache.php'), '…with DISALLOW_FILE_MODS, where that button is greyed out: WP-CLI');
+    unset($w['no_file_mods']);
+    $row = $site($cipiLines, "<?php\n/*\nPlugin Name: Object Cache Pro (Drop-in)\n*/\n")->row('blog');
+    $ok($row['value'] === "on — Object Cache Pro: it does not read Cipi's lines" && $row['attention'] && $row['commands'] === $off, "Cipi's lines and another drop-in: it does not read them");
+    $row = $site('', "<?php\n/*\nPlugin Name: Memcached <b>Drop-In</b>\n*/\n")->row('blog');
+    $ok($row['value'] === 'on — Memcached' && $row['commands'] === [] && $row['hint'] === 'Not set up by Cipi' && ! $row['attention'], "a drop-in of the site's own: on, its name, no command of Cipi's");
+    $row = $site($own, $roc, $redis(true))->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache, connected' && $row['commands'] === [] && $row['hint'] === 'Not set up by Cipi' && ! $row['attention'], "Redis Object Cache on the site's own Redis: connected, not set up by Cipi");
+    $row = $site('', $roc, $redis(false))->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache, not connected' && $row['attention'] && $row['commands'] === $on, "Redis Object Cache not connected, with no WP_REDIS_* lines: Cipi can give it a Valkey");
+    $row = $site($own, $roc, $redis(false))->row('blog');
+    $ok($row['attention'] && $row['commands'] === [] && str_contains($row['hint'], 'WP_REDIS_* lines of its own'), '…and with lines of its own, which Cipi does not write over: no command');
+    $row = $site('', "<?php\n// no header\n")->row('blog');
+    $ok($row['value'] === 'on — object-cache.php', 'a drop-in without a name: its file');
+
+    // In the card: before the version of Cipi, whatever Cipi said.
+    $objects = $site('', null);
+    $ok(array_column($cipi(0, $answer)->status()->rows('blog', $objects), 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Object cache', 'Cipi'], 'the card: the object cache before the version of Cipi');
+    $ok(array_column($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects), 'label') === ['Page cache', 'Object cache'], '…and there when Cipi is not reached: WordPress says it');
+    $ok(array_merge(...array_column($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects), 'commands')) === [], '…without a command: a server Cipi does not answer on may not have one');
+    $GLOBALS['wp_object_cache'] = $redis(true);
+    $site($cipiLines, $roc);
+    $page = new Purger('blog', fn (array $argv) => [0, in_array('--status', $argv, true) ? $answer : 'purged'], fn () => null);
+    $shown = array_column((new Admin($page, $settings))->boot()['cache'], 'value', 'label')['Object cache'] ?? '';
+    $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), 'the page shows it when it opens');
+    $shown = array_column((new Api($page, $settings))->check()['cache'], 'value', 'label')['Object cache'] ?? '';
+    $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), '…and Check the connection reads it again');
+    unset($GLOBALS['wp_object_cache']);
+
+    echo "--- the object cache on Bedrock and Radicle: the .env\n";
+    // A repository: the folder served, the content folder, the file in Git that reads the .env.
+    $layouts = ['Bedrock' => ['web', 'app', 'config/application.php'], 'Radicle' => ['public', 'content', 'bedrock/application.php']];
+    $envLines = "# BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit\nWP_REDIS_HOST='127.0.0.1'\nWP_REDIS_PORT=6381\nWP_REDIS_PASSWORD='secretsecretsecret'\n# END Cipi object cache\n";
+    $envOff = "# BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit\nWP_REDIS_DISABLED=true\n# END Cipi object cache\n";
+    $reads = "Config::define('WP_REDIS_HOST', env('WP_REDIS_HOST'));\n";
+    $repo = $root . '/repo';
+    foreach ($layouts as $name => [$web, $app, $file]) {
+        $served = "{$repo}/{$web}";
+        $drop = "{$served}/{$app}/object-cache.php";
+        mkdir("{$served}/{$app}", 0777, true);
+        mkdir("{$served}/wp");
+        mkdir(dirname("{$repo}/{$file}"));
+        file_put_contents("{$served}/wp-config.php", "<?php\nrequire_once dirname(__DIR__) . '/vendor/autoload.php';\nrequire_once dirname(__DIR__) . '/{$file}';\nrequire_once ABSPATH . 'wp-settings.php';\n");
+        $roots = function (?string $env, string $project, ?string $header, mixed $cache = null) use ($repo, $served, $app, $file, $drop): ObjectCache {
+            $env === null ? @unlink("{$repo}/.env") : file_put_contents("{$repo}/.env", "WP_ENV='production'\n" . $env);
+            file_put_contents("{$repo}/{$file}", "<?php\nuse Roots\\WPConfig\\Config;\n{$project}Config::apply();\n");
+            $header === null ? @unlink($drop) : file_put_contents($drop, $header);
+            $GLOBALS['wp']['ext_object_cache'] = $header !== null;
+            return ObjectCache::read("{$served}/{$app}", "{$served}/wp/", $cache);
+        };
+        $row = $roots('', '', null)->row('blog', true, '6.0.0');
+        $ok($row['value'] === 'off — WordPress asks the database every time' && $row['commands'] === $on && $row['hint'] === '', "{$name}: off, and the command that turns it on");
+        foreach (['5.34.0', ''] as $older) {
+            $row = $roots('', '', null)->row('blog', true, $older);
+            $ok($row['commands'] === ['sudo cipi self-update'] && str_contains($row['hint'], 'from Cipi 6.0.0'), "{$name}, a Cipi " . ($older ?: 'that does not say its version') . ': it refuses object on there — update it');
+        }
+        $row = $roots('', '', null)->row('blog', false);
+        $ok($row['commands'] === [] && $row['hint'] === '', "{$name}, Cipi not reached: no command, no version made up");
+        $row = $roots($envLines, '', null)->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['value'] === 'off — Cipi set it up, and the project does not read it yet' && $row['commands'] === ['sudo cipi cache blog object'] && str_contains($row['hint'], "in {$file}:"), "{$name}, Cipi's lines in the .env and a project that does not read them: which file, and the command that prints the lines");
+        $row = $roots($envLines, '', $roc, $redis(true))->row('blog', true, '6.0.0');
+        $ok($row['attention'] && str_ends_with($row['value'], "connected: the project does not read Cipi's lines yet"), "{$name}, connected without them: not to the app's own Valkey, so not said to be fine");
+        $w['no_file_mods'] = true;
+        $row = $roots($envLines, $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['commands'] === ['wp redis enable'] && str_contains($row['hint'], "Commit {$web}/{$app}/object-cache.php,") && ! str_contains($row['hint'], 'wp-content') && ! str_contains($row['hint'], 'composer require'), "{$name}, the project reads them: WP-CLI, and the drop-in's own path to commit");
+        unset($w['no_file_mods']);
+        $row = $roots($envLines, $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['commands'] === [] && str_contains($row['hint'], 'Enable Object Cache. Commit ') && ! str_contains($row['hint'], 'install and activate'), '…and the button where WordPress may write files');
+        $row = $roots($envLines, $reads, $roc, $redis(true))->row('blog', true, '6.0.0');
+        $ok($row === ['key' => 'object', 'label' => 'Object cache', 'value' => 'on — Redis Object Cache, connected', 'commands' => $off, 'hint' => '', 'attention' => false], "{$name}: on, connected, and the command that turns it off — no password shown");
+        $ok($roots($envLines, $reads, $roc, $redis(false))->row('blog', true, '6.0.0')['commands'] === ['sudo cipi cache blog object'], '…not connected: the command that says what is wrong');
+        $ok($roots($envOff, $reads, null)->row('blog', true, '6.0.0')['commands'] === $on, "{$name}, turned off by Cipi (WP_REDIS_DISABLED): on again");
+        $row = $roots("export WP_REDIS_HOST=redis.example.com\n", $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['commands'] === [] && str_contains($row['hint'], 'the .env has WP_REDIS_* lines of its own'), "{$name}, WP_REDIS_* of the project's own in the .env: no object on, Cipi refuses it");
+        $ok($roots("# WP_REDIS_HOST=redis.example.com\n", $reads, null)->row('blog', true, '6.0.0')['commands'] === $on, '…a commented one does not count');
+        $row = $roots($envLines . "WP_REDIS_PORT=1\n", $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'the .env has WP_REDIS_* lines of its own too'), "…beside Cipi's: say so");
+        $row = $roots(null, $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['commands'] === [] && str_contains($row['hint'], "the project's .env"), "{$name} without a .env: no object on, Cipi has nowhere to write");
+        foreach ([$drop, "{$repo}/{$file}", "{$served}/wp-config.php"] as $f) {
+            @unlink($f);
+        }
+        array_map('rmdir', ["{$served}/{$app}", "{$served}/wp", $served, dirname("{$repo}/{$file}"), $repo]);
+    }
+    // The version comes from Cipi's answer.
+    $oldest = new ObjectCache(false, '', false, null, false, false, false, 'config/application.php');
+    $row = array_column($cipi(0, '{"enabled":true,"cipi":"5.34.0"}')->status()->rows('blog', $oldest), null, 'key')['object'];
+    $ok($row['commands'] === ['sudo cipi self-update'], 'the card gives the line the version Cipi said');
+    eval('namespace Roots\\WPConfig; final class Config {}');
+    $ok(str_contains($site('', null)->row('blog', true, '6.0.0')['hint'], "the project's .env"), "Bedrock's configuration class loaded, whatever wp-config.php looks like: the .env is what counts");
+    @unlink($dropin);
+    @unlink($root . '/wp-config.php');
+    @rmdir(WP_CONTENT_DIR);
+    @rmdir($root);
     $asked = [];
     $st = (new Purger('www-data', function (array $argv) use (&$asked) { $asked[] = $argv; return [0, '{}']; }))->status();
     $ok($asked === [] && $st->state() === Status::FAILED && str_contains($st->output(), 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');

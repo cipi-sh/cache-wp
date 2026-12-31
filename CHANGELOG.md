@@ -6,6 +6,10 @@
 
 **An action after Cipi purged: `cipi_cache_purged`** (`$pages, $result`), to purge the same pages from a CDN in front of the site. It runs once for each purge, only when Cipi answered every call without an error, and not for a connection check. A callback that throws does not undo the purge: the log shows what it threw. The README has an example.
 
+**An *Object cache* line on the Cipi Cache page**: whether WordPress has a persistent object cache, which one, whether it is connected when it says so, and the next command to type. It is read from WordPress, with nothing asked of the network, and no `WP_REDIS_*` value is shown. A command is shown only where Cipi takes it: not for a WordPress in a subfolder of the site, nor where the site has `WP_REDIS_*` lines of its own.
+
+- **On Bedrock and Radicle** (Cipi 6.0.0 and later) Cipi's lines are in the `.env`, and the line on the page says which step is left: the four lines of the project that read them, the plugin, or its drop-in to commit. On an older Cipi it says to update. The README has the steps.
+
 ### Fixed
 
 **A product moved to another category stayed listed in the old one.** WooCommerce's REST API, an import or a sync, `wp post term` and `wp_set_post_terms()` change a post's terms without saving the post, and nothing was purged. The post, the archives it leaves and the ones it joins are purged now, once, and only when a term really changes. Deleting a term purges each post that had it too.
