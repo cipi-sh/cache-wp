@@ -62,6 +62,8 @@ namespace {
 
     function home_url(string $path = ''): string { return $GLOBALS['wp']['home'] . $path; }
     function is_multisite(): bool { return $GLOBALS['wp']['multisite']; }
+    // WordPress says it with WP_DEBUG on only; here it is kept.
+    function wp_trigger_error(string $function, string $message, int $level = E_USER_NOTICE): void { $GLOBALS['wp']['notices'][] = ($function === '' ? '' : "{$function}(): ") . $message; }
     function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
     function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
     function get_post($id) { return $GLOBALS['wp']['posts'][is_object($id) ? $id->ID : (int) $id] ?? null; }
@@ -183,11 +185,23 @@ namespace {
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
+
+    // WP-CLI: what it prints is kept, and error() stops the command, as its exit does.
+    final class CommandStopped extends \Exception {}
+    final class WP_CLI
+    {
+        /** @var list<string> */
+        public static array $out = [];
+        public static function line(string $text = ''): void { self::$out[] = $text; }
+        public static function success(string $text): void { self::$out[] = "Success: {$text}"; }
+        public static function error(string $text): void { self::$out[] = "Error: {$text}"; throw new CommandStopped($text); }
+    }
 }
 
 namespace Cipi\Cache\Tests {
     use Cipi\Cache\Admin;
     use Cipi\Cache\Api;
+    use Cipi\Cache\Command;
     use Cipi\Cache\Health;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\NoCache;
@@ -306,6 +320,44 @@ namespace Cipi\Cache\Tests {
     $w['filters']['cipi_cache_post_pages'][] = fn (array $p, $post) => array_merge($p, ['/landing/']);
     $ok(in_array('/landing/', Rules::forPost($w['posts'][10]), true), 'cipi_cache_post_pages adds pages');
     $w['filters'] = [];
+
+    // What the two filters add, on a multisite: a bare path would be that path on every site.
+    $filters = [
+        'cipi_cache_post_pages' => fn (): array => Rules::forPost($w['posts'][10]),
+        'cipi_cache_term_pages' => fn (): array => Rules::forTerm($w['terms'][3]),
+    ];
+    foreach ($filters as $filter => $pagesOf) {
+        $added = function (array $more) use ($filter, $pagesOf, &$w): array {
+            $w['filters'] = [];
+            $w['notices'] = [];
+            $own = $pagesOf();
+            $w['filters'][$filter][] = fn (array $pages): array => array_merge($pages, $more);
+            $all = $pagesOf();
+            $w['filters'] = [];
+
+            return [array_slice($all, 0, count($own)) === $own, array_slice($all, count($own))];
+        };
+        $urls = ['https://shop.example.com/x/', 'http://BLOG.example.com/y/'];
+        $ok($added(['/calendar/*', '/a b/', ...$urls]) === [true, ['/calendar/*', '/a b/', ...$urls]] && $w['notices'] === [], "{$filter}, a single site: what it adds goes as it is");
+        $w['multisite'] = true;
+        $ok($added(['/calendar/*', ' /a b/?x=1']) === [true, ['https://blog.example.com/calendar/*', 'https://blog.example.com/a%20b/']] && $w['notices'] === [], '…on a multisite, a path is this site\'s, and the plugin\'s own pages are the same');
+        $ok($added($urls) === [true, $urls] && $w['notices'] === [], '…a whole URL goes as it is, one of another site too');
+        $w['home'] = 'https://example.com/team';
+        $ok($added(['/calendar/*', '/*', '/teams/', '/team/calendar/*', home_url('/x/'), 'https://example.com/']) === [true, ['https://example.com/team/calendar/*', 'https://example.com/team/x/', 'https://example.com/']], '…a site in a folder: a path outside it is left out, the main site\'s URL is not');
+        $ok(count($w['notices']) === 3 && str_starts_with($w['notices'][0], 'Not a page of this site: /calendar/*.') && str_contains($w['notices'][0], $filter), '…and a notice says which, and which filter added it');
+        $added(['/calendar/*', '/calendar/x/', '/calendar/*']);
+        $ok(count($w['notices']) === 1 && str_contains($w['notices'][0], ': /calendar/x/.'), '…once in a request: the same page again is not said again, another one is');
+        $w['home'] = 'https://example.com/shop';
+        $added(['/calendar/*']);
+        $ok(count($w['notices']) === 1 && str_contains($w['notices'][0], 'https://example.com/shop/'), '…and the same page is, when it is left out on another site');
+        $w['home'] = 'https://example.com';
+        $ok($added(['/team/x/']) === [true, ['https://example.com/team/x/']] && $w['notices'] === [], '…the main site: every path is under it, a folder of another site too');
+        $w['filters'][$filter][] = fn (array $pages): array => array_merge($pages, ['/*']);
+        $ok($pagesOf() === ['https://example.com/*'], '…/* is every page of this site, not of the network');
+        $w['filters'] = [];
+        $w['home'] = 'https://blog.example.com';
+        $w['multisite'] = false;
+    }
 
     $w['multisite'] = true;
     $ok(Rules::forPost($w['posts'][10])[0] === 'https://blog.example.com/hello-world/*' && Rules::path('https://blog.example.com/x/') === 'https://blog.example.com/x/', 'multisite: whole URLs, so another site of the app is not purged');
@@ -1028,6 +1080,134 @@ namespace Cipi\Cache\Tests {
     $ok(Api::onThisSite('/x/') === null && Api::onThisSite('/*') === null && Api::onThisSite('/shopping/') === null && Api::onThisSite('/shop*') === null, '…and nothing outside it: not the main site, not every site, not a site whose folder starts the same');
     $w['home'] = 'https://blog.example.com';
     $w['multisite'] = false;
+
+    // From code: cipi_cache_purge() and cipi_cache_purge_network(), as cipi-cache.php has them, purged at the end of the request.
+    require_once __DIR__ . '/../cipi-cache.php';
+    $w['options'][Settings::OPTION] = ['enabled' => true];
+    $w['actions'] = [];
+    $w['multisite'] = false;
+    $fromCode = function (callable $calls) use ($runner, $settings, $siteOf, &$ran, &$w): array {
+        $GLOBALS['cipi_cache_purger'] = new Purger('blog', $runner, $w['multisite'] ? $siteOf : null);
+        $w['actions'] = [];
+        (new Hooks($GLOBALS['cipi_cache_purger'], $settings))->register();
+        $ran = [];
+        $calls();
+        do_action('shutdown');
+        unset($GLOBALS['cipi_cache_purger']);
+
+        return array_map(static fn (array $argv): array => array_slice($argv, 4), $ran);
+    };
+    $ok($fromCode(fn () => cipi_cache_purge(['/landing/?a=1', '/events/*', 'https://www.example.com/x/', 'not a page'])) === [['/events/*', '/landing/', 'https://www.example.com/x/']] && $settings->log()[0]['reasons'] === ['cipi_cache_purge()'], 'cipi_cache_purge(), a single site: the paths and the URLs it names, as before');
+    $ok($fromCode(fn () => cipi_cache_purge('/*')) === [['/*']] && $fromCode(fn () => cipi_cache_purge(true)) === [[]], '…a path that is not in a list, and true: every page, as before');
+    $ok($fromCode(fn () => cipi_cache_purge_network(['/x/', 'https://www.example.com/x/'])) === [['/x/', 'https://www.example.com/x/']] && $fromCode(fn () => cipi_cache_purge_network(true)) === [[]], 'cipi_cache_purge_network(), a single site: the same as cipi_cache_purge()');
+    $w['multisite'] = true;
+    $ok($fromCode(fn () => cipi_cache_purge(['/landing/', 'http://BLOG.example.com/events/*'])) === [['https://blog.example.com/events/*', 'https://blog.example.com/landing/']], 'cipi_cache_purge() on a multisite: a path is this site\'s, on its host — not that path on every site');
+    $ok($fromCode(fn () => cipi_cache_purge('/*')) === [['https://blog.example.com/*']] && $fromCode(fn () => cipi_cache_purge(true)) === [['https://blog.example.com/*']], '…/* is every page of this site, as true is');
+    $ok($fromCode(fn () => cipi_cache_purge(['https://shop.example.com/*', '/landing/'])) === [['https://blog.example.com/landing/']] && $fromCode(fn () => cipi_cache_purge('https://shop.example.com/x/')) === [], '…a page of another site is left out, and the rest is purged');
+    $w['notices'] = [];
+    $fromCode(fn () => cipi_cache_purge(['https://shop.example.com/n/', '/landing/', '', 'not a page']));
+    $ok(count($w['notices']) === 1 && str_starts_with($w['notices'][0], 'cipi_cache_purge(): Not a page of this site: https://shop.example.com/n/.') && str_contains($w['notices'][0], 'cipi_cache_purge_network()'), '…with a notice that says which, and what to call; none for what is not a page');
+    $w['notices'] = [];
+    $fromCode(function (): void {
+        cipi_cache_purge(['https://shop.example.com/n/', 'https://shop.example.com/m/']);
+        cipi_cache_purge('https://shop.example.com/m/');
+    });
+    $ok(count($w['notices']) === 1 && str_contains($w['notices'][0], ': https://shop.example.com/m/.'), '…once in a request for the same page; another page has its own');
+    $ok($fromCode(function () use (&$w): void {
+        cipi_cache_purge('/a/');
+        $w['home'] = 'https://shop.example.com';           // switch_to_blog()
+        cipi_cache_purge(['/b/', 'https://shop.example.com/c/']);
+        $w['home'] = 'https://blog.example.com';           // restore_current_blog(), before the end of the request
+    }) === [['https://blog.example.com/a/', 'https://shop.example.com/b/', 'https://shop.example.com/c/']], '…after switch_to_blog(): the site WordPress is on when it is called, not at the end of the request');
+    $w['home'] = 'https://example.com/team';
+    $ok($fromCode(fn () => cipi_cache_purge(['/team/x/', '/x/', '/*', '/teams/', 'https://example.com/*', home_url('/y/')])) === [['https://example.com/team/x/', 'https://example.com/team/y/']], '…a site in a folder: the pages under its folder only; home_url() names them');
+    $w['home'] = 'https://blog.example.com';
+    $ok($fromCode(function (): void {
+        add_action('my_import_done', 'cipi_cache_purge', 10, 2);
+        do_action('my_import_done', ['/landing/'], true);
+        do_action('my_import_done', '', null);
+    }) === [['https://blog.example.com/landing/']], '…called by a hook with more arguments: only the first counts, and an empty one is nothing');
+    $ok($fromCode(fn () => cipi_cache_purge_network(['/landing/', 'https://shop.example.com/x/'])) === [['/landing/', 'https://shop.example.com/x/']], 'cipi_cache_purge_network(): that path on every domain of the network, and a URL of any site');
+    $ok($fromCode(fn () => cipi_cache_purge_network('/*')) === [['/*']] && $fromCode(fn () => cipi_cache_purge_network(true)) === [[]] && $settings->log()[0]['everything'] === true, '…every page of every site');
+    $ok($fromCode(fn () => cipi_cache_purge_network('')) === [], '…and nothing for an empty page');
+    $GLOBALS['cipi_cache_purger'] = null;
+    cipi_cache_purge('/x/');
+    cipi_cache_purge_network(true);
+    $ok(true, 'before the plugin is loaded, both do nothing');
+
+    // The same from the shell: [exit code, what it prints, the pages each command to Cipi names, what is left for the end of the request].
+    $cli = function (array $args, array $assoc = []) use ($runner, $settings, $siteOf, &$ran, &$w): array {
+        $purger = new Purger('blog', $runner, $w['multisite'] ? $siteOf : null);
+        $ran = [];
+        \WP_CLI::$out = [];
+        $code = 0;
+        try {
+            (new Command($purger, $settings))->purge($args, $assoc);
+        } catch (\CommandStopped) {
+            $code = 1;
+        }
+
+        return [$code, \WP_CLI::$out, array_map(static fn (array $argv): array => array_slice($argv, 4), $ran), $purger->pages()];
+    };
+    $w['multisite'] = false;
+    $said = fn (int $pages): string => "Success: Page cache of 'blog': 7 file(s) purged for {$pages} page(s)";
+    $ok($cli(['/hello-world/?a=1', '/category/news/*']) === [0, ['  /category/news/*', '  /hello-world/', $said(2)], [['/category/news/*', '/hello-world/']], []], 'wp cipi-cache purge, a single site: the paths, the same command and the same lines as before');
+    $ok($cli(['https://www.example.com/x/', '/*']) === [0, ['  /*', '  https://www.example.com/x/', $said(2)], [['/*', 'https://www.example.com/x/']], []], '…a URL and /* too');
+    $whole = [0, [$said(0)], [[]], []];
+    $ok($cli([], ['all' => true]) === $whole && $cli([], ['network' => true]) === $whole && $cli(['/x/'], ['network' => true]) === $whole && $cli(['/x/'], ['all' => true]) === $whole, '…--all and --network: every page, with or without a path, as before');
+    $r = $cli([], ['post' => '10']);
+    $ok($r[0] === 0 && in_array('  /hello-world/*', $r[1], true) && in_array('/hello-world/*', $r[2][0], true), '…--post: the pages of the post');
+    $ok($cli(['/x/'], ['all' => false])[2] === [['/x/']] && $cli(['/x/'], ['network' => false])[2] === [['/x/']], '…--no-all and --no-network are not --all and --network');
+    $notAPage = [1, ['Error: Not a page: nope — a path (/x/), a prefix (/x/*) or a URL of the site'], [], []];
+    $noPost = [1, ['Error: No post 999'], [], []];
+    // The purger the command was given, at the end of the request: is anything left to purge?
+    $left = function (array $args, array $assoc) use ($runner, $settings, $siteOf, &$w): bool {
+        $purger = new Purger('blog', $runner, $w['multisite'] ? $siteOf : null);
+        try {
+            (new Command($purger, $settings))->purge($args, $assoc);
+        } catch (\CommandStopped) {
+        }
+
+        return $purger->pending();
+    };
+    $wrong = [
+        [['/a/', 'nope'], [], $notAPage],
+        [['nope'], ['all' => true], $notAPage],
+        [['/a/', 'nope'], ['network' => true], $notAPage],
+        [['nope'], ['post' => '10'], $notAPage],
+        [['/a/'], ['post' => '999'], $noPost],
+        [[], ['post' => '999', 'all' => true], $noPost],
+        [[], ['post' => '999', 'network' => true], $noPost],
+        [['nope'], ['post' => '999'], $noPost],
+    ];
+    foreach ([false, true] as $multisite) {
+        $w['multisite'] = $multisite;
+        $bad = array_filter($wrong, fn (array $c): bool => $cli($c[0], $c[1]) !== $c[2] || $left($c[0], $c[1]));
+        $ok($bad === [], ($multisite ? '…on a multisite too' : '…a page that is not one, or a post that does not exist, with others, --all or --network: the same error, and nothing is purged, then or at the end of the request'));
+    }
+    $w['multisite'] = false;
+    $nothing = [1, ['Error: Nothing to purge: name a page, --post=<id>, --all or --network'], [], []];
+    $ok($cli([]) === $nothing && $cli(['hello'])[1] === ['Error: Not a page: hello — a path (/x/), a prefix (/x/*) or a URL of the site'], '…no page, or not a page: the same errors');
+    $w['multisite'] = true;
+    $ok($cli(['/hello-world/', 'http://BLOG.example.com/events/*']) === [0, ['  https://blog.example.com/events/*', '  https://blog.example.com/hello-world/', $said(2)], [['https://blog.example.com/events/*', 'https://blog.example.com/hello-world/']], []], 'wp cipi-cache purge on a multisite: a path is this site\'s (--url), on its host, and the output says so');
+    $ok($cli(['/*'])[2] === [['https://blog.example.com/*']] && $cli([], ['all' => true])[2] === [['https://blog.example.com/*']], '…/* is every page of this site, as --all is');
+    $before = count($settings->log());
+    foreach ([['https://shop.example.com/x/'], ['/a/', 'https://shop.example.com/x/']] as $args) {
+        $r = $cli($args);
+        $ok($r[0] === 1 && count($r[1]) === 1 && str_starts_with($r[1][0], 'Error: Not a page of this site: https://shop.example.com/x/.') && str_contains($r[1][0], 'under https://blog.example.com/.') && str_contains($r[1][0], '--url') && str_contains($r[1][0], '--network') && $r[2] === [] && $r[3] === [] && count($settings->log()) === $before, '…a page of another site is an error that says what to do' . (count($args) > 1 ? ', and the page before it is not purged either, then or at the end of the request' : ''));
+    }
+    $ok($cli(['https://shop.example.com/x/'], ['all' => true])[2] === [], '…with --all too: refused before anything is purged');
+    $ok($cli([]) === $nothing, '…no page: the error it was, not every page of the site');
+    $ok($cli(['/hello-world/', 'https://shop.example.com/x/'], ['network' => true]) === [0, ['  /hello-world/', '  https://shop.example.com/x/', $said(2)], [['/hello-world/', 'https://shop.example.com/x/']], []] && $settings->log()[0]['reasons'] === ['wp cipi-cache purge --network'], '…--network with a page: that path on every domain, a URL of any site, and not every page');
+    $ok($cli([], ['network' => true]) === $whole && $cli(['/x/'], ['network' => true, 'all' => true]) === $whole && $cli([], ['network' => true, 'post' => '10']) === $whole && $cli(['/x/'], ['network' => true, 'post' => '10']) === $whole, '…--network alone, with --all or with --post: every page of every site, as before');
+    $ok($cli(['/x/'], ['network' => false])[2] === [['https://blog.example.com/x/']], '…--no-network is not --network');
+    $ok($cli(['/x/'], ['network' => true, 'all' => false])[2] === [['/x/']], '…nor is --no-all --all: with --network and a page, that page');
+    $w['home'] = 'https://example.com/team';
+    $ok($cli(['/team/x/'])[2] === [['https://example.com/team/x/']] && $cli(['/x/'])[0] === 1 && $cli(['/*'])[0] === 1 && $cli(['https://example.com/teams/'])[0] === 1 && $ran === [], '…a site in a folder: the pages under its folder, and nothing outside it');
+    $w['home'] = 'https://blog.example.com';
+    $w['multisite'] = false;
+    $w['actions'] = [];
+    $w['options'][Settings::OPTION] = [];
 
     // The toolbar's Purge this page (and the lists' Purge from cache): a link to admin-post.php,
     // with the page in `target`. The notice is shown on the next page of wp-admin, as a purge's result is.
