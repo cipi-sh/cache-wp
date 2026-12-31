@@ -201,6 +201,10 @@ final class ObjectCache
             // Cipi's lines are for Redis Object Cache.
             return $row("{$value}: it does not read Cipi's lines", $off, '', true);
         }
+        if ($this->cipi && $this->own) {
+            // Connected or not: whichever is read first counts, and it can be the site's own.
+            return $row("{$value}: {$config} has WP_REDIS_* lines of its own beside Cipi's", '', "Remove those: with them, WordPress can be on another Redis than the app's own", true);
+        }
         if ($unread) {
             // Connected or not, it is not to the app's own Valkey.
             return $row("{$value}: the project does not read Cipi's lines yet", $object, $wire, true);
