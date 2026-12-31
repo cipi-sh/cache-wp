@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**The feed at `/feed`, without a slash at its end.** Where permalinks have no slash at their end, the feed is at `/feed`, and it was never purged: new posts reached it only when the page expired. It is now, and so are `/comments/feed` and, where posts have their address under an archive (`/2026/12/31/hello/`), the feed of that archive (`/2026/feed`). The old names nothing links to (`/rss2`, `/atom`) still wait until they expire.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
