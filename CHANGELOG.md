@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**WP-CLI run as root said *Success* and purged nothing.** The app is the user PHP runs as, and `wp cipi-cache purge --all --allow-root` asked Cipi for an app called `root`: its cache is off, Cipi answered, and that was taken for a purge. Posts saved that way purged nothing either. As root, the app is now the user WordPress's folder belongs to. When that is root as well, the command fails and says what to do: run it as the app's user, or define `CIPI_CACHE_APP`. A user that cannot be an app (`www-data`) gets that advice too.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
