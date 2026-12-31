@@ -179,6 +179,8 @@ final class Admin
             'canRun' => Purger::canRun(),
             'command' => 'sudo ' . Purger::HELPER . ' ' . $app . ' <page>…',
             'settings' => $this->settings->all(),
+            // Of "Also purge, every time": saved, and never purged on this site, each with why.
+            'neverPurged' => Settings::neverPurged($this->settings->alwaysPurge()),
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
             'cache' => $status->rows($app),

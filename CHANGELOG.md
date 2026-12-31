@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**A save that sends only some settings keeps the others.** `{"cipi_cache": {"mode": "all"}}` through `/wp/v2/settings`, or the same from `update_option()` or `wp option update`, also turned purging off and emptied *Also purge, every time*. A setting left out now keeps its saved value; *Also purge, every time* sent empty is emptied. The groups of *Purge every page when these change* are kept one by one. The Cipi Cache page sends every setting and works as before.
+
+- If a script left a setting out to reset it, send the value it should have now: `wp option patch update cipi_cache always ''`, `wp option patch update cipi_cache mode smart`. For the same reason `wp option patch delete cipi_cache always` leaves the value as it is. `wp option delete cipi_cache` still puts every setting back to its default.
+
+**"Also purge, every time" says which lines are not saved, and which are never purged.** A line that is not a path or a full URL (`shop`, `www.example.com/shop/`), and any page past the 50th, disappeared from the box on save with "Settings saved". The other lines are saved as before, and the Settings tab lists the rest under the box, with why.
+
+- A line can also be saved and never purged: on a multisite, a page of another site, or a path outside the folder of a site in a folder (`/landing/` for `/shop/landing/`); on a single site, every page of another domain (`https://old.example.com/*`). What is purged does not change and the lines stay saved, but the tab now says which they are, and why, also for those saved before.
+- A save through `/wp/v2/settings` that sends `always` answers with both, in `cipi_cache_not_saved` and `cipi_cache_never_purged`, each with `line` and `why`, beside `cipi_cache`.
+- `update_option()` and `wp option update` save the good lines and still say nothing of the others.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

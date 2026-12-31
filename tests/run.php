@@ -145,7 +145,7 @@ namespace {
     function get_post_ancestors($post): array { return $post->post_parent ? [$post->post_parent] : []; }
     function wc_get_page_id(string $p): int { return $p === 'shop' ? 50 : -1; }
     function apply_filters(string $hook, $value, ...$args) { foreach ($GLOBALS['wp']['filters'][$hook] ?? [] as $cb) { $value = $cb($value, ...$args); } return $value; }
-    function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; }
+    function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; $GLOBALS['wp']['filter_args'][$hook][] = $n; }
     function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; }
     function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
     function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
@@ -158,8 +158,10 @@ namespace {
     }
     final class WP_REST_Request
     {
-        public function __construct(private array $params = []) {}
+        public function __construct(private array $params = [], private string $method = 'POST', private string $route = '') {}
         public function get_param(string $key) { return $this->params[$key] ?? null; }
+        public function get_method(): string { return $this->method; }
+        public function get_route(): string { return $this->route; }
     }
     function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
     function esc_html(string $t): string { return htmlspecialchars($t, ENT_QUOTES); }
@@ -816,7 +818,7 @@ namespace Cipi\Cache\Tests {
     };
     $ok($always(['/landing/', 'https://blog.example.com/events/*']) === ['https://blog.example.com/events/*', 'https://blog.example.com/landing/'], 'pages to purge every time, on a multisite: on this site');
     $ok($always(['/*']) === ['https://blog.example.com/*'], '…every page: of this site, not of the network');
-    $ok($always(['https://shop.example.com/*', 'https://shop.example.com/x/']) === [], '…of another site: left out');
+    $ok($always(['https://shop.example.com/*', 'https://shop.example.com/x/']) === [], '…of another site: nothing');
     $w['home'] = 'https://example.com/team';
     $ok($always(['/*', '/about/', '/team/about/']) === ['https://example.com/team/about/'], '…a site in a sub-folder: the pages under its folder only');
     $w['home'] = 'https://blog.example.com';
@@ -938,7 +940,7 @@ namespace Cipi\Cache\Tests {
     $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
     $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the settings from the REST API: the pages as a list, cleaned the same way');
     $ok(Settings::sanitize(['always' => "/a/\n/b/"])['always'] === ['/a/', '/b/'], '…or as lines of text, as before');
-    $ok(Settings::sanitize(null) === ['enabled' => false, 'mode' => 'smart', 'always' => [], 'site_wide' => Settings::groups(null)], 'nothing sent: a valid option, not an error');
+    $ok(Settings::sanitize(null) === Settings::defaults(), 'nothing sent, on a site that never saved: the defaults, not an error');
     $all = array_fill_keys(['menus', 'widgets', 'theme', 'templates', 'settings', 'updates', 'translations', 'plugins'], true);
     $ok(Settings::groups(null) === $all && array_keys(Settings::SITE_WIDE) === array_keys($all) && Settings::defaults()['site_wide'] === $all, 'what is on every page, in groups: all on for a site that never chose');
     $ok(Settings::sanitize(['site_wide' => ['translations' => false, 'menus' => '0', 'widgets' => 1, 'unknown' => false]])['site_wide'] === array_merge($all, ['menus' => false, 'translations' => false])
@@ -946,6 +948,85 @@ namespace Cipi\Cache\Tests {
     $schema = Settings::schema()['properties']['site_wide'];
     $ok($schema['type'] === 'object' && array_keys($schema['properties']) === array_keys($all) && $schema['additionalProperties'] === false && $schema['properties']['menus'] === ['type' => 'boolean'], '…and the REST schema takes each group as a boolean, nothing else');
     $ok(Settings::schema()['properties']['mode']['enum'] === ['smart', 'all'] && Settings::schema()['additionalProperties'] === false, 'the REST schema takes the modes it knows, nothing else');
+
+    // A save that names only some settings (REST, update_option, WP-CLI) changes those, and keeps the rest.
+    $saved = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/', '/events/*'], 'site_wide' => array_merge($all, ['menus' => false])];
+    $w['options'][Settings::OPTION] = $saved;
+    $ok(Settings::sanitize(['mode' => 'smart']) === array_merge($saved, ['mode' => 'smart']), 'the mode alone: purging stays on, "Also purge" and the groups as they were');
+    $ok(Settings::sanitize(['enabled' => false]) === array_merge($saved, ['enabled' => false]), 'purging off alone: the mode, "Also purge" and the groups kept');
+    $ok(Settings::sanitize(['always' => ['/shop/']]) === array_merge($saved, ['always' => ['/shop/']]), '"Also purge" alone: the rest kept');
+    $ok(Settings::sanitize([]) === $saved && Settings::sanitize(null) === $saved && Settings::sanitize('all') === $saved && Settings::sanitize(false) === $saved, 'nothing named, or not settings at all: nothing changes');
+    $ok(Settings::sanitize(['always' => []])['always'] === [] && Settings::sanitize(['always' => ''])['always'] === [] && Settings::sanitize(['always' => null])['always'] === [], '"Also purge" sent empty: emptied');
+    $ok(Settings::sanitize(['enabled' => ''])['enabled'] === false && Settings::sanitize(['enabled' => null])['enabled'] === false, 'enabled sent empty: off');
+    $ok(Settings::sanitize(['mode' => 'weird'])['mode'] === 'all' && Settings::sanitize(['mode' => ''])['mode'] === 'all', 'a mode it does not know: the saved one stays');
+    $ok(Settings::sanitize(['site_wide' => ['widgets' => false]])['site_wide'] === array_merge($all, ['menus' => false, 'widgets' => false]), 'one group alone: the others as saved');
+    $ok(Settings::sanitize(['site_wide' => ['menus' => true]])['site_wide'] === $all, '…and a group named on is on again');
+    $ok(Settings::sanitize(['site_wide' => []])['site_wide'] === $saved['site_wide'] && Settings::sanitize(['site_wide' => 'x'])['site_wide'] === $saved['site_wide'], 'no group named: the groups as saved');
+    // Written past sanitize() (the plugin off, the database by hand): read as it would have been saved.
+    $w['options'][Settings::OPTION] = ['always' => "/a/\n/b/"];
+    $ok((new Settings())->alwaysPurge() === ['/a/', '/b/'] && Settings::sanitize(['mode' => 'all'])['always'] === ['/a/', '/b/'], '"Also purge" saved as lines of text: the mode alone keeps the two pages, not one made of both');
+    $w['options'][Settings::OPTION] = ['always' => ['shop', '/a/', ['/q/'], new \stdClass()]];
+    $ok(Settings::sanitize(['mode' => 'all'])['always'] === ['/a/'] && Settings::sanitize(['always' => ['/c/']])['always'] === ['/c/'], '…or as a list with things that are not pages: the page kept, and a save repairs it');
+    $w['options'][Settings::OPTION] = $saved;
+    $ok(Settings::sanitize(['always' => new \stdClass()])['always'] === [], '"Also purge" sent as an object: no page, not an error');
+    $once = Settings::sanitize(['mode' => 'smart']);
+    $w['options'][Settings::OPTION] = [];
+    $ok(Settings::sanitize($once) === $once, 'sanitized again when the option is created: the same');
+    $ok(Settings::sanitize(['mode' => 'all']) === array_merge(Settings::defaults(), ['mode' => 'all']), 'the first save of a site, the mode alone: purging on, as by default');
+
+    // "Also purge": a line that is not kept is said, with why — not dropped in silence.
+    $notPage = 'not a path: start it with a slash (/shop/), or type the full URL (https://…)';
+    $lines = Settings::lines("/a/\n\n  shop  \nwww.example.com/x/\n/a/\n /b/* \n");
+    $ok($lines['kept'] === ['/a/', '/b/*'] && $lines['not_saved'] === [['line' => 'shop', 'why' => $notPage], ['line' => 'www.example.com/x/', 'why' => $notPage]], 'lines that are not pages: not saved and said, trimmed; empty lines and a line typed twice are not');
+    $many = array_map(static fn (int $i): string => "/p{$i}/", range(1, 52));
+    $lines = Settings::lines(array_merge($many, ['/p1/', '/p52/']));
+    $ok($lines['kept'] === array_slice($many, 0, 50) && array_column($lines['not_saved'], 'line') === ['/p51/', '/p52/'] && str_starts_with($lines['not_saved'][0]['why'], 'only 50 pages are kept'), 'past 50 pages: each one not saved is said, once; a repeat of a kept one is not');
+    $ok(Settings::lines(['nope', 'nope'])['not_saved'] === [['line' => 'nope', 'why' => $notPage]] && Settings::lines(null) === ['kept' => [], 'not_saved' => []], '…a bad line typed twice is said once; no lines, nothing to say');
+    $why = array_column(Settings::lines(['https://exämple.com/x/', '/' . str_repeat('a', 2100)])['not_saved'], 'why');
+    $ok($why === ['not an address Cipi can purge: type its path alone (/shop/)', 'too long for a path'], 'a full URL or a path that cannot be purged: not told it is not one');
+    $ok(Settings::sanitize(['always' => ['/a/', 'shop']])['always'] === ['/a/'], '…and the good lines are saved, the bad ones do not stop them');
+
+    // Saved, and never purged on this site: kept, and said. What the purge does with each is the measure.
+    $never = static fn (array $pages): array => array_column(Settings::neverPurged($pages), 'line');
+    $ok($never(['/a/', '/*', 'https://old.example.org/x/', 'https://www.blog.example.com/*', 'https://old.example.org/*']) === ['https://old.example.org/*'], 'a single site: every page of another domain is never purged; a page of one is, as its path');
+    $w['multisite'] = true;
+    $ok($never(['/a/', '/*', 'https://blog.example.com/x/', 'https://shop.example.com/x/']) === ['https://shop.example.com/x/'], 'a multisite: a page of another site is never purged');
+    $w['home'] = 'https://example.com/shop';
+    $typed = ['/landing/', '/shop/landing/', 'https://example.com/shop/x/', 'https://example.com/x/'];
+    $ok(Settings::neverPurged($typed) === array_map(static fn (string $line): array => ['line' => $line, 'why' => 'not a page of this site, whose pages are under https://example.com/shop/'], ['/landing/', 'https://example.com/x/']), '…of a site in a folder: a path outside the folder too, with where its pages are');
+    $ok(Settings::sanitize(['always' => $typed])['always'] === $typed, '…and a save keeps them: a site that changes address, or a copy of it, does not lose its pages');
+    defined('CIPI_CACHE_VERSION') || define('CIPI_CACHE_VERSION', '0.0.0');
+    $w['options'][Settings::OPTION] = ['always' => $typed];
+    $ok(array_column((new Admin(new Purger('blog', $runner), $settings))->boot()['neverPurged'], 'line') === ['/landing/', 'https://example.com/x/'], '…those saved before are said when the page opens, without a save');
+    $w['options'][Settings::OPTION] = [];
+
+
+    // The answer of /wp/v2/settings says them, beside the settings.
+    $api = new Api(new Purger('blog', $runner), $settings);
+    $w['filters']['rest_request_after_callbacks'] = $w['filter_args']['rest_request_after_callbacks'] = [];
+    $api->register();
+    $ok(count($w['filters']['rest_request_after_callbacks']) === 1 && $w['filter_args']['rest_request_after_callbacks'] === [3], 'the plugin reads the answer of the REST API, and asks for the request with it: without, every request of the site would fail');
+    $answer = ['title' => 'Test', 'cipi_cache' => ['always' => ['/a/', '/shop/a/']]];
+    $sent = ['cipi_cache' => ['always' => ['/a/', 'shop', '/shop/a/']]];
+    $idle = ['line' => '/a/', 'why' => 'not a page of this site, whose pages are under https://example.com/shop/'];
+    $said = $api->saved($answer, [], new \WP_REST_Request($sent, 'POST', '/wp/v2/settings'));
+    $ok($said === $answer + ['cipi_cache_not_saved' => [['line' => 'shop', 'why' => $notPage]], 'cipi_cache_never_purged' => [$idle]], 'a save with a line that is not kept and one never purged: the answer is as before, plus each and why');
+    $w['home'] = 'https://blog.example.com';
+    $w['multisite'] = false;
+    $said = $api->saved($answer, [], new \WP_REST_Request($sent, 'POST', '/wp/v2/settings'));
+    $ok($said === $answer + ['cipi_cache_not_saved' => [['line' => 'shop', 'why' => $notPage]]], '…one that is not kept alone: that field alone');
+    $ok($api->saved($answer, [], new \WP_REST_Request($sent, 'PUT', '/wp/v2/settings')) === $said && $api->saved($answer, [], new \WP_REST_Request($sent, 'PATCH', '/wp/v2/settings')) === $said, '…with PUT and PATCH too');
+    $untouched = [
+        [$sent, 'GET', '/wp/v2/settings'],
+        [$sent, 'POST', '/wp/v2/posts'],
+        [['cipi_cache' => ['always' => ['/a/']]], 'POST', '/wp/v2/settings'],
+        [['cipi_cache' => ['mode' => 'all']], 'POST', '/wp/v2/settings'],
+        [['cipi_cache' => null], 'POST', '/wp/v2/settings'],
+        [['title' => 'x'], 'POST', '/wp/v2/settings'],
+    ];
+    $ok(array_filter($untouched, static fn (array $r): bool => $api->saved($answer, [], new \WP_REST_Request(...$r)) !== $answer) === [], 'nothing to say, another setting, another route or a read: the answer as it was');
+    $error = new \WP_Error('rest_invalid_param');
+    $ok($api->saved($error, [], new \WP_REST_Request($sent, 'POST', '/wp/v2/settings')) === $error, 'a save refused: the error as it was');
 
     $ok(Admin::checked(['ok' => true, 'output' => "Page cache of 'blog': 0 file(s) purged"], 'blog')['state'] === 'ok', 'a check: Cipi answers');
     $off = Admin::checked(['ok' => true, 'output' => "The page cache of 'blog' is off"], 'blog');

@@ -10,9 +10,10 @@ import {
 	ToggleControl,
 } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
-import { useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { store as noticesStore } from '@wordpress/notices';
 
+import AlwaysNotices from './AlwaysNotices';
 import UnsavedBar from './UnsavedBar';
 
 const linesOf = ( text ) =>
@@ -25,20 +26,28 @@ const same = ( a, b ) => JSON.stringify( a ) === JSON.stringify( b );
 
 /**
  * The settings, saved through WordPress's own /wp/v2/settings: the server
- * cleans the pages, and what it kept is shown back. A change brings up the
- * bar that saves it or undoes it (UnsavedBar).
+ * cleans the pages, what it kept is shown back, and the lines it did not keep,
+ * or that are never purged on this site, are listed under the box, with why. A
+ * change brings up the bar that saves it or undoes it (UnsavedBar).
  *
- * @param {Object}     props
- * @param {Object}     props.saved   the settings as stored: { enabled, mode, always, site_wide }
- * @param {Array}      props.groups  what is on every page, by group: [ id, label ] each
- * @param {() => void} props.onSaved
+ * @param {Object}                                   props
+ * @param {Object}                                   props.saved       the settings as stored: { enabled, mode, always, site_wide }
+ * @param {Array}                                    props.neverPurged the pages of `always` never purged on this site: { line, why } each
+ * @param {Array}                                    props.groups      what is on every page, by group: [ id, label ] each
+ * @param {(settings: Object, never: Array) => void} props.onSaved     takes the settings as stored, and what of them is never purged
  */
-export default function Settings( { saved, groups, onSaved } ) {
+export default function Settings( { saved, neverPurged, groups, onSaved } ) {
 	const [ enabled, setEnabled ] = useState( saved.enabled );
 	const [ mode, setMode ] = useState( saved.mode );
 	const [ always, setAlways ] = useState( saved.always.join( '\n' ) );
 	const [ siteWide, setSiteWide ] = useState( saved.site_wide );
 	const [ saving, setSaving ] = useState( false );
+	// The lines of "Also purge" the last save did not keep: { line, why } each.
+	const [ notSaved, setNotSaved ] = useState( [] );
+	const alwaysBox = useRef();
+	const alwaysNotices = useRef();
+	// The save said something new about those lines.
+	const news = useRef( false );
 	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
 	const value = {
 		enabled,
@@ -55,8 +64,20 @@ export default function Settings( { saved, groups, onSaved } ) {
 		setSiteWide( saved.site_wide );
 	};
 
+	// Brought into view, if they are not. Last, once the save is over: what
+	// moves the focus then has moved it.
+	useEffect( () => {
+		if ( ! saving && news.current ) {
+			news.current = false;
+			alwaysNotices.current?.firstElementChild?.scrollIntoView( {
+				block: 'nearest',
+			} );
+		}
+	}, [ saving ] );
+
 	const save = () => {
 		removeAllNotices();
+		setNotSaved( [] );
 		setSaving( true );
 		apiFetch( {
 			path: '/wp/v2/settings',
@@ -67,10 +88,19 @@ export default function Settings( { saved, groups, onSaved } ) {
 				const stored = res.cipi_cache;
 				setAlways( stored.always.join( '\n' ) );
 				setSiteWide( stored.site_wide );
-				onSaved( stored );
-				createNotice( 'success', 'Settings saved.', {
-					type: 'snackbar',
-				} );
+				const lost = res.cipi_cache_not_saved || [];
+				const idle = res.cipi_cache_never_purged || [];
+				news.current =
+					lost.length > 0 ||
+					( idle.length > 0 && ! same( idle, neverPurged ) );
+				setNotSaved( lost );
+				onSaved( stored, idle );
+				// The notice of the lines not saved says that the rest is.
+				if ( lost.length === 0 ) {
+					createNotice( 'success', 'Settings saved.', {
+						type: 'snackbar',
+					} );
+				}
 			} )
 			.catch( ( err ) =>
 				createNotice(
@@ -120,14 +150,16 @@ export default function Settings( { saved, groups, onSaved } ) {
 				/>
 				<TextareaControl
 					__nextHasNoMarginBottom
+					ref={ alwaysBox }
 					className="cipi-always"
 					label={ 'Also purge, every time' }
 					help={
 						<>
-							One per line: a path (<code>/shop/</code>), every
-							page under one (<code>/events/*</code>). For pages
-							that show content from elsewhere — a block of latest
-							posts on a landing page.
+							One per line, up to 50: a path (<code>/shop/</code>
+							), every page under one (<code>/events/*</code>), or
+							a full URL. For pages that show content from
+							elsewhere — a block of latest posts on a landing
+							page.
 						</>
 					}
 					placeholder={ '/shop/\n/events/*' }
@@ -135,6 +167,19 @@ export default function Settings( { saved, groups, onSaved } ) {
 					value={ always }
 					onChange={ setAlways }
 				/>
+				{ notSaved.length + neverPurged.length > 0 && (
+					<div className="cipi-always-notices" ref={ alwaysNotices }>
+						<AlwaysNotices
+							notSaved={ notSaved }
+							neverPurged={ neverPurged }
+							onClose={ () => {
+								setNotSaved( [] );
+								// The button closed is gone: to the box, where the lines are typed again.
+								alwaysBox.current?.focus();
+							} }
+						/>
+					</div>
+				) }
 				{ mode === 'smart' && (
 					<BaseControl
 						__nextHasNoMarginBottom

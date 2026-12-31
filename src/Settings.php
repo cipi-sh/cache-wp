@@ -26,6 +26,9 @@ final class Settings
 
     public const LOG_SIZE = 20;
 
+    /** The pages of "Also purge, every time" kept at most: each goes to Cipi with every change. */
+    public const ALWAYS_MAX = 50;
+
     /**
      * The changes that are on every page, by group, as the settings page names
      * them. Each purges every page unless its group is turned off: a site where
@@ -53,7 +56,7 @@ final class Settings
         return [
             'enabled' => (bool) ($stored['enabled'] ?? true),
             'mode' => in_array($stored['mode'] ?? '', [self::MODE_SMART, self::MODE_ALL], true) ? $stored['mode'] : self::MODE_SMART,
-            'always' => array_values(array_filter(array_map('strval', (array) ($stored['always'] ?? [])))),
+            'always' => self::lines($stored['always'] ?? [])['kept'],
             'site_wide' => self::groups($stored['site_wide'] ?? null),
         ];
     }
@@ -132,29 +135,87 @@ final class Settings
     }
 
     /**
+     * The option as it is saved. A setting left out keeps its saved value:
+     * `{"mode": "all"}` through the REST API, `update_option()` or WP-CLI
+     * changes the mode and nothing else. `always` sent empty is emptied.
+     *
      * @param  mixed  $input  from the settings page: `always` as a list, or as lines of text
      * @return array{enabled: bool, mode: string, always: list<string>, site_wide: array<string, bool>}
      */
     public static function sanitize($input): array
     {
+        // Read, never written here: WordPress sanitizes before it saves, so this is still what was saved.
+        $saved = (new self())->all();
+        // Not the settings at all (null, a string): no setting is named, none changes.
         $input = is_array($input) ? $input : [];
-        $lines = $input['always'] ?? [];
-        $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', (string) $lines) ?: []);
-        $always = [];
-        foreach ($lines as $line) {
-            $page = Purger::normalize($line);
-            if ($page !== null && ! in_array($page, $always, true) && count($always) < 50) {
-                $always[] = $page;
-            }
-        }
+        $groups = is_array($input['site_wide'] ?? null) ? $input['site_wide'] : [];
 
         return [
-            'enabled' => ! empty($input['enabled']),
-            'mode' => ($input['mode'] ?? '') === self::MODE_ALL ? self::MODE_ALL : self::MODE_SMART,
-            'always' => $always,
-            // Left out (a request from before the groups, or one that sends the others only): on.
-            'site_wide' => self::groups($input['site_wide'] ?? null),
+            'enabled' => array_key_exists('enabled', $input) ? ! empty($input['enabled']) : $saved['enabled'],
+            'mode' => in_array($input['mode'] ?? '', [self::MODE_SMART, self::MODE_ALL], true) ? $input['mode'] : $saved['mode'],
+            'always' => array_key_exists('always', $input) ? self::lines($input['always'])['kept'] : $saved['always'],
+            'site_wide' => self::groups($groups + $saved['site_wide']),
         ];
+    }
+
+    /**
+     * The lines of "Also purge, every time": those kept, each a page, once, up
+     * to ALWAYS_MAX, and those not, each with why. An empty line and a page
+     * typed twice are neither: nothing of them is lost. Read this way too, not
+     * only saved: an option written past sanitize() (the plugin off, a database
+     * edited by hand) can hold lines of text, which a save that leaves them out
+     * would keep as one page.
+     *
+     * @param  mixed  $lines  a list, or lines of text
+     * @return array{kept: list<string>, not_saved: list<array{line: string, why: string}>}
+     */
+    public static function lines($lines): array
+    {
+        $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', is_scalar($lines) ? (string) $lines : '') ?: []);
+        $kept = [];
+        $notSaved = [];
+        foreach ($lines as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            $page = Purger::normalize($line);
+            if ($page !== null && in_array($page, $kept, true)) {
+                continue;
+            }
+            if ($page !== null && count($kept) < self::ALWAYS_MAX) {
+                $kept[] = $page;
+
+                continue;
+            }
+            // By line, so one typed twice is said once.
+            $notSaved[$line] = ['line' => $line, 'why' => match (true) {
+                $page !== null => 'only ' . self::ALWAYS_MAX . ' pages are kept: /events/* counts as one, for every page under it',
+                $line[0] === '/' => 'too long for a path',
+                // A name with accents, a port that is not one: what follows it may be fine.
+                (bool) preg_match('#^https?://#i', $line) => 'not an address Cipi can purge: type its path alone (/shop/)',
+                default => 'not a path: start it with a slash (/shop/), or type the full URL (https://…)',
+            }];
+        }
+
+        return ['kept' => $kept, 'not_saved' => array_values($notSaved)];
+    }
+
+    /**
+     * Which of these pages are saved and yet never purged on this site, each
+     * with why. They stay: the site they are for can be this one again. A copy
+     * of a site for trying things has the addresses of the original, a site can
+     * change address and change back, and a save must not lose them meanwhile.
+     *
+     * @param  list<string>  $pages  as lines() keeps them
+     * @return list<array{line: string, why: string}>
+     */
+    public static function neverPurged(array $pages): array
+    {
+        $why = 'not a page of this site, whose pages are under ' . home_url('/');
+        $never = array_filter($pages, static fn (string $page): bool => Hooks::always($page) === null);
+
+        return array_map(static fn (string $page): array => ['line' => $page, 'why' => $why], array_values($never));
     }
 
     /** @param  array{ok: bool, everything: bool, pages: list<string>, output: string, reasons: list<string>}  $result */
