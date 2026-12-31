@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**Purge this page and Purge every page answer on the site.** From the toolbar on the site they purged and said nothing: the answer waited for the next page of wp-admin. It is now under the toolbar, once, with a button that closes it. Visitors never see it. A page without a toolbar leaves it for wp-admin, as before.
+
+- From the block editor, which hides the notices of wp-admin, the answer to **Purge every page** was lost. It is on the next page you open within a minute.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
