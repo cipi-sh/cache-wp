@@ -60,6 +60,8 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 **Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
 
+Its **Object cache** line says whether WordPress keeps its options, posts and transients in a persistent object cache, as WordPress knows it: off, or on with the drop-in's name, and connected or not when the drop-in says (Redis Object Cache does). `sudo cipi cache <app> object on` gives the app a Valkey of its own and writes its `WP_REDIS_*` constants into `wp-config.php`; what is left to do is in WordPress, with the plugin Redis Object Cache, and the line says it. On an app deployed from Git, commit the plugin and its `wp-content/object-cache.php`: a deploy keeps only what Git has. The command is shown only where Cipi takes it: not where `wp-config.php` has `WP_REDIS_*` lines of its own, nor for a WordPress in a subfolder of the site, where Cipi does not look. On [Bedrock and Radicle](#the-object-cache-on-bedrock-and-radicle) Cipi writes into the `.env`.
+
 Below it, **What Cipi never caches** lists what Cipi keeps out of every site, whatever its settings: signed-in visitors and carts, wp-admin and the login page, anything but GET and HEAD, query strings (tracking ones apart), a response that sets a cookie or says `private`, `no-cache` or `no-store`. Those rules are Cipi's, in nginx, and always on; a site adds its own paths with `sudo cipi cache <app> exclude add <path>`.
 
 ### Pages ready before the next visitor
@@ -76,7 +78,7 @@ sudo cipi cache blog warm off
 
 It is Cipi that asks, in the background, one page at a time with a pause, never the request that purged. The plugin has no setting for it and does not need WP-Cron. Pages purged again while they wait are asked for once.
 
-None of it is set in WordPress. It is the server's, and the plugin only reads it, with the command it purges with:
+None of it is set in WordPress, the object cache's plugin apart. It is the server's, and the plugin only reads it, with the command it purges with:
 
 ```bash
 sudo /usr/local/bin/cipi-cache-clear blog --status     # one line of JSON; nothing is deleted
@@ -204,6 +206,19 @@ The folder is the same (`cipi-cache`) and so are the settings, and the plugin st
   ```
 
   Acorn's own routes keep their session. A page that does need it is never cached, whatever the plugin does.
+
+### The object cache on Bedrock and Radicle
+
+From Cipi 6.0.0, `sudo cipi cache <app> object on` works here too. `wp-config.php` is in Git, so Cipi writes the host, the port and the password into the `.env`, and the project turns them into constants. Once, in `config/application.php` (Bedrock) or `bedrock/application.php` (Radicle), with its other `Config::define` lines:
+
+```php
+Config::define('WP_REDIS_HOST', env('WP_REDIS_HOST'));
+Config::define('WP_REDIS_PORT', env('WP_REDIS_PORT'));
+Config::define('WP_REDIS_PASSWORD', env('WP_REDIS_PASSWORD'));
+Config::define('WP_REDIS_DISABLED', env('WP_REDIS_DISABLED') ?? false);
+```
+
+Then the plugin: `composer require wp-plugin/redis-cache`, or `wpackagist-plugin/redis-cache` in a project whose `composer.json` still has WPackagist (`wpackagist.org`) as its repository. Commit, deploy, and as the app's user `wp plugin activate redis-cache` and `wp redis enable`. That writes the drop-in, `web/app/object-cache.php` (Bedrock) or `public/content/object-cache.php` (Radicle), into the release that is live: commit it too, or the next deploy drops it. The **Object cache** line says which of these steps is left. On an older Cipi it says to update.
 
 ## Troubleshooting
 

@@ -118,6 +118,6 @@ final class Api
 
         $status = $this->purger->status();
 
-        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $status->rows($this->purger->app()), 'summary' => $status->summary()];
+        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $status->rows($this->purger->app(), ObjectCache::now()), 'summary' => $status->summary()];
     }
 }

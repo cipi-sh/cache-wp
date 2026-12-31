@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+**An *Object cache* line on the Cipi Cache page**: whether WordPress has a persistent object cache, which one, whether it is connected when it says so, and the next command to type. It is read from WordPress, with nothing asked of the network, and no `WP_REDIS_*` value is shown. A command is shown only where Cipi takes it: not for a WordPress in a subfolder of the site, nor where the site has `WP_REDIS_*` lines of its own. Where those are beside Cipi's, it says to remove them, also when it is connected: it can be to the site's Redis.
+
+- **On Bedrock and Radicle** (Cipi 6.0.0 and later) Cipi's lines are in the `.env`, and the line on the page says which step is left: the four lines of the project that read them, the plugin, or its drop-in to commit. On an older Cipi it says to update. The README has the steps.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
