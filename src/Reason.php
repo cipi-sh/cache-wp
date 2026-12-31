@@ -91,6 +91,7 @@ final class Reason
             'template_part_saved' => 'A template part was saved',
             'global_styles_saved' => 'The global styles were saved',
             'navigation_saved' => 'A navigation menu was saved',
+            'elementor_css_cleared' => 'Elementor cleared its CSS files',
             'upgrade' => 'WordPress, a plugin or a theme was updated',
             'upgrade_translations' => 'Translations were updated',
             'plugin_activated' => 'Plugin activated: %s',

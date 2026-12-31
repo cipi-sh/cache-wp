@@ -12,6 +12,8 @@
 
 **`wp cipi-cache status` purged pages that were waiting.** It checked the connection through the request's own queue: a page another change had queued in the same request was purged with the check, outside the log. The check asks for one page that does not exist, on its own. And a check that failed with no output stopped at *Cipi could not be reached:*; it says that the command failed and the server said nothing.
 
+**A page without its styles after Elementor cleared its CSS files.** *Clear Files & Data*, its Site Settings, its global variables or `wp elementor flush-css` delete the CSS files the cached pages link, and Elementor writes a page's file again only when PHP makes that page: until it expired, a cached page stayed unstyled. Every page is purged then, and when its global classes are published; the log says *Elementor cleared its CSS files*. On a multisite, every page of that site.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
