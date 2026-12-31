@@ -40,8 +40,11 @@ final class Api
     /**
      * Every page, or the one path the request names (`path`).
      *
+     * The answer has the lines and the figures of the page too, read after the
+     * purge: how many pages the cache holds has just changed.
+     *
      * @param  \WP_REST_Request|null  $request
-     * @return array{ok: bool, text: string, log: list<array<string, mixed>>}|\WP_Error
+     * @return array{ok: bool, text: string, log: list<array<string, mixed>>, connection: array{state: string, text: string}, cache: list<array<string, mixed>>, summary: array<string, mixed>}|\WP_Error
      */
     public function purge($request = null)
     {
@@ -63,7 +66,9 @@ final class Api
         $result = $this->purger->flush();
         $this->settings->record($result);
 
-        return ['ok' => $result['ok'], 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings)];
+        $status = $this->purger->status();
+
+        return ['ok' => $result['ok'], 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings), 'connection' => Admin::answered($status, $this->purger->app())] + Admin::standing($status, $this->purger->app());
     }
 
     /**
@@ -116,8 +121,6 @@ final class Api
     {
         $result = $this->purger->probe();
 
-        $status = $this->purger->status();
-
-        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + ['cache' => $status->rows($this->purger->app()), 'summary' => $status->summary()];
+        return ['ok' => $result['ok']] + Admin::checked($result, $this->purger->app()) + Admin::standing($this->purger->status(), $this->purger->app());
     }
 }

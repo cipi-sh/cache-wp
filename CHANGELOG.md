@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**After a purge, the plugin says what Cipi did.** It counted the pages it had asked for: *Every cached page was purged* with the page cache off, *1 page purged from the cache* for a page that was not in it. It now reads Cipi's answer, on the Cipi Cache page, in the notices of the toolbar and of *Purge from cache*, and in the `text` of the REST API. A page that was not in the cache, or a page cache that is off, is not an error: there was nothing to purge.
+
+- **Purge from cache**, in the lists of posts, says how many cached copies went, not how many pages it asked for. Copies, because that is what Cipi counts: one for each domain, for http and https, and one more for a page's links with `?utm_…`. For a post deleted for good in the meantime, or one with no page to purge, it says so, and logs nothing.
+- **A purge that failed with no output** stopped at *The cache could not be purged:*, and at *Error:* in WP-CLI. It says that the command failed and the server said nothing; so do the log and the connection, as the page opens and after a purge, which said *exit code 1*. Several calls that failed for one reason give it once.
+- **What the cache holds**, on **Overview** and **Server**, is read again after each purge. Before, it changed only with *Check again* or a reload. For this, a purge from the page or the REST API asks Cipi once more, and the answer of `POST …/purge` also has `connection`, `cache` and `summary`.
+- In the log, the column *Purged* is *Pages*: what Cipi was asked for, even when nothing was purged. `wp cipi-cache status` marks the purges that failed. An error of `wp cipi-cache purge` now says first that the cache, or some pages, could not be purged.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
