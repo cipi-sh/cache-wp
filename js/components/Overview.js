@@ -5,7 +5,9 @@ import {
 	CardFooter,
 	CardHeader,
 	Notice,
+	VisuallyHidden,
 } from '@wordpress/components';
+import { useState } from '@wordpress/element';
 
 import { ago, bytes, pages } from './format';
 import PurgePath from './PurgePath';
@@ -87,6 +89,9 @@ export default function Overview( {
 		? Math.min( 100, ( summary.used / summary.max ) * 100 )
 		: 0;
 
+	// Check again was pressed: what it finds is said to a screen reader, the same answer too.
+	const [ asked, setAsked ] = useState( false );
+
 	let connectionFigure;
 	if ( ! boot.validApp || ! boot.canRun ) {
 		connectionFigure = (
@@ -104,31 +109,39 @@ export default function Overview( {
 	} else {
 		const tone =
 			{ ok: 'success', off: 'warning' }[ connection?.state ] || 'error';
+		const word =
+			{
+				ok: 'Connected',
+				off: 'Connected',
+				error: 'Not reached',
+			}[ connection?.state ] || 'Not checked';
+		const detail =
+			connection?.state === 'ok'
+				? 'This site can purge its pages'
+				: connection?.text;
 		connectionFigure = (
 			<Figure
 				label="Connection"
 				tone={ connection ? tone : 'neutral' }
-				value={
-					{
-						ok: 'Connected',
-						off: 'Connected',
-						error: 'Not reached',
-					}[ connection?.state ] || 'Not checked'
-				}
-				detail={
-					connection?.state === 'ok'
-						? 'This site can purge its pages'
-						: connection?.text
-				}
+				value={ word }
+				detail={ detail }
 			>
 				<Button
 					variant="link"
 					className="cipi-figure__action"
-					onClick={ onCheck }
-					disabled={ checking }
+					onClick={ () => {
+						if ( ! checking ) {
+							setAsked( true );
+							onCheck();
+						}
+					} }
+					aria-disabled={ checking }
 				>
 					{ checking ? 'Checking…' : 'Check again' }
 				</Button>
+				<VisuallyHidden role="status">
+					{ asked && ! checking && `${ word }. ${ detail }` }
+				</VisuallyHidden>
 			</Figure>
 		);
 	}

@@ -8,9 +8,10 @@ import {
 	RadioControl,
 	TextareaControl,
 	ToggleControl,
+	VisuallyHidden,
 } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
-import { useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { store as noticesStore } from '@wordpress/notices';
 
 import UnsavedBar from './UnsavedBar';
@@ -47,15 +48,46 @@ export default function Settings( { saved, groups, onSaved } ) {
 		site_wide: siteWide,
 	};
 	const changed = ! same( value, saved );
+	const unsaved = changed || saving;
 
-	const undo = () => {
+	// The bar goes away with the button that was pressed: the focus goes back
+	// to the setting changed last, or to the title when that one is gone. With
+	// a mouse or a finger, to the title: in the box it would open a keyboard.
+	const title = useRef();
+	const last = useRef();
+	const byPointer = useRef( false );
+	const wasUnsaved = useRef( false );
+	useEffect( () => {
+		const doc = title.current.ownerDocument;
+		const lost = ! doc.activeElement || doc.activeElement === doc.body;
+		if ( wasUnsaved.current && ! unsaved && lost ) {
+			if ( ! byPointer.current ) {
+				last.current?.focus();
+			}
+			if ( byPointer.current || doc.activeElement !== last.current ) {
+				// Pressed with the mouse: the page stays where it is.
+				title.current.focus( { preventScroll: byPointer.current } );
+			}
+		}
+		wasUnsaved.current = unsaved;
+	}, [ unsaved ] );
+
+	const undo = ( event ) => {
+		if ( saving ) {
+			return;
+		}
+		byPointer.current = event.detail > 0;
 		setEnabled( saved.enabled );
 		setMode( saved.mode );
 		setAlways( saved.always.join( '\n' ) );
 		setSiteWide( saved.site_wide );
 	};
 
-	const save = () => {
+	const save = ( event ) => {
+		if ( saving ) {
+			return;
+		}
+		byPointer.current = event.detail > 0;
 		removeAllNotices();
 		setSaving( true );
 		apiFetch( {
@@ -65,8 +97,13 @@ export default function Settings( { saved, groups, onSaved } ) {
 		} )
 			.then( ( res ) => {
 				const stored = res.cipi_cache;
-				setAlways( stored.always.join( '\n' ) );
-				setSiteWide( stored.site_wide );
+				// What was changed while it saved stays, not saved yet.
+				setAlways( ( now ) =>
+					now === always ? stored.always.join( '\n' ) : now
+				);
+				setSiteWide( ( now ) =>
+					now === siteWide ? stored.site_wide : now
+				);
 				onSaved( stored );
 				createNotice( 'success', 'Settings saved.', {
 					type: 'snackbar',
@@ -84,9 +121,14 @@ export default function Settings( { saved, groups, onSaved } ) {
 	return (
 		<Card className="cipi-card cipi-settings-card">
 			<CardHeader>
-				<h3>{ 'Settings' }</h3>
+				<h3 ref={ title } tabIndex={ -1 }>
+					{ 'Settings' }
+				</h3>
 			</CardHeader>
-			<CardBody className="cipi-settings">
+			<CardBody
+				className="cipi-settings"
+				onChange={ ( event ) => ( last.current = event.target ) }
+			>
 				<p className="cipi-card__intro">
 					This site&apos;s pages are kept by nginx on the Cipi server,
 					and visitors get them without PHP running. When something
@@ -166,7 +208,12 @@ export default function Settings( { saved, groups, onSaved } ) {
 					</BaseControl>
 				) }
 			</CardBody>
-			{ ( changed || saving ) && (
+			{ /* Always there, so what comes into it is said: the bar is at the end of the document. */ }
+			<VisuallyHidden role="status">
+				{ unsaved &&
+					'Unsaved changes. Undo and Save changes are at the end of the page.' }
+			</VisuallyHidden>
+			{ unsaved && (
 				<UnsavedBar saving={ saving } onUndo={ undo } onSave={ save } />
 			) }
 		</Card>
