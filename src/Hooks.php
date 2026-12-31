@@ -12,7 +12,8 @@
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
- * | Stock or price of a WooCommerce product       | the product, its categories, the shop         |
+ * | Stock or price of a WooCommerce product       | the product, its categories, the shop, the    |
+ * |                                               | grouped products it is in                     |
  * | A menu, a widget, the theme, the Customizer,  | every page (they are on every page)           |
  * | the site's title or permalinks, an update     |                                               |
  *
