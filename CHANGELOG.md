@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**A line under the first column only, at the end of the *The page cache* table** (**Cipi Cache → Server**). The last row has no line under it, and its name kept one.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
