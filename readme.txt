@@ -18,7 +18,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * a comment: its post and the comments feed;
 * a term: itself, its parents and the listings;
 * WooCommerce stock: the product, its categories, the shop;
-* a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
+* a menu, widgets, the theme, block templates, the site's settings and logo, an update, a plugin activated or deactivated: every page.
 
 A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`).
 

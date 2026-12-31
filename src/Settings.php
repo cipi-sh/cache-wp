@@ -38,7 +38,7 @@ final class Settings
         'widgets' => 'Widgets',
         'theme' => 'The theme and the Customizer',
         'templates' => 'Templates, template parts, global styles and navigation (block themes)',
-        'settings' => 'Site settings: title, tagline, permalinks, reading',
+        'settings' => 'Site settings: title, tagline, logo, language, permalinks, reading',
         'updates' => 'Updates of WordPress, of plugins and of themes',
         'translations' => 'Updates of translations',
         'plugins' => 'Plugins activated or deactivated',
