@@ -1290,6 +1290,11 @@ namespace Cipi\Cache\Tests {
     $ok($row['value'] === 'on — Redis Object Cache, not connected' && $row['attention'] && $row['commands'] === $on, "Redis Object Cache not connected, with no WP_REDIS_* lines: Cipi can give it a Valkey");
     $row = $site($own, $roc, $redis(false))->row('blog');
     $ok($row['attention'] && $row['commands'] === [] && str_contains($row['hint'], 'WP_REDIS_* lines of its own'), '…and with lines of its own, which Cipi does not write over: no command');
+    foreach ([[$own . $cipiLines, true], [$cipiLines . $own, false]] as [$both, $connects]) {
+        $row = $site($both, $roc, $redis($connects))->row('blog');
+        $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], ($connects ? ', connected' : ', not connected') . ': wp-config.php has WP_REDIS_* lines of its own beside Cipi') && str_contains($row['hint'], 'Remove those'),
+            "the site's own lines beside Cipi's, on and " . ($connects ? '' : 'not ') . "connected: not said to be fine, it can be the site's Redis");
+    }
     $row = $site('', "<?php\n// no header\n")->row('blog');
     $ok($row['value'] === 'on — object-cache.php', 'a drop-in without a name: its file');
 
@@ -1355,6 +1360,8 @@ namespace Cipi\Cache\Tests {
         $ok($roots("# WP_REDIS_HOST=redis.example.com\n", $reads, null)->row('blog', true, '6.0.0')['commands'] === $on, '…a commented one does not count');
         $row = $roots($envLines . "WP_REDIS_PORT=1\n", $reads, null)->row('blog', true, '6.0.0');
         $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'the .env has WP_REDIS_* lines of its own too'), "…beside Cipi's: say so");
+        $row = $roots("WP_REDIS_HOST=redis.example.com\n" . $envLines, $reads, $roc, $redis(true))->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'connected: the .env has WP_REDIS_* lines of its own'), '…and when it is on, too');
         $row = $roots(null, $reads, null)->row('blog', true, '6.0.0');
         $ok($row['commands'] === [] && str_contains($row['hint'], "the project's .env"), "{$name} without a .env: no object on, Cipi has nowhere to write");
         foreach ([$drop, "{$repo}/{$file}", "{$served}/wp-config.php"] as $f) {
