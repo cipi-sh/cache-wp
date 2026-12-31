@@ -363,7 +363,7 @@ final class Admin
     private static function connection(string $state, string $app, string $output = ''): array
     {
         return match ($state) {
-            'error' => ['state' => 'error', 'text' => 'Cipi could not be reached: ' . $output],
+            'error' => ['state' => 'error', 'text' => 'Cipi could not be reached: ' . ($output !== '' ? $output : 'the command failed, and the server said nothing.')],
             'off' => ['state' => 'off', 'text' => 'Cipi answers, and the page cache of this app is off: turn it on with sudo cipi cache ' . $app . ' on (or from the Cipi panel).'],
             default => ['state' => 'ok', 'text' => 'Cipi answers: this site can purge its pages.'],
         };
