@@ -48,6 +48,7 @@ namespace {
     class WP_Term
     {
         public int $term_id = 0;
+        public int $term_taxonomy_id = 0;
         public string $taxonomy = 'category';
         public string $slug = '';
         public int $parent = 0;
@@ -57,12 +58,16 @@ namespace {
             foreach ($f as $k => $v) {
                 $this->$k = $v;
             }
+            $this->term_taxonomy_id = $this->term_taxonomy_id ?: $this->term_id;
         }
     }
 
     function home_url(string $path = ''): string { return $GLOBALS['wp']['home'] . $path; }
     function is_multisite(): bool { return $GLOBALS['wp']['multisite']; }
     function get_current_blog_id(): int { return $GLOBALS['wp']['blog_id'] ?? 1; }
+    // Site 2 is under /two/: its pages are its own, the posts and terms are the same ones.
+    function switch_to_blog(int $id): bool { $GLOBALS['wp']['blogs'][] = get_current_blog_id(); $GLOBALS['wp']['blog_id'] = $id; $GLOBALS['wp']['home'] = 'https://blog.example.com' . ($id === 2 ? '/two' : ''); return true; }
+    function restore_current_blog(): bool { switch_to_blog(array_pop($GLOBALS['wp']['blogs'])); array_pop($GLOBALS['wp']['blogs']); return true; }
     function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
     function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
     function get_post($id) { return $GLOBALS['wp']['posts'][is_object($id) ? $id->ID : (int) $id] ?? null; }
@@ -76,7 +81,11 @@ namespace {
             return false;
         }
         if (isset($GLOBALS['wp']['links'][$p->ID])) {
-            return home_url($GLOBALS['wp']['links'][$p->ID]);
+            $link = $GLOBALS['wp']['links'][$p->ID];
+            // As WordPress with /%category%/%postname%/: of its categories, the one with the lowest id.
+            $cats = get_the_terms($p, 'category') ?: [new WP_Term(['slug' => 'uncategorized'])];
+            usort($cats, fn ($a, $b) => $a->term_id <=> $b->term_id);
+            return home_url(str_replace('%category%', $cats[0]->slug, $link));
         }
         return match ($p->post_type) {
             'page' => home_url('/' . ($p->post_parent ? get_post($p->post_parent)->post_name . '/' : '') . $p->post_name . '/'),
@@ -117,6 +126,27 @@ namespace {
     function get_the_terms($post, string $tax) { return $GLOBALS['wp']['post_terms'][$post->ID][$tax] ?? false; }
     function get_term(int $id, string $tax = '') { return $GLOBALS['wp']['terms'][$id] ?? null; }
     function get_term_by(string $field, $value, string $tax = '') { $t = $GLOBALS['wp']['terms'][(int) $value] ?? null; return $field === 'term_taxonomy_id' && $t && $t->taxonomy === $tax ? $t : false; }
+    // As WordPress: the events before and after each write, and none for a term the post has already.
+    function wp_set_object_terms(int $id, array $ids, string $tax, bool $append = false): void
+    {
+        $has = $GLOBALS['wp']['post_terms'][$id][$tax] ?? [];
+        $old = array_column($has, 'term_id');
+        foreach (array_diff($ids, $old) as $t) {
+            do_action('add_term_relationship', $id, $t, $tax);
+            $GLOBALS['wp']['post_terms'][$id][$tax][] = $GLOBALS['wp']['terms'][$t];
+            do_action('added_term_relationship', $id, $t, $tax);
+        }
+        if (! $append && array_diff($old, $ids) !== []) {
+            wp_remove_object_terms($id, array_values(array_diff($old, $ids)), $tax);
+        }
+        do_action('set_object_terms', $id, $ids, $ids, $tax, $append, $old);
+    }
+    function wp_remove_object_terms(int $id, array $ids, string $tax): void
+    {
+        do_action('delete_term_relationships', $id, $ids, $tax);
+        $GLOBALS['wp']['post_terms'][$id][$tax] = array_values(array_filter($GLOBALS['wp']['post_terms'][$id][$tax] ?? [], fn ($t) => ! in_array($t->term_id, $ids, true)));
+        do_action('deleted_term_relationships', $id, $ids, $tax);
+    }
     function is_object_in_taxonomy(string $type, string $tax): bool { return in_array($tax, get_object_taxonomies($type), true); }
     function get_ancestors(int $id, string $tax, string $kind = ''): array
     {
@@ -434,64 +464,192 @@ namespace Cipi\Cache\Tests {
     unset($w['posts'][12], $w['post_terms'][12], $w['terms'][5]);
 
     // The terms set alone: WooCommerce's REST API, an import, wp_set_post_terms(), `wp post term`.
-    // WordPress: added_term_relationship for each term the post did not have, deleted_term_relationships for the ones it loses.
     $w['terms'][5] = new \WP_Term(['term_id' => 5, 'taxonomy' => 'category', 'slug' => 'events']);
-    $ran = [];
-    $w['post_terms'][10]['category'] = [$w['terms'][5]];
-    do_action('added_term_relationship', 10, 5, 'category');
-    do_action('deleted_term_relationships', 10, ['2'], 'category');
-    do_action('set_object_terms', 10, ['events'], [5], 'category', false, [2]);
-    do_action('shutdown');
-    $ok(count($ran) === 1 && in_array('/category/news/*', $ran[0], true) && in_array('/category/events/*', $ran[0], true) && in_array('/hello-world/*', $ran[0], true) && in_array('/', $ran[0], true) && count($ran[0]) === count(array_unique($ran[0])),
+    $w['terms'][6] = new \WP_Term(['term_id' => 6, 'taxonomy' => 'category', 'slug' => 'music']);
+    $its = $w['post_terms'][10];
+    // What the plugin asks Cipi for after $change, as paths, sorted.
+    $asked = function (callable $change) use (&$ran): array {
+        $ran = [];
+        $change();
+        do_action('shutdown');
+        $all = $ran === [] ? [] : array_slice($ran[0], 4);
+        sort($all);
+
+        return $all;
+    };
+    $all = $asked(fn () => wp_set_object_terms(10, [5], 'category'));
+    $ok(count($ran) === 1 && in_array('/category/news/*', $all, true) && in_array('/category/events/*', $all, true) && in_array('/hello-world/*', $all, true) && in_array('/', $all, true) && count($all) === count(array_unique($all)),
         'its category set alone: the post, the archive it leaves (and its parent\'s), the one it joins, each page once');
     $ok($settings->log()[0]['reasons'] === [['post_terms', 'post', 'hello-world']], '…the log: its terms changed, once');
-    $ran = [];
-    do_action('deleted_term_relationships', 10, [5], 'category');
-    do_action('shutdown');
-    $ok(count($ran) === 1 && in_array('/category/events/*', $ran[0], true) && in_array('/hello-world/*', $ran[0], true), 'a term taken alone (`wp post term remove`): the post and the archive it leaves');
-    $ran = [];
-    do_action('added_term_relationship', '10', '5', 'category');
-    do_action('deleted_term_relationships', '10', '2', 'category');
-    do_action('shutdown');
-    $ok(count($ran) === 1, 'ids as strings, one id for a list: taken as WordPress means them');
-    $ran = [];
-    do_action('added_term_relationship', 10, 5, 'category');
-    $purger->flush();
-    do_action('deleted_term_relationships', 10, [5], 'category');
-    do_action('shutdown');
-    $ok(count($ran) === 2 && in_array('/hello-world/*', $ran[1], true), 'purged meanwhile (a button, WP-CLI), then another term: the post\'s pages again');
+    $all = $asked(fn () => wp_remove_object_terms(10, [5], 'category'));
+    $ok(in_array('/category/events/*', $all, true) && in_array('/hello-world/*', $all, true), 'its last term taken alone (`wp post term remove`): the post and the archive it leaves');
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+    $all = $asked(function (): void {
+        do_action('add_term_relationship', '10', '5', 'category');
+        do_action('delete_term_relationships', '10', '2', 'category');
+    });
+    $ok(in_array('/category/events/*', $all, true), 'ids as strings, one id for a list: taken as WordPress means them');
+    $ok($asked(fn () => wp_set_object_terms(10, [2], 'category')) === [], 'the same terms set again: nothing');
+    $all = $asked(function () use ($purger): void {
+        wp_set_object_terms(10, [5], 'category');
+        $purger->flush();
+        $purger->add('/other/');
+        wp_set_object_terms(10, [6], 'category');
+    });
+    $ok(in_array('/other/', $all, true) && in_array('/hello-world/*', $all, true) && in_array('/category/events/*', $all, true) && in_array('/category/music/*', $all, true),
+        'purged meanwhile (a button, WP-CLI) and another page asked for, then another term: the post and every archive it left or joined, at the end');
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+
     $counted = 0;
     $w['filters']['cipi_cache_post_pages'][] = function (array $pages) use (&$counted): array { $counted++; return $pages; };
-    do_action('added_term_relationship', 10, 5, 'category');
-    do_action('deleted_term_relationships', 10, [5], 'category');
-    $once = $counted;
-    $w['blog_id'] = 2;
-    do_action('added_term_relationship', 10, 5, 'category');
-    do_action('deleted_term_relationships', 10, [5], 'category');
-    $ok($once === 1 && $counted === 2, 'the post\'s pages once per post; on a multisite, post 10 of another site (switch_to_blog) is another post');
-    unset($w['blog_id']);
+    $asked(function (): void {
+        wp_set_object_terms(10, [5], 'category');
+        wp_set_object_terms(10, [6], 'category');
+        wp_set_object_terms(10, [], 'post_tag');
+    });
+    $ok($counted === 1, 'several changes of a post\'s terms: its pages are worked out once');
+    $counted = 0;
+    $asked(function () use ($purger): void {
+        $purger->everything();
+        wp_set_object_terms(10, [2], 'category');
+    });
+    $ok($counted === 0, 'every page purged already: nothing more is worked out');
     array_pop($w['filters']['cipi_cache_post_pages']);
-    do_action('shutdown');
-    $ran = [];
-    do_action('set_object_terms', 10, ['events'], [5], 'category', null, [5]);
-    do_action('shutdown');
-    $ok($ran === [], 'the same terms set again (no term added or taken), with an append that is not a bool: nothing, and no error');
-    $ran = [];
-    do_action('added_term_relationship', 11, 5, 'category');
-    do_action('added_term_relationship', 40, 5, 'category');
-    do_action('added_term_relationship', 10, 9, 'post_format');
-    do_action('added_term_relationship', 10, 7, 'link_category');
-    do_action('added_term_relationship', 30, 5, 'category');
-    do_action('shutdown');
-    $ok($ran === [], 'a draft, a private type, a taxonomy that is not public here, an id of another kind of object, a taxonomy the type does not have: nothing');
-    $ran = [];
-    $purger->everything();
-    $before = count(array_filter($purger->pages() ?? []));
-    do_action('deleted_term_relationships', 10, [5], 'category');
-    $ok(count(array_filter($purger->pages() ?? [])) === $before, 'every page purged already: nothing more is worked out');
-    do_action('shutdown');
+    $w['post_terms'][10] = $its;
+
+    $ok($asked(function (): void {
+        do_action('add_term_relationship', 11, 5, 'category');
+        do_action('add_term_relationship', 40, 5, 'category');
+        do_action('add_term_relationship', 10, 9, 'post_format');
+        do_action('add_term_relationship', 10, 7, 'link_category');
+        do_action('add_term_relationship', 30, 5, 'category');
+    }) === [], 'a draft, a private type, a taxonomy that is not public here, an id of another kind of object, a taxonomy the type does not have: nothing');
+
+    // Which taxonomies have archives: the plugin's own rule, not only `public`.
+    $w['terms'][8] = new \WP_Term(['term_id' => 8, 'taxonomy' => 'genre', 'slug' => 'jazz']);
+    $w['posts'][60] = new \WP_Post(['ID' => 60, 'post_type' => 'portfolio', 'post_name' => 'poster']);
+    $all = $asked(fn () => wp_set_object_terms(60, [8], 'genre'));
+    $ok(in_array('/genre/jazz/*', $all, true) && in_array('/portfolio/poster/*', $all, true), 'a taxonomy that is not public but queryable from the site (genre): purged');
+    $w['filters']['cipi_cache_taxonomy_public'] = [fn (bool $public, string $tax): bool => $tax !== 'category' && $public];
+    $ok($asked(fn () => wp_set_object_terms(10, [5], 'category')) === [], 'a taxonomy the site left out (cipi_cache_taxonomy_public): nothing');
+    unset($w['filters']['cipi_cache_taxonomy_public'], $w['posts'][60], $w['post_terms'][60], $w['terms'][8]);
     $w['post_terms'][10]['category'] = [$w['terms'][2]];
-    unset($w['terms'][5]);
+
+    // An ordinary save sets the terms too. What it purges, and the log, are what they were with the save's own events.
+    $publish = function (array $ids, ?string $link = null) use (&$w): void {
+        $w['posts'][13] = $new = new \WP_Post(['ID' => 13, 'post_name' => 'brand-new']);
+        $w['links'][13] = $link ?? '/brand-new/';
+        wp_set_object_terms(13, $ids, 'category');
+        do_action('transition_post_status', 'publish', 'new', $new);
+        do_action('wp_after_insert_post', 13, $new, false, null);
+    };
+    $blog = [$w['options'], $w['posts'][51] = new \WP_Post(['ID' => 51, 'post_type' => 'page', 'post_name' => 'blog'])];
+    $w['options'] = ['show_on_front' => 'page', 'page_for_posts' => 51, 'permalink_structure' => '/blog/%postname%/'] + $w['options'];
+    $all = $asked(fn () => $publish([5], '/blog/brand-new/'));
+    $ok(in_array('/blog/brand-new/*', $all, true) && in_array('/category/events/*', $all, true) && in_array('/blog/', $all, true) && ! in_array('/blog/*', $all, true),
+        'published in a category, posts under the blog page (/blog/%postname%/): not the other posts');
+    $ok($settings->log()[0]['reasons'] === [['post_published', 'post', 'brand-new']], '…the log says it was published, not that its terms changed');
+    unset($w['post_terms'][13]);
+    $w['links'][10] = '/blog/hello-world/';
+    $all = $asked(fn () => wp_set_object_terms(10, [5], 'category'));
+    $ok(in_array('/category/news/*', $all, true) && in_array('/category/events/*', $all, true) && ! in_array('/blog/*', $all, true), 'a category set alone, posts under the blog page: not the other posts');
+    $w['options'] = $blog[0];
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+
+    // The category in the address of its posts.
+    $w['links'][10] = '/%category%/hello-world/';
+    $all = $asked(fn () => wp_set_object_terms(10, [5], 'category'));
+    $ok(in_array('/tech/hello-world/*', $all, true) && in_array('/events/hello-world/*', $all, true), 'its category is in its address (/%category%/%postname%/): the old address and the new one');
+    $ok(! preg_grep('#^/uncategorized/#', $asked(fn () => $publish([5], '/%category%/brand-new/'))), 'a new post: not the address it would have had without its category');
+    unset($w['post_terms'][13], $w['posts'][13], $w['links'][13], $w['posts'][51]);
+    $w['category_base'] = '/c/';
+    $w['links'][10] = '/c/%category%/hello-world/';
+    $all = $asked(fn () => wp_set_object_terms(10, [6], 'category'));
+    $ok(in_array('/c/events/', $all, true) && in_array('/c/events/page/*', $all, true) && in_array('/c/music/', $all, true) && in_array('/c/events/hello-world/*', $all, true) && in_array('/c/music/hello-world/*', $all, true)
+        && ! in_array('/c/events/*', $all, true) && ! in_array('/c/music/*', $all, true), 'posts under the archive of their category (/c/%category%/): the two archives and the post, not the other posts');
+    unset($w['category_base']);
+    $w['links'][10] = '/hello-world/';
+
+    // The terms alone, then a save or a deletion in the same request: what they left goes with it.
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $post = $w['posts'][10];
+    $all = $asked(function (): void {
+        wp_set_object_terms(10, [6], 'category');
+        do_action('before_delete_post', 10);
+        wp_remove_object_terms(10, [6], 'category');
+        unset($GLOBALS['wp']['posts'][10]);
+    });
+    $w['posts'][10] = $post;
+    $ok(in_array('/category/events/*', $all, true) && in_array('/category/music/*', $all, true) && $settings->log()[0]['reasons'] === [['post_removed', 'post', 'hello-world']],
+        'its terms set alone, then the post deleted: the archive it had left too');
+    unset($w['links']);
+
+    // Past Purger::CLEAR_ABOVE posts, every page: not one call per post.
+    $many = function () use (&$w, &$counted): void {
+        foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
+            $w['posts'][$id] = new \WP_Post(['ID' => $id, 'post_name' => "p{$id}"]);
+            wp_set_object_terms($id, [6], 'category');
+        }
+    };
+    $counted = 0;
+    $w['filters']['cipi_cache_post_pages'][] = function (array $pages) use (&$counted): array { $counted++; return $pages; };
+    $ok($asked($many) === [] && count($ran) === 1 && $counted === 0, 'the terms of more than 1,500 posts at once (a category deleted): one clear, no page worked out');
+
+    // A multisite: post 10 of site 2 is another post, and "every page" is every page of one site.
+    $actions = $w['actions'];
+    $w['multisite'] = true;
+    $w['actions'] = [];
+    $net = new Purger('blog', $runner, fn (): string => Rules::path(home_url('/')) . '*');
+    (new Hooks($net, $settings))->register();
+    foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
+        unset($w['post_terms'][$id]);
+    }
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $all = $asked(function () use (&$w): void {
+        wp_set_object_terms(10, [6], 'category');
+        switch_to_blog(2);
+        $w['post_terms'][10]['category'] = [$w['terms'][5]];
+        wp_set_object_terms(10, [6], 'category');
+        restore_current_blog();
+    });
+    $ok(in_array('https://blog.example.com/hello-world/*', $all, true) && in_array('https://blog.example.com/two/hello-world/*', $all, true) && in_array('https://blog.example.com/two/category/events/*', $all, true)
+        && home_url() === 'https://blog.example.com' && get_current_blog_id() === 1, 'on a multisite, the same post id on two sites (switch_to_blog): each on its own site, and back where it was');
+    $counted = 0;
+    switch_to_blog(2);
+    $all = $asked(function () use ($net, &$w): void {
+        $net->everything();
+        wp_set_object_terms(10, [5], 'category');
+    });
+    $ok($all === ['https://blog.example.com/two/*'] && $counted === 0, 'on a multisite, every page of the site purged already: nothing more is worked out');
+    $ran = [];
+    $net->everything();
+    restore_current_blog();
+    wp_set_object_terms(10, [6], 'category');
+    do_action('shutdown');
+    $ok($counted === 1 && in_array('https://blog.example.com/hello-world/*', $ran[0], true), '…but every page of another site is not this one');
+    switch_to_blog(2);
+    $many();
+    restore_current_blog();
+    $ran = [];
+    do_action('shutdown');
+    $ok($counted === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/two/*'], 'on a multisite, the terms of more than 1,500 posts of a site: that site whole, not the one the request ends on');
+    switch_to_blog(2);
+    $net->addMany(array_map(fn (int $i): string => "https://blog.example.com/two/x{$i}/", range(0, Purger::CLEAR_ABOVE)));
+    $whole = $net->wantsSite();
+    restore_current_blog();
+    $ran = [];
+    $elsewhere = $net->wantsSite();
+    do_action('shutdown');
+    $ok($whole && ! $elsewhere && array_slice($ran[0], 4) === ['https://blog.example.com/two/*'], 'more than 1,500 pages of a site: that site goes whole, from whichever site the request ends on');
+    foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
+        unset($w['posts'][$id], $w['post_terms'][$id]);
+    }
+    unset($w['blog_id'], $w['blogs']);
+    $w['multisite'] = false;
+    $w['actions'] = $actions;
+    array_pop($w['filters']['cipi_cache_post_pages']);
+    $w['post_terms'][10] = $its;
+    unset($w['terms'][5], $w['terms'][6]);
 
     $ran = [];
     do_action('wp_trash_post', 10);

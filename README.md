@@ -30,10 +30,10 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | --- | --- |
 | A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other terms with archives on the site (public or publicly queryable taxonomies) with their parents (those it had and those it has once saved: moved to another category, both archives go), its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
 | Its slug, parent, categories, tags, author or date changed | The old address and the archives it leaves, too |
-| A category, tag or other term given or taken alone: WooCommerce (its REST API, an import, a sync), `wp post term`, `wp_set_post_terms()` | The post, the archives it leaves and the ones it joins |
+| A category, tag or other term given or taken alone: WooCommerce (its REST API, an import, a sync), `wp post term`, `wp_set_post_terms()` | The same as when the post is updated, with the archives it leaves and, where its category is in its address, the old address |
 | A post trashed or deleted | The same, from before it went |
 | A comment approved, edited, removed | The post and the comments feed |
-| A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings; deleted, each post that had it too (past about 1,500 pages, every page) |
+| A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings; deleted, each post that had it too (past about 1,500 pages, every page of the site) |
 | WooCommerce: price, stock or stock status of a product or a variation, also from its REST API or a scheduled sale | The product, its categories, the shop |
 | A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin, a theme or translations, a plugin activated or deactivated | Every page — they are on every page (each group can be turned off in the [settings](#settings)) |
 | A draft, a revision, an autosave, a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
