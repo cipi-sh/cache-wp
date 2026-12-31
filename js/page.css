@@ -69,8 +69,14 @@
 	padding: 24px 32px 48px;
 }
 
-.cipi-body > .components-notice {
+.cipi-body > .components-notice,
+.cipi-notices > .components-notice {
 	margin: 0 0 16px;
+}
+
+/* Scrolled to, it stops this far under WordPress's toolbar. */
+.cipi-notices > .components-notice {
+	scroll-margin-top: 16px;
 }
 
 .cipi-intro {
@@ -218,7 +224,11 @@
 	color: #50575e;
 }
 
-/* Settings */
+/* Settings: the title takes the focus only from the page itself, as text. */
+.cipi-settings-card h3:focus {
+	outline: 0;
+}
+
 .cipi-settings > * + * {
 	margin-top: 24px;
 }
@@ -695,10 +705,13 @@
 	color: #50575e;
 }
 
+/* Between its two edges: by itself the list is as wide as the window. */
 .cipi-snackbars {
 	position: fixed;
+	right: 24px;
 	bottom: 24px;
 	left: 184px;
+	width: auto;
 	z-index: 100000;
 }
 
@@ -811,6 +824,11 @@
 		position: relative;
 		padding: 12px 24px 12px 40px;
 		border-bottom: 1px solid #f0f0f1;
+	}
+
+	/* The card has its own edge under the last one. */
+	.cipi-table tbody tr:last-child {
+		border-bottom: 0;
 	}
 
 	.cipi-table td {

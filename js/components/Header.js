@@ -6,6 +6,7 @@ import Logo from './Logo';
 /**
  * The band at the top of the page: the name, the version, and the one thing
  * that can be done from any tab — purging every page, asked once more first.
+ * While it purges, the button is aria-disabled: a disabled one loses the focus.
  *
  * @param {Object}     props
  * @param {string}     props.version
@@ -27,9 +28,9 @@ export default function Header( { version, purging, canPurge, onPurge } ) {
 				<Button
 					__next40pxDefaultSize
 					variant="secondary"
-					onClick={ () => setAsking( true ) }
+					onClick={ () => canPurge && setAsking( true ) }
 					isBusy={ purging }
-					disabled={ ! canPurge }
+					aria-disabled={ ! canPurge }
 				>
 					Purge every page
 				</Button>
