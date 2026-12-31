@@ -37,7 +37,7 @@ final class Settings
         'menus' => 'Menus',
         'widgets' => 'Widgets',
         'theme' => 'The theme and the Customizer',
-        'templates' => 'Templates, template parts, global styles and navigation (block themes)',
+        'templates' => 'Templates, template parts, global styles and navigation (block themes), Elementor’s CSS files',
         'settings' => 'Site settings: title, tagline, permalinks, reading',
         'updates' => 'Updates of WordPress, of plugins and of themes',
         'translations' => 'Updates of translations',

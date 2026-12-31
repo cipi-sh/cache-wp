@@ -567,7 +567,8 @@ namespace Cipi\Cache\Tests {
         'menus' => [['wp_update_nav_menu', 3], ['wp_delete_nav_menu', 3]],
         'widgets' => [['update_option_sidebars_widgets'], ['updated_option', 'sidebars_widgets'], ['updated_option', 'widget_text']],
         'theme' => [['switch_theme'], ['customize_save_after'], ['updated_option', 'theme_mods_twentytwentyfive']],
-        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation']],
+        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation'],
+            ['elementor/core/files/clear_cache'], ['elementor/global_classes/update', 'frontend', []]],
         'settings' => [['updated_option', 'blogname'], ['updated_option', 'permalink_structure'], ['updated_option', 'posts_per_page']],
         'updates' => [['upgrader_process_complete'], ['upgrader_process_complete', null, ['action' => 'update', 'type' => 'plugin']], ['upgrader_process_complete', null, ['type' => 'core']]],
         'translations' => [['upgrader_process_complete', null, ['action' => 'update', 'type' => 'translation', 'bulk' => true]]],
@@ -676,6 +677,10 @@ namespace Cipi\Cache\Tests {
     do_action('elementor/global_classes/update', 'frontend', []);
     do_action('shutdown');
     $ok(count($ran) === 1 && count($ran[0]) === 4 && $settings->log()[0]['reasons'] === [['elementor_css_cleared']], 'its global classes published: every page');
+    $ran = [];
+    do_action('elementor/global_classes/update');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, '…and in Elementor 3.28, which does not say if they are published: there they always are');
 
     echo "--- settings\n";
     $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/']];
