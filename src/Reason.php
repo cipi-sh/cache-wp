@@ -81,6 +81,7 @@ final class Reason
             'comment' => 'Comment on “%s”',
             'term_edited' => 'Edited: %1$s “%2$s”',
             'term_deleted' => 'Deleted: %1$s “%2$s”',
+            'term_order' => 'The product categories were put in another order',
             'menu_updated' => 'A menu was saved',
             'menu_deleted' => 'A menu was deleted',
             'theme_switched' => 'The theme was switched',

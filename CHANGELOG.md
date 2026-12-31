@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**The posts of a category whose slug changed, where permalinks have the category.** With `/%category%/%postname%/`, a category's new slug, its new parent or its deletion purges its posts too, at the old address and at the new one: only its archive was purged. The same for WooCommerce's products with their category in their address; a product category renamed, moved under another, put in another order or deleted purges them all (`/shop/*`). Not covered: permalinks with another part before the category (`/%year%/%category%/`).
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

@@ -12,6 +12,7 @@
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
+ * | …its slug in the address of its posts         | its posts, when it moves or is deleted        |
  * | Stock or price of a WooCommerce product       | the product, its categories, the shop         |
  * | A menu, a widget, the theme, the Customizer,  | every page (they are on every page)           |
  * | the site's title or permalinks, an update     |                                               |
@@ -36,6 +37,15 @@ final class Hooks
         'show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page', 'sidebars_widgets',
         'site_icon', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
     ];
+
+    /** @var array<int, list<string>> by term, while it is edited: where its posts are, when its slug is in their address */
+    private array $postsUnder = [];
+
+    /** @var array<int, array{int, string}> by term, while it is edited: its parent and its name, which choose a product's category */
+    private array $placeOf = [];
+
+    /** @var array<int, list<int>> by term, while it is deleted: the terms under it, when its slug is in the address of its posts */
+    private array $childrenOf = [];
 
     public function __construct(private Purger $purger, private Settings $settings) {}
 
@@ -63,6 +73,10 @@ final class Hooks
         add_action('edit_terms', [$this, 'onTermEditing'], 10, 2);
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
+        add_action('delete_term', [$this, 'onTermGone'], 10, 5);
+        add_action('update_term_meta', [$this, 'onTermOrdering'], 10, 4);
+        add_action('added_term_meta', [$this, 'onTermOrder'], 10, 3);
+        add_action('deleted_term_meta', [$this, 'onTermOrder'], 10, 3);
 
         // What is on every page, with its group in the settings (Settings::SITE_WIDE): every page
         // goes, unless the site turned that group off.
@@ -187,6 +201,20 @@ final class Hooks
         $term = get_term($termId, $taxonomy);
         if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
             $this->purger->addMany(Rules::forTerm($term), Reason::of($why, $taxonomy, $term->slug));
+            // Its posts moved with it (/%category%/%postname%/). Where they were, the old pages; where they are,
+            // the redirects to there that nginx may have kept: the two together would be a loop.
+            $now = Rules::postsUnder($term);
+            $before = $why === 'term_deleted' ? [] : ($this->postsUnder[$termId] ?? $now);
+            if ($now !== $before) {
+                $this->purger->addMany([...$before, ...$now]);
+            }
+            $place = [$term->parent, $term->name];
+            if ($why === 'term_deleted' || ($this->placeOf[$termId] ?? $place) !== $place) {
+                // WooCommerce puts the deepest of a product's categories in its address, and of two as deep
+                // the first in their order, then by name: it may be another one now.
+                $this->purger->addMany(Rules::productsUnder($term));
+            }
+            unset($this->postsUnder[$termId], $this->placeOf[$termId]);
         }
     }
 
@@ -196,12 +224,107 @@ final class Hooks
         $term = get_term($termId, $taxonomy);
         if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
             $this->purger->addMany(Rules::forTerm($term));
+            $this->postsUnder[$termId] = Rules::postsUnder($term);
+            $this->placeOf[$termId] = [$term->parent, $term->name];
+        }
+    }
+
+    /**
+     * Before a term's order is written over. WordPress says so for the same
+     * number too (3 over '3'): the REST API sent the order a category has, or a
+     * category was dragged back to its place. Nothing moved.
+     *
+     * @param  mixed  $metaId
+     * @param  mixed  $termId
+     * @param  mixed  $key
+     * @param  mixed  $value
+     */
+    public function onTermOrdering($metaId, $termId, $key, $value): void
+    {
+        if ($key !== 'order') {
+            return;
+        }
+        $number = static fn ($v): float => is_numeric($v) ? (float) $v : 0.0;
+        if ($number($value) !== $number(get_term_meta((int) $termId, 'order', true))) {
+            $this->onTermOrder($metaId, $termId, $key);
+        }
+    }
+
+    /**
+     * WooCommerce's order of the categories, dragged in Products > Categories
+     * or set by its REST API: it chooses between two as deep, as their name does.
+     *
+     * @param  mixed  $metaId
+     * @param  mixed  $termId
+     * @param  mixed  $key
+     */
+    public function onTermOrder($metaId, $termId, $key): void
+    {
+        // A category being created has no products yet; one being deleted has had them purged.
+        if ($key !== 'order' || doing_action('create_term') || isset($this->childrenOf[(int) $termId])) {
+            return;
+        }
+        $term = get_term((int) $termId, 'product_cat');
+        if ($term instanceof \WP_Term && ($products = Rules::productsUnder($term)) !== []) {
+            $this->purger->addMany($products, Reason::of('term_order'));
         }
     }
 
     public function onTermGoing(int $termId, string $taxonomy): void
     {
         $this->onTerm($termId, 0, $taxonomy, 'term_deleted');
+        $term = get_term($termId, $taxonomy);
+        if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term && Rules::postsUnder($term) !== []) {
+            $children = get_terms(['taxonomy' => $taxonomy, 'parent' => $termId, 'hide_empty' => false, 'fields' => 'ids']);
+            $this->childrenOf[$termId] = is_array($children) ? array_map('intval', $children) : [];
+        }
+    }
+
+    /**
+     * After a term is deleted, with its slug in the address of its posts: they
+     * have a new one, under another category, and so have those of the
+     * categories under it. nginx may have kept a redirect there, from the time
+     * it led to the address that now redirects back: a loop until it expired.
+     *
+     * Left untyped: WordPress passes on what its caller gave.
+     *
+     * @param  mixed  $termId
+     * @param  mixed  $ttId
+     * @param  mixed  $taxonomy
+     * @param  mixed  $term
+     * @param  mixed  $objectIds  the posts it was on
+     */
+    public function onTermGone($termId, $ttId, $taxonomy, $term, $objectIds): void
+    {
+        $children = $this->childrenOf[(int) $termId] ?? null;
+        unset($this->childrenOf[(int) $termId]);
+        if ($children === null || ($term instanceof \WP_Term && Rules::productsUnder($term) !== [])) {
+            // Nothing to add, or every product already purged by onTermGoing().
+            return;
+        }
+        foreach ($children as $id) {
+            $child = get_term($id, (string) $taxonomy);
+            if ($child instanceof \WP_Term) {
+                $this->purger->addMany(Rules::postsUnder($child));
+            }
+        }
+        $types = array_filter((array) (get_taxonomy((string) $taxonomy)->object_type ?? []), [Rules::class, 'publicType']);
+        $ids = array_map('intval', (array) $objectIds);
+        // The IDs first: too many to name are never loaded. An empty post__in would be every post.
+        $ids = $ids === [] || $types === [] ? [] : get_posts(['post__in' => $ids, 'post_type' => array_values($types), 'post_status' => 'publish', 'numberposts' => Purger::CLEAR_ABOVE + 1, 'orderby' => 'none', 'fields' => 'ids']);
+        if (count($ids) > Purger::CLEAR_ABOVE) {
+            $this->purger->everything();
+
+            return;
+        }
+        _prime_post_caches($ids, true, false);
+        foreach ($ids as $id) {
+            $post = get_post($id);
+            $link = $post instanceof \WP_Post && self::public($post) ? get_permalink($post) : false;
+            if (is_string($link)) {
+                $this->purger->addMany(Rules::under($link));
+            }
+        }
     }
 
     public function onOption(string $option): void
