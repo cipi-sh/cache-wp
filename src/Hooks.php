@@ -91,20 +91,20 @@ final class Hooks
             'save_post_wp_template_part' => ['template_part_saved', 'templates'],
             'save_post_wp_global_styles' => ['global_styles_saved', 'templates'],
             'save_post_wp_navigation' => ['navigation_saved', 'templates'],
+            // Elementor deleted its CSS files (Tools → Clear Files & Data, its Site Settings, a CSS setting,
+            // `wp elementor flush-css`). It writes them again when PHP makes a page, which a cached page
+            // never does: until it expired, it linked files that were gone. Per site, as Elementor clears them.
+            'elementor/core/files/clear_cache' => ['elementor_css_cleared', 'templates'],
         ];
         foreach ($everywhere as $hook => [$code, $group]) {
             add_action($hook, fn () => $this->everywhere($group, Reason::of($code)));
         }
-        // Elementor deleted its CSS files (Tools → Clear Files & Data, its Site Settings, a CSS setting,
-        // `wp elementor flush-css`). It writes them again when PHP makes a page, which a cached page
-        // never does: until it expired, it linked files that were gone. Per site, as Elementor clears them.
-        // Not one of the groups a site can turn off: a page left in the cache would be without its styles.
-        add_action('elementor/core/files/clear_cache', fn () => $this->purger->everything(Reason::of('elementor_css_cleared')));
         // Elementor's global classes, published: it deletes the CSS file of each page that uses them, without
-        // the event above. 'preview' is a draft of them: no visitor sees it.
+        // the event above. 'preview' is a draft of them: no visitor sees it. Elementor 3.28 has no drafts of
+        // them, and does not say.
         add_action('elementor/global_classes/update', function ($context = ''): void {
-            if ($context === 'frontend') {
-                $this->purger->everything(Reason::of('elementor_css_cleared'));
+            if ($context !== 'preview') {
+                $this->everywhere('templates', Reason::of('elementor_css_cleared'));
             }
         }, 10, 1);
         // The files of WordPress, of a plugin or of a theme: on a multisite every site runs them.
