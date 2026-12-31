@@ -938,7 +938,7 @@ namespace Cipi\Cache\Tests {
     $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
     $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the settings from the REST API: the pages as a list, cleaned the same way');
     $ok(Settings::sanitize(['always' => "/a/\n/b/"])['always'] === ['/a/', '/b/'], '…or as lines of text, as before');
-    $ok(Settings::sanitize(null) === ['enabled' => false, 'mode' => 'smart', 'always' => [], 'site_wide' => Settings::groups(null)], 'nothing sent: a valid option, not an error');
+    $ok(Settings::sanitize(null) === Settings::defaults(), 'nothing sent, on a site that never saved: the defaults, not an error');
     $all = array_fill_keys(['menus', 'widgets', 'theme', 'templates', 'settings', 'updates', 'translations', 'plugins'], true);
     $ok(Settings::groups(null) === $all && array_keys(Settings::SITE_WIDE) === array_keys($all) && Settings::defaults()['site_wide'] === $all, 'what is on every page, in groups: all on for a site that never chose');
     $ok(Settings::sanitize(['site_wide' => ['translations' => false, 'menus' => '0', 'widgets' => 1, 'unknown' => false]])['site_wide'] === array_merge($all, ['menus' => false, 'translations' => false])
@@ -946,6 +946,31 @@ namespace Cipi\Cache\Tests {
     $schema = Settings::schema()['properties']['site_wide'];
     $ok($schema['type'] === 'object' && array_keys($schema['properties']) === array_keys($all) && $schema['additionalProperties'] === false && $schema['properties']['menus'] === ['type' => 'boolean'], '…and the REST schema takes each group as a boolean, nothing else');
     $ok(Settings::schema()['properties']['mode']['enum'] === ['smart', 'all'] && Settings::schema()['additionalProperties'] === false, 'the REST schema takes the modes it knows, nothing else');
+
+    // A save that names only some settings (REST, update_option, WP-CLI) changes those, and keeps the rest.
+    $saved = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/', '/events/*'], 'site_wide' => array_merge($all, ['menus' => false])];
+    $w['options'][Settings::OPTION] = $saved;
+    $ok(Settings::sanitize(['mode' => 'smart']) === array_merge($saved, ['mode' => 'smart']), 'the mode alone: purging stays on, "Also purge" and the groups as they were');
+    $ok(Settings::sanitize(['enabled' => false]) === array_merge($saved, ['enabled' => false]), 'purging off alone: the mode, "Also purge" and the groups kept');
+    $ok(Settings::sanitize(['always' => ['/shop/']]) === array_merge($saved, ['always' => ['/shop/']]), '"Also purge" alone: the rest kept');
+    $ok(Settings::sanitize([]) === $saved && Settings::sanitize(null) === $saved && Settings::sanitize('all') === $saved && Settings::sanitize(false) === $saved, 'nothing named, or not settings at all: nothing changes');
+    $ok(Settings::sanitize(['always' => []])['always'] === [] && Settings::sanitize(['always' => ''])['always'] === [] && Settings::sanitize(['always' => null])['always'] === [], '"Also purge" sent empty: emptied');
+    $ok(Settings::sanitize(['enabled' => ''])['enabled'] === false && Settings::sanitize(['enabled' => null])['enabled'] === false, 'enabled sent empty: off');
+    $ok(Settings::sanitize(['mode' => 'weird'])['mode'] === 'all' && Settings::sanitize(['mode' => ''])['mode'] === 'all', 'a mode it does not know: the saved one stays');
+    $ok(Settings::sanitize(['site_wide' => ['widgets' => false]])['site_wide'] === array_merge($all, ['menus' => false, 'widgets' => false]), 'one group alone: the others as saved');
+    $ok(Settings::sanitize(['site_wide' => ['menus' => true]])['site_wide'] === $all, '…and a group named on is on again');
+    $ok(Settings::sanitize(['site_wide' => []])['site_wide'] === $saved['site_wide'] && Settings::sanitize(['site_wide' => 'x'])['site_wide'] === $saved['site_wide'], 'no group named: the groups as saved');
+    // Written past sanitize() (the plugin off, the database by hand): read as it would have been saved.
+    $w['options'][Settings::OPTION] = ['always' => "/a/\n/b/"];
+    $ok((new Settings())->alwaysPurge() === ['/a/', '/b/'] && Settings::sanitize(['mode' => 'all'])['always'] === ['/a/', '/b/'], '"Also purge" saved as lines of text: the mode alone keeps the two pages, not one made of both');
+    $w['options'][Settings::OPTION] = ['always' => ['shop', '/a/', ['/q/'], new \stdClass()]];
+    $ok(Settings::sanitize(['mode' => 'all'])['always'] === ['/a/'] && Settings::sanitize(['always' => ['/c/']])['always'] === ['/c/'], '…or as a list with things that are not pages: the page kept, and a save repairs it');
+    $w['options'][Settings::OPTION] = $saved;
+    $ok(Settings::sanitize(['always' => new \stdClass()])['always'] === [], '"Also purge" sent as an object: no page, not an error');
+    $once = Settings::sanitize(['mode' => 'smart']);
+    $w['options'][Settings::OPTION] = [];
+    $ok(Settings::sanitize($once) === $once, 'sanitized again when the option is created: the same');
+    $ok(Settings::sanitize(['mode' => 'all']) === array_merge(Settings::defaults(), ['mode' => 'all']), 'the first save of a site, the mode alone: purging on, as by default');
 
     $ok(Admin::checked(['ok' => true, 'output' => "Page cache of 'blog': 0 file(s) purged"], 'blog')['state'] === 'ok', 'a check: Cipi answers');
     $off = Admin::checked(['ok' => true, 'output' => "The page cache of 'blog' is off"], 'blog');

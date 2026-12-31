@@ -53,7 +53,7 @@ final class Settings
         return [
             'enabled' => (bool) ($stored['enabled'] ?? true),
             'mode' => in_array($stored['mode'] ?? '', [self::MODE_SMART, self::MODE_ALL], true) ? $stored['mode'] : self::MODE_SMART,
-            'always' => array_values(array_filter(array_map('strval', (array) ($stored['always'] ?? [])))),
+            'always' => self::lines($stored['always'] ?? []),
             'site_wide' => self::groups($stored['site_wide'] ?? null),
         ];
     }
@@ -132,29 +132,50 @@ final class Settings
     }
 
     /**
+     * The option as it is saved. A setting left out keeps its saved value:
+     * `{"mode": "all"}` through the REST API, `update_option()` or WP-CLI
+     * changes the mode and nothing else. `always` sent empty is emptied.
+     *
      * @param  mixed  $input  from the settings page: `always` as a list, or as lines of text
      * @return array{enabled: bool, mode: string, always: list<string>, site_wide: array<string, bool>}
      */
     public static function sanitize($input): array
     {
+        // Read, never written here: WordPress sanitizes before it saves, so this is still what was saved.
+        $saved = (new self())->all();
+        // Not the settings at all (null, a string): no setting is named, none changes.
         $input = is_array($input) ? $input : [];
-        $lines = $input['always'] ?? [];
-        $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', (string) $lines) ?: []);
-        $always = [];
+        $groups = is_array($input['site_wide'] ?? null) ? $input['site_wide'] : [];
+
+        return [
+            'enabled' => array_key_exists('enabled', $input) ? ! empty($input['enabled']) : $saved['enabled'],
+            'mode' => in_array($input['mode'] ?? '', [self::MODE_SMART, self::MODE_ALL], true) ? $input['mode'] : $saved['mode'],
+            'always' => array_key_exists('always', $input) ? self::lines($input['always']) : $saved['always'],
+            'site_wide' => self::groups($groups + $saved['site_wide']),
+        ];
+    }
+
+    /**
+     * The pages of "Also purge, every time": each once, up to 50. Read this way
+     * too, not only saved: an option written past sanitize() (the plugin off, a
+     * database edited by hand) can hold lines of text, which a save that leaves
+     * them out would keep as one page.
+     *
+     * @param  mixed  $lines  a list, or lines of text
+     * @return list<string>
+     */
+    private static function lines($lines): array
+    {
+        $lines = is_array($lines) ? array_filter($lines, 'is_string') : (preg_split('/\R/', is_scalar($lines) ? (string) $lines : '') ?: []);
+        $kept = [];
         foreach ($lines as $line) {
             $page = Purger::normalize($line);
-            if ($page !== null && ! in_array($page, $always, true) && count($always) < 50) {
-                $always[] = $page;
+            if ($page !== null && ! in_array($page, $kept, true) && count($kept) < 50) {
+                $kept[] = $page;
             }
         }
 
-        return [
-            'enabled' => ! empty($input['enabled']),
-            'mode' => ($input['mode'] ?? '') === self::MODE_ALL ? self::MODE_ALL : self::MODE_SMART,
-            'always' => $always,
-            // Left out (a request from before the groups, or one that sends the others only): on.
-            'site_wide' => self::groups($input['site_wide'] ?? null),
-        ];
+        return $kept;
     }
 
     /** @param  array{ok: bool, everything: bool, pages: list<string>, output: string, reasons: list<string>}  $result */

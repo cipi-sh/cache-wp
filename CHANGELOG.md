@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**A save that sends only some settings keeps the others.** `{"cipi_cache": {"mode": "all"}}` through `/wp/v2/settings`, or the same from `update_option()` or `wp option update`, also turned purging off and emptied *Also purge, every time*. A setting left out now keeps its saved value; *Also purge, every time* sent empty is emptied. The groups of *Purge every page when these change* are kept one by one. The Cipi Cache page sends every setting and works as before.
+
+- If a script left a setting out to reset it, send the value it should have now: `wp option patch update cipi_cache always ''`, `wp option patch update cipi_cache mode smart`. For the same reason `wp option patch delete cipi_cache always` leaves the value as it is. `wp option delete cipi_cache` still puts every setting back to its default.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
