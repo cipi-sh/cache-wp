@@ -567,6 +567,8 @@ namespace Cipi\Cache\Tests {
     $all = $asked(fn () => wp_set_object_terms(10, [6], 'category'));
     $ok(in_array('/c/events/', $all, true) && in_array('/c/events/page/*', $all, true) && in_array('/c/music/', $all, true) && in_array('/c/events/hello-world/*', $all, true) && in_array('/c/music/hello-world/*', $all, true)
         && ! in_array('/c/events/*', $all, true) && ! in_array('/c/music/*', $all, true), 'posts under the archive of their category (/c/%category%/): the two archives and the post, not the other posts');
+    $all = $asked(fn () => wp_remove_object_terms(10, [6], 'category'));
+    $ok(in_array('/c/music/', $all, true) && in_array('/c/music/hello-world/*', $all, true) && ! in_array('/c/music/*', $all, true), '…its last category taken: its old address is what says that posts are under that archive');
     unset($w['category_base']);
     $w['links'][10] = '/hello-world/';
 
@@ -615,12 +617,15 @@ namespace Cipi\Cache\Tests {
     $ok(in_array('https://blog.example.com/hello-world/*', $all, true) && in_array('https://blog.example.com/two/hello-world/*', $all, true) && in_array('https://blog.example.com/two/category/events/*', $all, true)
         && home_url() === 'https://blog.example.com' && get_current_blog_id() === 1, 'on a multisite, the same post id on two sites (switch_to_blog): each on its own site, and back where it was');
     $counted = 0;
+    $looked = 0;
+    $w['filters']['cipi_cache_post_type_public'] = [function (bool $public) use (&$looked): bool { $looked++; return $public; }];
     switch_to_blog(2);
     $all = $asked(function () use ($net, &$w): void {
         $net->everything();
         wp_set_object_terms(10, [5], 'category');
     });
-    $ok($all === ['https://blog.example.com/two/*'] && $counted === 0, 'on a multisite, every page of the site purged already: nothing more is worked out');
+    unset($w['filters']['cipi_cache_post_type_public']);
+    $ok($all === ['https://blog.example.com/two/*'] && $counted === 0 && $looked === 0, 'on a multisite, every page of the site purged already: nothing more is worked out');
     $ran = [];
     $net->everything();
     restore_current_blog();
