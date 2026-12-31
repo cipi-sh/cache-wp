@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+**An action after Cipi purged: `cipi_cache_purged`** (`$pages, $result`), to purge the same pages from a CDN in front of the site. It runs once for each purge, only when Cipi answered every call without an error, and not for a connection check. A callback that throws does not undo the purge: the log shows what it threw. The README has an example.
+
 ### Fixed
 
 **A product moved to another category stayed listed in the old one.** WooCommerce's REST API, an import or a sync, `wp post term` and `wp_set_post_terms()` change a post's terms without saving the post, and nothing was purged. The post, the archives it leaves and the ones it joins are purged now, once, and only when a term really changes. Deleting a term purges each post that had it too.
