@@ -42,7 +42,9 @@ add_action('plugins_loaded', static function (): void {
     // page of the site WordPress is on — https://shop.example.com/* — asked
     // when the change happens, since a request can move between sites.
     $site = is_multisite() ? static fn (): string => Cipi\Cache\Rules::path(home_url('/')) . '*' : null;
-    $purger = new Cipi\Cache\Purger($app, null, $site);
+    // In a network in sub-folders the main site's prefix is the other sites' too: they stay.
+    $others = is_multisite() ? static fn (string $scope, int $max): array => Cipi\Cache\Rules::sitesUnder($scope, get_current_blog_id(), $max) : null;
+    $purger = new Cipi\Cache\Purger($app, null, $site, $others);
     $settings = new Cipi\Cache\Settings();
 
     (new Cipi\Cache\Hooks($purger, $settings))->register();

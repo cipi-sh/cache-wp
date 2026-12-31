@@ -12,6 +12,11 @@
  * A page is a path (`/hello-world/`: every domain of the app, http and https,
  * with its `?utm_…` variants), a prefix (`/category/news/*`), or a full URL
  * (`https://shop.example.com/x/`: that host only — the multisite case).
+ *
+ * `--except=<page>` keeps what it names. The main site of a network in
+ * sub-folders is `https://example.com/*`, and so are the other sites: they are
+ * its exceptions. An older Cipi refuses the whole call and purges nothing, and
+ * the site is asked for again without them.
  */
 
 namespace Cipi\Cache;
@@ -40,6 +45,14 @@ final class Purger
     /** @var array<string, true> on a multisite: the sites whose every page goes, each as one prefix */
     private array $sites = [];
 
+    /**
+     * Apart from $sites, which go whole: a site with other sites under its
+     * prefix, which stay. Every page of it, and not of them.
+     *
+     * @var array<string, list<string>> the site's prefix => theirs
+     */
+    private array $spared = [];
+
     /** @var list<string|list<string>> why, for the log: a string, or a code and what it is about (see Reason) */
     private array $reasons = [];
 
@@ -49,17 +62,23 @@ final class Purger
     /** @var (callable(): ?string)|null on a multisite: every page of the site a change is on, as one prefix */
     private $site;
 
+    /** @var (callable(string, int): list<string>)|null on a multisite: the other sites under a prefix, no more than so many */
+    private $others;
+
     /**
      * @param  string  $app  the app's name on the server (its Linux user)
      * @param  callable|null  $runner  for tests; the default runs the command with proc_open or exec
      * @param  callable|null  $site  on a multisite: gives `https://shop.example.com/*`, every page of the
      *                               site WordPress is on when it is called (the sites share one Cipi app,
      *                               and one cache); null on a single site
+     * @param  callable|null  $others  on a multisite: given that prefix and a number, the other sites whose
+     *                                 pages are under it (`https://example.com/shop/*`), at most so many
      */
-    public function __construct(private string $app, ?callable $runner = null, ?callable $site = null)
+    public function __construct(private string $app, ?callable $runner = null, ?callable $site = null, ?callable $others = null)
     {
         $this->runner = $runner ?? [self::class, 'run'];
         $this->site = $site;
+        $this->others = $others;
     }
 
     public function app(): string
@@ -105,10 +124,15 @@ final class Purger
         // site is every page of that site, not of the others. $network is for
         // what changes them all — an update, a plugin activated for the network.
         $scope = $network ? null : $this->siteScope();
-        if ($scope !== null) {
-            $this->sites[$scope] = true;
-        } else {
+        if ($scope === null) {
             $this->everything = true;
+        } elseif (! isset($this->sites[$scope]) && ! isset($this->spared[$scope])) {
+            $others = $this->othersUnder($scope);
+            if ($others === []) {
+                $this->sites[$scope] = true;
+            } else {
+                $this->spared[$scope] = $others;
+            }
         }
         $this->remember($reason);
     }
@@ -124,6 +148,36 @@ final class Purger
 
         // A prefix on a host of its own, or nothing: never a bare "/*", which is every site.
         return $scope !== null && str_ends_with($scope, '*') && preg_match('#^https?://#', $scope) ? $scope : null;
+    }
+
+    /**
+     * The other sites under the prefix of the site WordPress is on: what its
+     * every page is not. One call takes them all or it cannot name them, so a
+     * network with more keeps the first ones; the rest go along, as all did.
+     *
+     * @return list<string>
+     */
+    private function othersUnder(string $scope): array
+    {
+        return $this->others === null ? [] : ($this->others)($scope, self::MAX_PER_CALL - 1);
+    }
+
+    /**
+     * Whether a page, or a prefix, has something in common with one of these prefixes.
+     *
+     * @param  list<string>  $prefixes
+     */
+    private static function touches(string $page, array $prefixes): bool
+    {
+        $start = str_ends_with($page, '*') ? substr($page, 0, -1) : null;
+        foreach ($prefixes as $prefix) {
+            $prefix = substr($prefix, 0, -1);
+            if (str_starts_with($page, $prefix) || ($start !== null && str_starts_with($prefix, $start))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param  string|list<string>  $reason */
@@ -151,7 +205,7 @@ final class Purger
 
     public function pending(): bool
     {
-        return $this->everything || $this->sites !== [] || $this->pages !== [];
+        return $this->everything || $this->sites !== [] || $this->spared !== [] || $this->pages !== [];
     }
 
     /** @return list<string> */
@@ -181,18 +235,28 @@ final class Purger
     {
         $pages = $this->pages();
         $everything = $this->wantsEverything();
-        $sites = array_keys($this->sites);
-        if (! $everything && count($pages) > self::CLEAR_ABOVE && ($scope = $this->siteScope()) !== null && ! in_array($scope, $sites, true)) {
+        $scope = $everything ? null : $this->siteScope();
+        if ($scope !== null && ! isset($this->sites[$scope]) && ! isset($this->spared[$scope])) {
             // Past that many pages one clear is cheaper: of this site, on a multisite.
-            $sites[] = $scope;
+            $many = count($pages) > self::CLEAR_ABOVE;
+            // "/*" asked for as a page, by hand or every time, is every page of this site too.
+            if ($many || isset($this->pages[$scope])) {
+                $others = $this->othersUnder($scope);
+                if ($others !== []) {
+                    $this->spared[$scope] = $others;
+                } elseif ($many) {
+                    $this->sites[$scope] = true;
+                }
+            }
         }
-        if ($everything) {
-            $sites = [];
-        } elseif ($sites !== []) {
-            // A site that goes whole takes its pages along: they are not sent again.
-            $pages = array_values(array_filter($pages, static function (string $page) use ($sites): bool {
+        // A site that goes whole has nothing to spare.
+        $spared = $everything ? [] : array_diff_key($this->spared, $this->sites);
+        $sites = $everything ? [] : array_merge(array_keys($this->sites), array_keys($spared));
+        if ($sites !== []) {
+            // A site takes its pages along: they are not sent again. Not those of a site spared under it.
+            $pages = array_values(array_filter($pages, static function (string $page) use ($sites, $spared): bool {
                 foreach ($sites as $site) {
-                    if (str_starts_with($page, substr($site, 0, -1))) {
+                    if (str_starts_with($page, substr($site, 0, -1)) && ($page === $site || ! self::touches($page, $spared[$site] ?? []))) {
                         return false;
                     }
                 }
@@ -204,6 +268,7 @@ final class Purger
         $reasons = $this->reasons;
         $this->pages = [];
         $this->sites = [];
+        $this->spared = [];
         $this->everything = false;
         $this->reasons = [];
 
@@ -213,9 +278,20 @@ final class Purger
 
         $outputs = [];
         $ok = true;
-        $calls = $everything ? [[]] : array_chunk($pages, self::MAX_PER_CALL);
+        // A site with others spared goes in a call of its own: what stays is said for a whole call.
+        $calls = [];
+        foreach ($spared as $site => $stay) {
+            $calls[] = array_merge([$site], array_map(static fn (string $other): string => "--except={$other}", $stay));
+        }
+        $rest = array_chunk(array_values(array_diff($pages, array_keys($spared))), self::MAX_PER_CALL);
+        $calls = $everything ? [[]] : array_merge($calls, $rest);
         foreach ($calls as $chunk) {
-            [$code, $out] = ($this->runner)(array_merge(['sudo', '-n', self::HELPER, $this->app], $chunk));
+            $call = array_merge(['sudo', '-n', self::HELPER, $this->app], $chunk);
+            [$code, $out] = ($this->runner)($call);
+            if ($code !== 0 && isset($spared[$chunk[0] ?? '']) && str_contains($out, '--except=')) {
+                // An older Cipi took it for a page, and purged nothing: as it was, the others go along.
+                [$code, $out] = ($this->runner)(array_slice($call, 0, 5));
+            }
             $outputs[] = trim($out);
             $ok = $ok && $code === 0;
         }

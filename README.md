@@ -147,7 +147,7 @@ add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
 }, 10, 2);
 ```
 
-Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`), `cipi_cache_post_type_public` and `cipi_cache_taxonomy_public` (`$public, $name`: whether a post type's or a taxonomy's changes purge its pages; by default, when it is public or publicly queryable — never for WordPress's own blocks, templates and menus).
+Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_sites_kept` (`$sites, $scope`: see [Multisite](#multisite)), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`), `cipi_cache_post_type_public` and `cipi_cache_taxonomy_public` (`$public, $name`: whether a post type's or a taxonomy's changes purge its pages; by default, when it is public or publicly queryable — never for WordPress's own blocks, templates and menus).
 
 ## Multisite
 
@@ -157,7 +157,22 @@ The same for **Purge a path**, and for the toolbar's **Purge this page**: a path
 
 Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`.
 
-Every site's domain has to be a domain or an alias of the same Cipi app. In a network in sub-folders the main site's pages are a prefix of the others' (`https://example.com/*`): its *every page* takes theirs along.
+Every site's domain has to be a domain or an alias of the same Cipi app. In a network in sub-folders the main site's prefix, `https://example.com/*`, holds the other sites too. Its *every page* leaves them out:
+
+```bash
+sudo cipi-cache-clear <app> 'https://example.com/*' '--except=https://example.com/shop/*' …
+```
+
+- It needs a Cipi whose `cipi-cache-clear` takes `--except=`: `sudo /usr/local/bin/cipi-cache-clear <app> --status` says `"purge_except": true`. With one that does not, all the sites go along.
+- The plugin adds the exceptions by itself, from the network's list of sites. An archived, deleted or spam site is not one: what is left of it in the cache goes with the main site's pages.
+- One purge takes 499 of them. In a larger network the other sites go along with the main one.
+- If the other sites show something of the main one, such as its menu, a change there no longer empties their cache. Run `wp cipi-cache purge --network` after it, or have all the sites go along again:
+
+```php
+add_filter('cipi_cache_sites_kept', '__return_empty_array');
+```
+
+The filter gets the sites that stay (`$sites`, as `https://example.com/shop/*`) and the prefix that is purged (`$scope`). Take a site out of the list and it goes along. An answer that is not a list keeps none.
 
 ## Bedrock and Radicle
 

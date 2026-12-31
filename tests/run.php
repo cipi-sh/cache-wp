@@ -136,6 +136,21 @@ namespace {
         }
         return home_url($base . implode('/', $slugs) . '/');
     }
+    if (! function_exists('get_current_blog_id')) {
+        function get_current_blog_id(): int { return $GLOBALS['wp']['blog_id'] ?? 1; }
+    }
+    // The arguments the plugin gives, as WP_Site_Query reads them; one it does not know is an error.
+    function get_sites(array $args): array
+    {
+        $known = ['domain__in', 'search', 'search_columns', 'site__not_in', 'archived', 'deleted', 'spam', 'number', 'update_site_meta_cache'];
+        if (array_diff(array_keys($args), $known) !== [] || $args['search_columns'] !== ['path']) {
+            throw new RuntimeException('get_sites(): ' . implode(', ', array_keys($args)));
+        }
+        $found = array_filter($GLOBALS['wp']['sites'] ?? [], fn ($s) => in_array($s->domain, $args['domain__in'], true) && str_contains($s->path, $args['search'])
+            && ! in_array($s->blog_id, $args['site__not_in'], true) && $s->archived === $args['archived'] && $s->deleted === $args['deleted'] && $s->spam === $args['spam']);
+
+        return array_slice(array_values($found), 0, $args['number']);
+    }
     function post_type_supports(string $type, string $f): bool { return $type === 'post'; }
     function get_author_posts_url(int $id): string { return home_url($id === 2 ? '/author/bea/' : '/author/andrea/'); }
     function get_year_link(int $y): string { return home_url("/{$y}/"); }
@@ -829,6 +844,162 @@ namespace Cipi\Cache\Tests {
         $odd->flush();
         $ok(count($ran) === 1 && count($ran[0]) === 4, 'a site prefix that is not one (' . ($bad === '' ? 'empty' : $bad) . '): the whole app, as on a single site');
     }
+
+    echo "--- a network in sub-folders: the main site's every page is not the other sites'\n";
+    // The network's table, as get_sites() reads it: id, domain, path.
+    $site = fn (int $id, string $domain, string $path): object => (object) ['blog_id' => $id, 'domain' => $domain, 'path' => $path, 'archived' => 0, 'deleted' => 0, 'spam' => 0];
+    $w['sites'] = [$site(1, 'example.com', '/'), $site(2, 'example.com', '/shop/'), $site(3, 'example.com', '/news/'), $site(4, 'mapped.org', '/')];
+    foreach (['archived', 'deleted', 'spam'] as $i => $flag) {
+        $gone = $site(5 + $i, 'example.com', "/{$flag}/");
+        $gone->$flag = 1;
+        $w['sites'][] = $gone;
+    }
+    $w['home'] = 'https://example.com';
+    $w['blog_id'] = 1;
+    $othersOf = fn (string $scope, int $max): array => Rules::sitesUnder($scope, get_current_blog_id(), $max);
+    $ok(Rules::sitesUnder('https://example.com/*', 1, 499) === ['https://example.com/shop/*', 'https://example.com/news/*'], 'the sites under the main one: not itself, not one on its own domain, not an archived, deleted or spam one');
+    $ok(Rules::sitesUnder('https://example.com/shop/*', 2, 499) === [] && Rules::sitesUnder('https://mapped.org/*', 4, 499) === [], '…a site in a folder, a site on its own domain: none');
+    $ok(Rules::sitesUnder('https://www.example.com/*', 1, 499) === ['https://www.example.com/shop/*', 'https://www.example.com/news/*'], '…asked for with www., as WordPress finds them');
+    $ok(Rules::sitesUnder('https://example.com/*', 1, 1) === ['https://example.com/shop/*'], '…no more than asked');
+    $ok(Rules::sitesUnder('/*', 1, 499) === [], '…a prefix that is not on a host: none');
+    // A network installed in a folder, and a main site whose address is not where the table has it.
+    $wasSites = $w['sites'];
+    $w['sites'] = [$site(1, 'example.com', '/wp/'), $site(2, 'example.com', '/wp/shop/'), $site(3, 'example.com', '/wpress/')];
+    $ok(Rules::sitesUnder('https://example.com/wp/*', 1, 499) === ['https://example.com/wp/shop/*'], 'a network in a folder: the sites under it, not a folder that starts the same');
+    $ok(! in_array('https://example.com/wp/*', Rules::sitesUnder('https://example.com/*', 1, 499), true), '…its main site at the root: never an exception to itself');
+    $w['sites'] = $wasSites;
+
+    $sub = new Purger('blog', $runner, $siteOf, $othersOf);
+    $main = ['https://example.com/*', '--except=https://example.com/shop/*', '--except=https://example.com/news/*'];
+    $ran = [];
+    $sub->everything(Reason::of('menu_updated'));
+    $r = $sub->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === $main && $r['ok'] && $r['sites'] === ['https://example.com/*'] && $r['pages'] === ['https://example.com/*'], 'a menu on the main site: its pages, but the other sites\'');
+    $ran = [];
+    $sub->add('https://example.com/*');                     // what Purge a path makes of it
+    $r = $sub->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === $main && $r['pages'] === ['https://example.com/*'], '…"/*" typed by hand on the main site: the same');
+    $ran = [];
+    $sub->everything('x');
+    foreach (['https://example.com/blog/hello/', 'https://example.com/shopping/', 'https://example.com/shop', 'https://example.com/archived/x/'] as $page) {
+        $sub->add($page);                                  // the main site's own: they go with it
+    }
+    foreach (['https://example.com/shop/cart/', 'https://example.com/ne*', 'https://mapped.org/y/'] as $page) {
+        $sub->add($page);                                  // of another site, or partly: sent
+    }
+    $r = $sub->flush();
+    $ok(count($ran) === 2 && array_slice($ran[0], 4) === $main && array_slice($ran[1], 4) === ['https://example.com/ne*', 'https://example.com/shop/cart/', 'https://mapped.org/y/'], 'with pages of the other sites in the same request: those are purged, in a call without exceptions; /blog/ is the main site\'s');
+    $ran = [];
+    $sub->everything('main');
+    $w['home'] = 'https://example.com/shop';
+    $w['blog_id'] = 2;
+    $sub->everything('shop');
+    $sub->add('https://example.com/shop/cart/');           // the shop goes whole: not sent again
+    $r = $sub->flush();
+    $w['home'] = 'https://example.com';
+    $w['blog_id'] = 1;
+    $ok(count($ran) === 2 && array_slice($ran[0], 4) === $main && array_slice($ran[1], 4) === ['https://example.com/shop/*'] && count($r['sites']) === 2, 'the main site and another in one request: both whole');
+    $ran = [];
+    for ($i = 0; $i < 1600; $i++) {
+        $sub->add("https://example.com/p{$i}/");
+    }
+    $sub->add('https://example.com/shop/x/');
+    $r = $sub->flush();
+    $ok(count($ran) === 2 && array_slice($ran[0], 4) === $main && array_slice($ran[1], 4) === ['https://example.com/shop/x/'], 'past 1500 pages of the main site: every page of it, and the one of the shop');
+    $ran = [];
+    $sub->everything('x');
+    $sub->everything('an update', true);
+    $sub->flush();
+    $ok(count($ran) === 1 && count($ran[0]) === 4, 'an update: the whole app, no exceptions');
+    $w['home'] = 'https://example.com/shop';
+    $w['blog_id'] = 2;
+    $ran = [];
+    $sub->everything('x');
+    $sub->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://example.com/shop/*'], 'a site in a folder: as before');
+    $w['home'] = 'https://example.com';
+    $w['blog_id'] = 1;
+
+    // A Cipi from before --except=: its words, as the helper of 6.3.0 answers.
+    $old = function (array $argv) use (&$ran): array {
+        $ran[] = $argv;
+        foreach (array_slice($argv, 4) as $a) {
+            if ($a[0] === '-') {
+                return [2, "cipi-cache-clear: not a page of 'blog': {$a}"];
+            }
+        }
+
+        return [0, "Page cache of 'blog': 9 file(s) purged for 1 page(s)"];
+    };
+    $ran = [];
+    $before = new Purger('blog', $old, $siteOf, $othersOf);
+    $before->everything('x');
+    $r = $before->flush();
+    $ok(count($ran) === 2 && array_slice($ran[1], 4) === ['https://example.com/*'] && $r['ok'] && $r['output'] === "Page cache of 'blog': 9 file(s) purged for 1 page(s)", 'a Cipi from before the option refuses it: the site again without it, as it was');
+    $ran = [];
+    $refused = new Purger('blog', function (array $argv) use (&$ran): array { $ran[] = $argv; return [1, 'sudo: a password is required']; }, $siteOf, $othersOf);
+    $refused->everything('x');
+    $r = $refused->flush();
+    $ok(count($ran) === 1 && $r['ok'] === false && $r['output'] === 'sudo: a password is required', '…any other failure: said, not tried again');
+
+    // cipi_cache_sites_kept: a site whose pages show something of the main one can go along with it.
+    $kept = function (callable $filter) use (&$ran, &$w, $sub): array {
+        $w['filters']['cipi_cache_sites_kept'] = [$filter];
+        $ran = [];
+        $sub->everything(Reason::of('menu_updated'));
+        $sub->add('https://example.com/shop/cart/');
+        $r = $sub->flush();
+        unset($w['filters']['cipi_cache_sites_kept']);
+
+        return [array_map(fn (array $call): array => array_slice($call, 4), $ran), $r];
+    };
+    $given = [];
+    [$calls] = $kept(function (array $sites, string $scope) use (&$given): array { $given = [$sites, $scope]; return $sites; });
+    $ok($given === [['https://example.com/shop/*', 'https://example.com/news/*'], 'https://example.com/*'] && $calls === [$main, ['https://example.com/shop/cart/']], 'cipi_cache_sites_kept: given the sites and the prefix; as they are, nothing changes');
+    [$calls, $r] = $kept(fn () => []);                     // __return_empty_array
+    $ok($calls === [['https://example.com/*']] && $r['pages'] === ['https://example.com/*'] && $r['sites'] === ['https://example.com/*'], '…an empty array: as before, one call, no exceptions, the shop\'s page along with the rest');
+    [$calls] = $kept(fn (array $sites): array => array_diff($sites, ['https://example.com/shop/*']));
+    $ok($calls === [['https://example.com/*', '--except=https://example.com/news/*']], '…a site taken out goes along, its pages not sent again');
+    foreach (['null' => null, 'false' => false, 'a string' => 'https://example.com/shop/*', 'a number' => 3] as $what => $value) {
+        [$calls] = $kept(fn () => $value);
+        $ok($calls === [['https://example.com/*']], "…{$what} instead of a list: every site goes, none stays stale");
+    }
+    [$calls] = $kept(fn (array $sites): array => [new \stdClass(), ['x'], 7, null, 'https://evil.test/*', 'https://example.com/*', $sites[1]]);
+    $ok($calls === [['https://example.com/*', '--except=https://example.com/news/*']], '…what is not a site of the list is dropped: a filter only takes sites out');
+
+    // Menu saved, then "/*" as a page and more than one call of pages: the order of the queue changes nothing.
+    $ran = [];
+    $sub->add('https://example.com/*');
+    $sub->everything('x');
+    $sub->everything('again');
+    $r = $sub->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === $main && $r['sites'] === ['https://example.com/*'] && $r['pages'] === ['https://example.com/*'], '…"/*" and every page in one request: one call');
+    $ran = [];
+    $sub->everything('x');
+    $ok($sub->pending(), '…queued like that, the purge is pending');
+    $sub->flush();
+    $ran = [];
+    $r = $sub->flush();
+    $ok($ran === [] && $r['sites'] === [], '…and forgotten once sent');
+
+    // More sites than one call takes.
+    $w['sites'] = [$site(1, 'example.com', '/')];
+    for ($i = 2; $i < 700; $i++) {
+        $w['sites'][] = $site($i, 'example.com', "/s{$i}/");
+    }
+    $ran = [];
+    $sub->everything('x');
+    $sub->flush();
+    $ok(count($ran) === 1 && count($ran[0]) === 4 + Purger::MAX_PER_CALL && $ran[0][4] === 'https://example.com/*', '700 sites: one call, with as many as it takes');
+    // A network on sub-domains.
+    $w['sites'] = [$site(1, 'example.com', '/'), $site(2, 'shop.example.com', '/')];
+    $ran = [];
+    $sub->everything('x');
+    $sub->flush();
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://example.com/*'], 'a network on sub-domains: as before');
+    $w['sites'] = [];
+    $w['home'] = 'https://blog.example.com';
+
     $w['multisite'] = false;
     $w['actions'] = [];
     $ran = [];

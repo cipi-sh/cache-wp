@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**Multisite in sub-folders: every page of the main site is no longer every page of the network** (cipi-sh/cipi#675). The main site's pages were purged as `https://example.com/*`, and that is `https://example.com/shop/` and the other sites too: a menu saved on the main site, its theme, *Purge every page* emptied the cache of them all. The plugin now tells Cipi which sites to leave where they are.
+
+- **It starts when the server gets a Cipi whose `cipi-cache-clear` takes `--except=`**, which may be some nights after the plugin is updated: `sudo /usr/local/bin/cipi-cache-clear <app> --status` then says `"purge_except": true`. Until then Cipi refuses the option and purges nothing; the plugin asks again without it, and the other sites go along as before.
+- **If the other sites show something of the main one**, such as its menu, a change there no longer empties their cache. To keep it as it was: `add_filter('cipi_cache_sites_kept', '__return_empty_array');`. The same filter can take only some sites out of those that stay.
+- An archived, deleted or spam site is not left out: what remains of it in the cache goes with the main site's pages. One purge takes 499 sites; in a larger network the others go along.
+- An update, a plugin activated for the network and `wp cipi-cache purge --network` purge every site, as before. Networks on sub-domains, sites on a domain of their own and single sites: nothing changes.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

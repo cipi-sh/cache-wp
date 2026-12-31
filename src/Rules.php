@@ -301,6 +301,57 @@ final class Rules
     }
 
     /**
+     * On a multisite, the other sites whose pages are under a prefix, each as
+     * its own: under `https://example.com/*`, `https://example.com/shop/*`. In a
+     * network in sub-folders the main site's prefix has them all; a site on a
+     * domain of its own has none.
+     *
+     * From the network's table, which is where WordPress looks to know which
+     * site an address is of: the pages under these are never of the site itself.
+     * An archived, deleted or spam site is not among them: it purges nothing any
+     * more, and what is left of it goes with the main site.
+     *
+     * The filter `cipi_cache_sites_kept` takes sites out of the list: those go
+     * along, and with an empty array all of them do.
+     *
+     * @param  string  $scope  every page of a site, as cipi-cache.php gives it
+     * @param  int  $site  that site's id
+     * @return list<string>
+     */
+    public static function sitesUnder(string $scope, int $site, int $max): array
+    {
+        if (! preg_match('#^(https?://)([^/]+)(/.*)\*$#', $scope, $m)) {
+            return [];
+        }
+        [, $scheme, $host, $path] = $m;
+        $found = get_sites([
+            // As WordPress does: a site asked for with www. may be in the table without.
+            'domain__in' => array_values(array_unique([$host, (string) preg_replace('/^www\./', '', $host)])),
+            'search' => $path,
+            'search_columns' => ['path'],
+            'site__not_in' => [$site],
+            'archived' => 0,
+            'deleted' => 0,
+            'spam' => 0,
+            'number' => $max,
+            'update_site_meta_cache' => false,
+        ]);
+        $under = [];
+        foreach ($found as $other) {
+            $prefix = Purger::normalize($scheme . $host . rtrim((string) $other->path, '/') . '/*');
+            if ($prefix !== null && $prefix !== $scope && str_starts_with($prefix, substr($scope, 0, -1))) {
+                $under[] = $prefix;
+            }
+        }
+
+        $under = array_slice(array_values(array_unique($under)), 0, $max);
+        $kept = apply_filters('cipi_cache_sites_kept', $under, $scope);
+
+        // Only a site of the list can be kept, and an answer that is not a list keeps none: better purged than stale.
+        return is_array($kept) ? array_values(array_intersect($under, array_filter($kept, 'is_string'))) : [];
+    }
+
+    /**
      * @param  array<mixed>  $pages
      * @return list<string>
      */
