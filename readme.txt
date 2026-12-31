@@ -19,6 +19,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * a term: itself, its parents and the listings;
 * WooCommerce stock: the product, its categories, the shop;
 * a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
+* Elementor clearing its CSS files (Clear Files & Data, its Site Settings, `wp elementor flush-css`): every page, which links the files it deleted.
 
 A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`).
 
