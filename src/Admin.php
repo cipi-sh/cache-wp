@@ -76,6 +76,7 @@ final class Admin
         add_filter('page_row_actions', [$this, 'rowAction'], 10, 2);
         add_filter('plugin_action_links_' . plugin_basename(CIPI_CACHE_FILE), [$this, 'pluginLinks']);
         add_action('admin_notices', [$this, 'notice']);
+        add_action('enqueue_block_editor_assets', [$this, 'editorNotice']);
         add_action('template_redirect', [$this, 'answerHeaders']);
         add_action('wp_after_admin_bar_render', [$this, 'siteNotice']);
         add_filter('submenu_file', [$this, 'submenuFile'], 10, 2);
@@ -213,7 +214,19 @@ final class Admin
             'version' => CIPI_CACHE_VERSION,
             'tab' => self::currentTab(),
             'pageUrl' => self::pageUrl(),
+            'multisite' => is_multisite(),
+            'sitesUnder' => self::hasSitesUnder(),
         ] + self::standing($status, $app);
+    }
+
+    /**
+     * Whether *Purge every page* may take other sites of the network along: those in folders under this one. They
+     * stay with a Cipi that takes exceptions, up to a number, and unless the filter cipi_cache_sites_kept says no.
+     */
+    private static function hasSitesUnder(): bool
+    {
+        return is_multisite() && (has_filter('cipi_cache_sites_kept')
+            || Rules::sitesUnder(Rules::path(home_url('/')) . '*', get_current_blog_id(), Purger::MAX_PER_CALL - 1) !== []);
     }
 
     /**
@@ -250,15 +263,18 @@ final class Admin
             'href' => self::pageUrl(),
             'meta' => ['title' => 'Cipi Cache'],
         ]);
-        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-settings', 'title' => 'Settings', 'href' => self::tabUrl('settings')]);
-        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-log', 'title' => 'Log', 'href' => self::tabUrl('log')]);
-        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-server', 'title' => 'Server', 'href' => self::tabUrl('server')]);
+        // From the keyboard, Enter on Cipi Cache opens this menu: without Overview here, the page could not be reached.
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-overview', 'title' => 'Overview', 'href' => self::pageUrl()]);
+        // The purge used most is near the top; the one that empties the cache is the last, far from it.
         if (! is_admin()) {
             $host = sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? '')));
             $uri = wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/'));
             $path = Rules::path(set_url_scheme('http://' . $host . $uri));
             $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-this', 'title' => 'Purge this page', 'href' => self::purgeUrl('page', $path)]);
         }
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-settings', 'title' => 'Settings', 'href' => self::tabUrl('settings')]);
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-log', 'title' => 'Log', 'href' => self::tabUrl('log')]);
+        $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-server', 'title' => 'Server', 'href' => self::tabUrl('server')]);
         $bar->add_node(['parent' => 'cipi-cache', 'id' => 'cipi-cache-all', 'title' => 'Purge every page', 'href' => self::purgeUrl('all')]);
     }
 
@@ -268,7 +284,7 @@ final class Admin
         if (! is_admin_bar_showing() || ! current_user_can(self::CAP)) {
             return;
         }
-        wp_add_inline_style('admin-bar', '#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon{display:inline-flex;align-items:center;height:24px;margin-right:6px}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon svg{width:16px;height:16px}@media screen and (max-width:782px){#wpadminbar #wp-admin-bar-cipi-cache{display:block}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item{width:52px;text-align:center}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon{height:38px;margin:0;justify-content:center;width:52px}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon svg{width:26px;height:26px}}');
+        wp_add_inline_style('admin-bar', '#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon{display:inline-flex;align-items:center;height:24px;margin-right:6px}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon svg{width:16px;height:16px}@media screen and (max-width:782px){#wpadminbar #wp-admin-bar-cipi-cache{display:block}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item{width:52px;text-align:center}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon{height:46px;margin:0;padding:0;justify-content:center;width:52px}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon svg{width:26px;height:26px}}');
         // Only on the one page that shows an answer: siteNotice().
         if (! is_admin() && $this->answer() !== null) {
             wp_add_inline_style('admin-bar', self::ANSWER_STYLE);
@@ -279,7 +295,7 @@ final class Admin
     public function rowAction(array $actions, \WP_Post $post): array
     {
         if (current_user_can(self::CAP) && $post->post_status === 'publish') {
-            $actions['cipi_cache'] = '<a href="' . esc_url(self::purgeUrl('post', (string) $post->ID)) . '">Purge from cache</a>';
+            $actions['cipi_cache'] = '<a href="' . esc_url(self::purgeUrl('post', (string) $post->ID)) . '" aria-label="' . esc_attr('Purge from cache “' . _draft_or_post_title($post) . '”') . '">Purge from cache</a>';
         }
 
         return $actions;
@@ -350,7 +366,7 @@ final class Admin
 
     public function notice(): void
     {
-        // The block editor hides the notices of wp-admin: the answer waits for a page that shows it.
+        // The block editor hides the notices of wp-admin: it has its own, in editorNotice().
         if (get_current_screen()?->is_block_editor()) {
             return;
         }
@@ -360,6 +376,34 @@ final class Admin
         }
         delete_transient(self::noticeKey());
         echo '<div class="notice notice-' . esc_attr($answer['tone']) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html($answer['text']) . '</p></div>';
+    }
+
+    /**
+     * The same answer in the block editor, as one of its own messages: a success goes by, the rest stays until
+     * it is closed. Only on the page that has an answer, and with the script of WordPress that is there already.
+     */
+    public function editorNotice(): void
+    {
+        // The Customizer runs this action too, and has no such messages.
+        $screen = get_current_screen();
+        if (! $screen?->is_block_editor()) {
+            return;
+        }
+        $answer = $this->answer();
+        if ($answer === null) {
+            return;
+        }
+        $how = match (true) {
+            $answer['tone'] === 'success' => ['type' => 'snackbar'],
+            // The site editor shows the messages at the top only once a template is open.
+            $screen->id === 'site-editor' => ['type' => 'snackbar', 'explicitDismiss' => true],
+            default => ['type' => 'default'],
+        };
+        $notice = [$answer['tone'], $answer['text'], ['id' => 'cipi-cache'] + $how];
+        // JSON_HEX_TAG: what the server said cannot close the <script>.
+        if (wp_add_inline_script('wp-notices', 'wp.data.dispatch("core/notices").createNotice(...' . wp_json_encode($notice, JSON_HEX_TAG) . ');')) {
+            delete_transient(self::noticeKey());
+        }
     }
 
     /**

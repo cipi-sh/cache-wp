@@ -4,6 +4,25 @@ import { useState } from '@wordpress/element';
 import Logo from './Logo';
 
 /**
+ * Which pages go, in the words of the question. On a multisite, those of this
+ * site; the sites in folders under it stay only with a Cipi that can leave
+ * them out, and this page does not know which one the server has.
+ *
+ * @param {Object}  boot
+ * @param {boolean} boot.multisite
+ * @param {boolean} boot.sitesUnder
+ * @return {string} a sentence or two
+ */
+function whatGoes( { multisite, sitesUnder } ) {
+	if ( ! multisite ) {
+		return 'Every page leaves the cache.';
+	}
+	return sitesUnder
+		? 'Every page of this site leaves the cache. The sites in folders under it may lose theirs too: only a recent Cipi leaves them out.'
+		: 'Every page of this site leaves the cache. The other sites of the network keep theirs.';
+}
+
+/**
  * The band at the top of the page: the name, the version, and the one thing
  * that can be done from any tab — purging every page, asked once more first.
  * While it purges, the button is aria-disabled: a disabled one loses the focus.
@@ -16,6 +35,7 @@ import Logo from './Logo';
  */
 export default function Header( { version, purging, canPurge, onPurge } ) {
 	const [ asking, setAsking ] = useState( false );
+	const boot = window.cipiCache;
 
 	return (
 		<div className="cipi-header">
@@ -37,15 +57,18 @@ export default function Header( { version, purging, canPurge, onPurge } ) {
 			</div>
 			{ asking && (
 				<Modal
-					title="Purge every page?"
+					title={
+						boot.multisite
+							? 'Purge every page of this site?'
+							: 'Purge every page?'
+					}
 					size="medium"
 					onRequestClose={ () => setAsking( false ) }
 				>
 					<p className="cipi-modal__text">
-						Every page leaves the cache. Visitors get each one again
-						as soon as WordPress makes it, so for a few minutes the
-						site is slower. To refresh one page, purge its path
-						instead.
+						{ whatGoes( boot ) } Visitors get each one again as soon
+						as WordPress makes it, so for a few minutes the site is
+						slower. To refresh one page, purge its path instead.
 					</p>
 					<Flex justify="flex-end" gap={ 2 }>
 						<Button

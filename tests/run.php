@@ -304,12 +304,19 @@ namespace {
     function delete_transient(string $key): bool { unset($GLOBALS['wp']['transients'][$key]); return true; }
     function plugin_basename(string $file): string { return basename(dirname($file)) . '/' . basename($file); }
     // The screen of wp-admin: null before there is one, as in WordPress.
-    function get_current_screen() { $editor = $GLOBALS['wp']['block_editor'] ?? null; return $editor === null ? null : new class($editor) { public function __construct(private bool $editor) {} public function is_block_editor(): bool { return $this->editor; } }; }
+    function get_current_screen() { $editor = $GLOBALS['wp']['block_editor'] ?? null; return $editor === null ? null : new class($editor, $GLOBALS['wp']['screen'] ?? 'post') { public function __construct(private bool $editor, public string $id) {} public function is_block_editor(): bool { return $this->editor; } }; }
     function is_admin(): bool { return $GLOBALS['wp']['is_admin'] ?? false; }
     function is_admin_bar_showing(): bool { return $GLOBALS['wp']['toolbar'] ?? true; }
     function nocache_headers(): void { $GLOBALS['wp']['nocache'] = ($GLOBALS['wp']['nocache'] ?? 0) + 1; }
     function wp_add_inline_style(string $handle, string $css): bool { $GLOBALS['wp']['css'] = ($GLOBALS['wp']['css'] ?? '') . $css; return true; }
+    function wp_add_inline_script(string $handle, string $js): bool { $GLOBALS['wp']['js'][$handle] = $js; return ! ($GLOBALS['wp']['no_script'] ?? false); }
+    function wp_json_encode($value, int $flags = 0) { return json_encode($value, $flags); }
+    function has_filter(string $hook): bool { return ! empty($GLOBALS['wp']['filters'][$hook]); }
     function wp_get_referer() { return false; }
+    // As wp-admin gives it: escaped, or in words when there is none.
+    function _draft_or_post_title($post): string { return $post->post_title === '' ? '(no title)' : esc_html($post->post_title); }
+    function wp_nonce_url(string $url, $action = -1): string { return $url . '&_wpnonce=x'; }
+    function sanitize_text_field(string $text): string { return trim(strip_tags($text)); }
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
@@ -2875,6 +2882,20 @@ namespace Cipi\Cache\Tests {
     $w['blogs'] = [];
     $w['blog_id'] = 1;
     $w['home'] = 'https://blog.example.com';
+    $asks = fn (): array => array_intersect_key((new Admin(new Purger('blog', $runner), $settings))->boot(), ['multisite' => 1, 'sitesUnder' => 1]);
+    $ok($asks() === ['multisite' => true, 'sitesUnder' => true], 'the question before Purge every page, on the main site of a network in sub-folders: others can go along');
+    $w['filters']['cipi_cache_sites_kept'] = [fn (): array => []];
+    $ok($asks()['sitesUnder'] === true, '…also where a filter has them all go');
+    unset($w['filters']['cipi_cache_sites_kept']);
+    $w['blog_id'] = 2;
+    $w['home'] = 'https://blog.example.com/two';
+    $ok($asks() === ['multisite' => true, 'sitesUnder' => false], '…on a site in a folder: the others keep their pages');
+    $w['multisite'] = false;
+    $ok($asks() === ['multisite' => false, 'sitesUnder' => false], '…on a single site: as before');
+    $w['multisite'] = true;
+    $w['home'] = 'https://blog.example.com';
+    $w['blog_id'] = 1;
+    $w['home'] = 'https://blog.example.com';
     $w['sites'] = [];
     $w['multisite'] = false;
     $w['actions'] = [];
@@ -2979,11 +3000,48 @@ namespace Cipi\Cache\Tests {
 
         return (string) ob_get_clean();
     };
+    // The block editor hides the notices of wp-admin, and has its own.
+    $inEditor = function (array $answer) use ($admin, $key): array {
+        $GLOBALS['wp']['js'] = [];
+        set_transient($key, $answer);
+        $admin->editorNotice();
+
+        return $GLOBALS['wp']['js'];
+    };
     $w['block_editor'] = true;
-    $ok($notice() === '' && get_transient($key) === $answer, 'in the block editor, which hides notices: the answer waits');
+    $ok($notice() === '' && get_transient($key) === $answer, 'in the block editor, which hides notices: not wp-admin\'s own');
+    $says = fn (string $tone, string $text, string $type): array => ['wp-notices' => 'wp.data.dispatch("core/notices").createNotice(...' . json_encode([$tone, $text, ['id' => 'cipi-cache', 'type' => $type]]) . ');'];
+    $ok($inEditor($answer) === $says('success', '1 page purged from the cache.', 'snackbar') && get_transient($key) === false, '…a message of the editor, once');
+    $ok($inEditor(['output' => $isOff] + $answer) === $says('warning', 'The page cache is off on the server: there was nothing to purge.', 'default') && $inEditor(['ok' => false, 'text' => 'No.']) === $says('error', 'No.', 'default'), '…that stays until it is closed, when the page cache is off or the purge failed');
+    $w['screen'] = 'site-editor';
+    $ok(str_contains($inEditor(['ok' => false, 'text' => 'No.'])['wp-notices'], '["error","No.",{"id":"cipi-cache","type":"snackbar","explicitDismiss":true}]') && $inEditor($answer) === $says('success', '1 page purged from the cache.', 'snackbar'), '…in the site editor, at the bottom: what is at the top shows only once a template is open');
+    unset($w['screen']);
+    $ok(! str_contains($inEditor(['ok' => false, 'text' => '</script><b>'])['wp-notices'], '<'), '…and what the server said cannot end the script');
+    $w['js'] = [];
+    $admin->editorNotice();
+    $ok($w['js'] === [], '…no answer: no script');
+    $w['no_script'] = true;
+    $inEditor($answer);
+    unset($w['no_script']);
+    $ok(get_transient($key) === $answer, '…no script of WordPress to say it with: the answer waits');
     $w['block_editor'] = false;
+    $ok($inEditor($answer) === [] && get_transient($key) === $answer, 'the Customizer, which runs the editor\'s action: the answer waits');
     $ok(str_contains($notice(), '1 page purged from the cache.') && get_transient($key) === false, '…for the next page of wp-admin');
     unset($w['block_editor']);
+
+    // The toolbar's menu: what is used most first, what empties the cache last, and the page itself.
+    $menu = function () use ($admin): array {
+        $bar = new class { public array $nodes = []; public function add_node(array $n): void { $this->nodes[] = $n['title']; } };
+        $admin->toolbar($bar);
+
+        return array_slice($bar->nodes, 1);
+    };
+    $ok($menu() === ['Overview', 'Settings', 'Log', 'Server', 'Purge every page'], 'the toolbar\'s menu in wp-admin: the tabs, then Purge every page');
+    $w['is_admin'] = false;
+    $ok($menu() === ['Overview', 'Purge this page', 'Settings', 'Log', 'Server', 'Purge every page'], '…on the site: Purge this page near the top, far from Purge every page');
+    $w['is_admin'] = true;
+    $row = fn (string $title): string => $admin->rowAction([], new \WP_Post(['ID' => 10, 'post_title' => $title]))['cipi_cache'] ?? '';
+    $ok(str_contains($row('Fish & "chips"'), ' aria-label="Purge from cache “Fish &amp;') && ! str_contains($row('a" onclick="x'), ' onclick="x') && str_contains($row(''), 'aria-label="Purge from cache “(no title)”"') && str_ends_with($row('x'), '>Purge from cache</a>'), 'Purge from cache, in the lists: its name for a screen reader says of which post');
     $w['is_admin'] = false;
 
     $w['multisite'] = true;

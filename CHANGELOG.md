@@ -36,7 +36,7 @@
 
 **Purge this page and Purge every page answer on the site.** From the toolbar on the site they purged and said nothing: the answer waited for the next page of wp-admin. It is now under the toolbar, once, with a button that closes it. Visitors never see it. A page without a toolbar leaves it for wp-admin, as before.
 
-- From the block editor, which hides the notices of wp-admin, the answer to **Purge every page** was lost. It is on the next page you open within a minute.
+- From the block editor, which hides the notices of wp-admin, the answer to **Purge every page** was lost. It is a message of the editor now: one that stays until you close it when it failed or the page cache is off.
 
 **A save that sends only some settings keeps the others.** `{"cipi_cache": {"mode": "all"}}` through `/wp/v2/settings`, or the same from `update_option()` or `wp option update`, also turned purging off and emptied *Also purge, every time*. A setting left out now keeps its saved value; *Also purge, every time* sent empty is emptied. The groups of *Purge every page when these change* are kept one by one. The Cipi Cache page sends every setting and works as before.
 
@@ -142,6 +142,13 @@
 
 - Each copy button has its command in its name for a screen reader, which also hears *Copied*. In **Server** there were fourteen with one name.
 - **Overview** and **Server** say *4,127 copies* where they said *4127 pages*: Cipi counts files, and a page can have more than one. A round size has no decimals: *256 MB*. The line of `wp cipi-cache status` does not change.
+
+**The toolbar's menu, the lists of posts and the question before *Purge every page*.**
+
+- In the toolbar, **Purge this page** is the second entry and **Purge every page** the last: they were one under the other, and the second asks nothing. **Overview** is in the menu too: with the keyboard, *Cipi Cache* opens the menu and not the page.
+- On a phone, Cipi's mark in the toolbar is in line with the other icons.
+- A screen reader says of which post each **Purge from cache** is.
+- On a multisite, **Purge every page** asks about *every page of this site*, which is what it purges. On a site with others in folders under it, it says that they may go along, with a Cipi that cannot leave them out.
 
 ## [1.3.0] — 2026-12-23
 
