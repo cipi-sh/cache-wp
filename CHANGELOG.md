@@ -83,6 +83,8 @@
 - Saving a synced pattern takes longer on a site with many posts, because their content is searched for it: with 10,000 posts, up to 0.6 s with MariaDB and 0.8 s with MySQL, on a laptop.
 - A pattern that a theme or a plugin shows from its own code or settings cannot be found: add those pages to *Also purge, every time*.
 
+**The feed at `/feed`, without a slash at its end.** Where permalinks have no slash at their end, the feed is at `/feed`, and it was never purged: new posts reached it only when the page expired. It is now, and so are `/comments/feed` and, where posts have their address under an archive (`/2026/12/31/hello/`), the feed of that archive (`/2026/feed`). The old names nothing links to (`/rss2`, `/atom`) still wait until they expire.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
