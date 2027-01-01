@@ -285,6 +285,17 @@ html:has(.cipi-settings, .cipi-unsaved) {
 	scroll-padding-bottom: 136px;
 }
 
+/*
+ * The same room past the end of the page, while the bar is there: the link in
+ * WordPress's footer comes last, and nothing could scroll it above the bar. A
+ * border, because WordPress places the footer inside of it. In a window taller
+ * than the page it takes its room from the page, and adds no scrollbar.
+ */
+body:has(> .cipi-unsaved) #wpwrap {
+	box-sizing: border-box;
+	border-bottom: 136px solid transparent;
+}
+
 /* A setting stops with its name in view, under the toolbar. */
 .cipi-settings :is(input, textarea) {
 	scroll-margin-top: 64px;
@@ -1253,6 +1264,10 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 
 	html:has(.cipi-settings, .cipi-unsaved) {
 		scroll-padding-bottom: 64px;
+	}
+
+	body:has(> .cipi-unsaved) #wpwrap {
+		border-bottom-width: 64px;
 	}
 
 	.cipi-settings :is(input, textarea) {
