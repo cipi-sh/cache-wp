@@ -24,6 +24,8 @@ A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent w
 
 On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network.
 
+In a network in sub-folders, every page of the main site leaves the other sites' pages in the cache. It needs a Cipi whose `cipi-cache-clear` takes `--except=` (its `--status` says `"purge_except": true`); on one that does not, they go along. To have them all go along anyway: `add_filter('cipi_cache_sites_kept', '__return_empty_array');`
+
 Everything a request changes is sent to Cipi once, at its end. Cipi Cache has its own menu, a page of four tabs: Overview (whether the cache is on, the connection, how full it is, the last purge, a path to purge), Settings, Log (the last purges), and Server (how Cipi caches the site — on or off, how long a page is kept, the size, on disk or in memory, the paths never cached — each with the `cipi cache` command that changes it on the server, and what Cipi never caches on any site); the toolbar leads there from every page, with Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
 
 The plugin is in English.
