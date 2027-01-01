@@ -96,21 +96,21 @@ final class Health
     {
         $why = Status::unreachable($output, $app);
 
-        return self::result('critical', $why['title'], $why['text'], $why['command'] !== '' ? $why['command'] : $why['said']);
+        return self::result('critical', $why['title'], $why['text'], ...($why['commands'] ?: [$why['said']]));
     }
 
     /**
      * @param  string  $status  good, recommended or critical
-     * @param  string  $command  shown under the description, as code: a command to run, or what the server said
+     * @param  string  ...$commands  shown under the description, as code: what to run, in order, or what the server said
      * @return array<string, mixed>
      */
-    public static function result(string $status, string $label, string $description, string $command = ''): array
+    public static function result(string $status, string $label, string $description, string ...$commands): array
     {
         return [
             'label' => $label,
             'status' => $status,
             'badge' => ['label' => 'Performance', 'color' => 'blue'],
-            'description' => '<p>' . esc_html($description) . '</p>' . ($command !== '' ? '<p><code>' . esc_html($command) . '</code></p>' : ''),
+            'description' => '<p>' . esc_html($description) . '</p>' . implode('', array_map(static fn (string $command): string => '<p><code>' . esc_html($command) . '</code></p>', $commands)),
             'actions' => '<p><a href="' . esc_url(Admin::pageUrl()) . '">' . esc_html('Open Cipi Cache') . '</a></p>',
             'test' => self::TEST,
         ];

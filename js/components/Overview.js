@@ -89,8 +89,8 @@ const CACHE = {
 
 /**
  * What needs a look, in the notice: what it is, and the command that changes
- * it, to copy from here. The other commands of the line, when there are more,
- * are in the server's tab.
+ * it, to copy from here. Where the notice has words of its own, all of them,
+ * in order; else the others, when there are more, are in the server's tab.
  *
  * @param {Object} props
  * @param {Object} props.row a line of Status::rows()
@@ -116,9 +116,11 @@ function Look( { row } ) {
 				</p>
 			) }
 			{ row.hint && <p>{ row.hint }</p> }
-			{ row.commands.length > 0 && (
-				<CopyCommand command={ row.commands[ 0 ] } />
-			) }
+			{ row.commands
+				.slice( 0, row.notice ? undefined : 1 )
+				.map( ( command ) => (
+					<CopyCommand key={ command } command={ command } />
+				) ) }
 		</div>
 	);
 }
@@ -332,7 +334,9 @@ export default function Overview( {
 					className="cipi-look"
 					spokenMessage=""
 					actions={
-						look.some( ( row ) => row.commands.length > 1 )
+						look.some(
+							( row ) => ! row.notice && row.commands.length > 1
+						)
 							? [ seeServer ]
 							: []
 					}

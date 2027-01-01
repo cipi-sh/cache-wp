@@ -2181,7 +2181,8 @@ namespace Cipi\Cache\Tests {
     $st = $cipi(1, 'sudo: a password is required')->status();
     $ok($st->state() === Status::FAILED && $st->rows('blog')[0]['attention'] && str_contains($st->rows('blog')[0]['value'], 'sudo: a password is required') && str_contains($st->line(), 'unknown'), 'Cipi not reached: what sudo said, and nothing made up');
     $row = $st->rows('blog')[0];
-    $ok($row['commands'] === ['sudo cipi self-update'] && $row['notice']['title'] === 'This site cannot reach Cipi: sudo asks for a password' && str_ends_with($row['notice']['text'], 'On the server:') && $row['notice']['said'] === '', '…and the command that puts it right, with the words of the notice on the overview');
+    $ok($row['commands'] === ['sudo cipi cache blog off', 'sudo cipi cache blog on', 'sudo cipi self-update'] && $row['notice']['title'] === 'This site cannot reach Cipi: sudo asks for a password' && str_ends_with($row['notice']['text'], 'On the server, one at a time:') && $row['notice']['said'] === '', '…and the commands that put it right, in order: an update alone does nothing on a Cipi that is up to date');
+    $ok(str_contains($row['notice']['text'], 'of the app blog.') && str_contains($row['notice']['text'], 'empties the cache') && str_contains($row['notice']['text'], 'older than 5.18.0') && ! str_contains($row['notice']['text'], 'created before'), '…what happens meanwhile, and which Cipi the last one is for; not why the rule is missing, which the site cannot know');
     $row = $cipi(1, '')->status()->rows('blog')[0];
     $ok($row['commands'] === ['sudo -n ' . Purger::HELPER . ' blog --status'] && str_starts_with($row['notice']['text'], 'The command failed, and the server said nothing.'), '…no answer at all: the command to run by hand, to see why');
     $ok(str_starts_with($cipi(0, '')->status()->rows('blog')[0]['notice']['text'], 'The command went through, and'), '…one that did not fail is not said to have failed');
@@ -3224,7 +3225,7 @@ namespace Cipi\Cache\Tests {
     $r = $health('blog', [0, "The page cache of 'blog' is off"]);
     $ok($r['status'] === 'recommended' && str_contains($r['description'], 'sudo cipi cache blog on'), 'the page cache is off: recommended, with the command that turns it on');
     $r = $health('blog', [1, 'sudo: a password is required']);
-    $ok($r['status'] === 'critical' && str_contains($r['description'], 'sudo cipi self-update'), 'sudo asks for a password: critical, update Cipi');
+    $ok($r['status'] === 'critical' && str_contains($r['description'], 'one at a time:</p><p><code>sudo cipi cache blog off</code></p><p><code>sudo cipi cache blog on</code></p><p><code>sudo cipi self-update</code></p>'), 'sudo asks for a password: critical, with the commands in their order');
     $r = $health('blog', [1, 'sudo: /usr/local/bin/cipi-cache-clear: command not found']);
     $ok($r['status'] === 'critical' && str_contains($r['description'], '<code>sudo: /usr/local/bin/cipi-cache-clear: command not found</code>') && ! str_contains($r['description'], 'could not be reached'), 'another failure: critical, with what the server said as code, not the title again');
     $r = $health('www-data', [0, '']);

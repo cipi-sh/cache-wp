@@ -100,7 +100,7 @@ final class Status
      *
      * The first line, when Cipi was not reached or the cache is off, has a
      * `notice` too: the same in the words of the notice on the overview, which
-     * shows its command. `said` is what the server answered, as it is.
+     * shows its commands. `said` is what the server answered, as it is.
      *
      * With $objects, the object cache's row too — WordPress says it, not
      * Cipi's answer, so it is there whatever Cipi said. Its commands are not:
@@ -129,7 +129,7 @@ final class Status
         if ($this->state === self::FAILED) {
             $why = self::unreachable($this->output, $app);
 
-            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, $why['command'] !== '' ? [$why['command']] : [], true) + ['notice' => ['title' => $why['title'], 'text' => $why['text'], 'said' => $why['said']]]];
+            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, $why['commands'], true) + ['notice' => ['title' => $why['title'], 'text' => $why['text'], 'said' => $why['said']]]];
         }
         $d = $this->data;
         $off = $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true)
@@ -218,22 +218,27 @@ final class Status
      * Why Cipi is not reached, and what to do: for the overview and for Site
      * Health, in the same words.
      *
-     * `command` is what to run or to write, '' when there is nothing to offer;
-     * `said`, what the server answered, when that is all there is to go by.
+     * `commands` is what to run, in order, or to write; none when there is
+     * nothing to offer. `said`, what the server answered, when that is all
+     * there is to go by.
+     *
+     * Sudo refused: the site cannot read which rule the app lacks, nor why.
+     * `cipi cache <app> on` adds it, but only when the cache was off. An update
+     * of Cipi adds it once, on the way to 5.18.0: from there on it does not.
      *
      * @param  string  $output  what the command printed
-     * @return array{title: string, text: string, command: string, said: string}
+     * @return array{title: string, text: string, commands: list<string>, said: string}
      */
     public static function unreachable(string $output, string $app): array
     {
-        $why = static fn (string $title, string $text, string $command = '', string $said = ''): array => ['title' => $title, 'text' => $text, 'command' => $command, 'said' => $said];
+        $why = static fn (string $title, string $text, array $commands = [], string $said = ''): array => ['title' => $title, 'text' => $text, 'commands' => $commands, 'said' => $said];
         $output = trim($output);
 
         return match (true) {
             ! Purger::validApp($app) => $why(
                 "Cipi Cache does not know the Cipi app of this site ({$app})",
                 'The plugin takes the app from the user PHP runs as, and this one is not the name of a Cipi app. Define it in wp-config.php:',
-                "define('CIPI_CACHE_APP', 'blog');",
+                ["define('CIPI_CACHE_APP', 'blog');"],
             ),
             ! Purger::canRun() => $why(
                 'This site cannot reach Cipi: PHP may not run commands',
@@ -241,15 +246,15 @@ final class Status
             ),
             str_contains($output, 'password is required') => $why(
                 'This site cannot reach Cipi: sudo asks for a password',
-                'This app was created before Cipi could purge by page. Updating Cipi adds the rule it needs. On the server:',
-                'sudo cipi self-update',
+                "Sudo has no rule that lets this site reach the cache of the app {$app}. Turning its page cache off and on again usually adds it. That empties the cache, and PHP makes every page until it is on again; its settings stay. The last command is only for a Cipi older than 5.18.0. On the server, one at a time:",
+                ["sudo cipi cache {$app} off", "sudo cipi cache {$app} on", 'sudo cipi self-update'],
             ),
             in_array($output, ['', Purger::NO_ANSWER, self::NOTHING], true) => $why(
                 'This site cannot reach Cipi',
                 ($output === self::NOTHING ? 'The command went through, and the server said nothing.' : 'The command failed, and the server said nothing.') . " To see why, run it on the server as the app's user:",
-                'sudo -n ' . Purger::HELPER . " {$app} --status",
+                ['sudo -n ' . Purger::HELPER . " {$app} --status"],
             ),
-            default => $why('This site cannot reach Cipi', 'The server answered:', '', $output),
+            default => $why('This site cannot reach Cipi', 'The server answered:', [], $output),
         };
     }
 

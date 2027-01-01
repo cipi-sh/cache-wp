@@ -118,6 +118,7 @@
 
 **Cipi not reached, or the page cache off: the command is in the notice, to copy.** When sudo asked for a password, *How to change it* on **Overview** opened a table with no command in it; only Site Health had one. The notice now says what is wrong, and the command to run on the server is under it. So is the one for a cache that is nearly full, and for anything else that needs a look.
 
+- **Fixed: what to do when sudo asks for a password.** The plugin said to update Cipi, in Site Health too, and on a Cipi that is up to date that changes nothing. Turning the page cache off and on again adds the rule of sudo that is missing: the two commands are there, in order, with what happens meanwhile. The update comes last, for a Cipi older than 5.18.0.
 - A command that failed without a word comes with the one to run by hand, to see why. Site Health says the same, in the same words.
 - **Page cache** is yellow when it is off, as in the notice and in the log: red is for what does not work. **Connection** is green then: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
 - *Check again*, when WordPress itself does not answer, shows an error, and no longer says that Cipi was not reached.

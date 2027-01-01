@@ -330,7 +330,7 @@ Then the plugin: `composer require wp-plugin/redis-cache`, or `wpackagist-plugin
 
 | It says | Meaning |
 | --- | --- |
-| `sudo: a password is required` | The app was created before purging by page existed: `sudo cipi self-update` on the server adds the rule |
+| `sudo: a password is required` | Sudo has no rule that lets the site reach the app's cache: it can happen to an app that `cipi sync` brought from another server. `sudo cipi cache blog off`, then `sudo cipi cache blog on`, usually add it: the cache is emptied, its settings stay. On a Cipi older than 5.18.0, `sudo cipi self-update` after them |
 | `The page cache of 'blog' is off` | Turn it on: `sudo cipi cache blog on`, or from the panel |
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
