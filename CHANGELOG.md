@@ -28,6 +28,10 @@
 - In the log, the column *Purged* is *Pages*: what Cipi was asked for, even when nothing was purged. `wp cipi-cache status` marks the purges that failed. An error of `wp cipi-cache purge` now says first that the cache, or some pages, could not be purged.
 - **`POST …/purge` with an empty path** (`{"path": ""}`) purged every page: a script whose variable was empty emptied the cache. It is a `400` now, and nothing is purged. Without `path`, it purges every page as before.
 
+**Purge this page and Purge every page answer on the site.** From the toolbar on the site they purged and said nothing: the answer waited for the next page of wp-admin. It is now under the toolbar, once, with a button that closes it. Visitors never see it. A page without a toolbar leaves it for wp-admin, as before.
+
+- From the block editor, which hides the notices of wp-admin, the answer to **Purge every page** was lost. It is on the next page you open within a minute.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

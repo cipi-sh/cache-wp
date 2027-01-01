@@ -214,6 +214,13 @@ namespace {
     function set_transient(string $key, $value, int $expiration = 0): bool { $GLOBALS['wp']['transients'][$key] = $value; return true; }
     function get_transient(string $key) { return $GLOBALS['wp']['transients'][$key] ?? false; }
     function delete_transient(string $key): bool { unset($GLOBALS['wp']['transients'][$key]); return true; }
+    function plugin_basename(string $file): string { return basename(dirname($file)) . '/' . basename($file); }
+    // The screen of wp-admin: null before there is one, as in WordPress.
+    function get_current_screen() { $editor = $GLOBALS['wp']['block_editor'] ?? null; return $editor === null ? null : new class($editor) { public function __construct(private bool $editor) {} public function is_block_editor(): bool { return $this->editor; } }; }
+    function is_admin(): bool { return $GLOBALS['wp']['is_admin'] ?? false; }
+    function is_admin_bar_showing(): bool { return $GLOBALS['wp']['toolbar'] ?? true; }
+    function nocache_headers(): void { $GLOBALS['wp']['nocache'] = ($GLOBALS['wp']['nocache'] ?? 0) + 1; }
+    function wp_add_inline_style(string $handle, string $css): bool { $GLOBALS['wp']['css'] = ($GLOBALS['wp']['css'] ?? '') . $css; return true; }
     function wp_get_referer() { return false; }
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
@@ -1400,7 +1407,7 @@ namespace Cipi\Cache\Tests {
     $shown = array_column((new Api($page, $settings))->check()['cache'], 'value', 'label')['Object cache'] ?? '';
     $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), '…and Check the connection reads it again');
     $shown = array_column((new Api($page, $settings))->purge()['cache'], 'value', 'label')['Object cache'] ?? '';
-    $ok($shown !== '', '…and the answer to a purge keeps the line on the page');
+    $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), '…and the answer to a purge keeps the line on the page');
     unset($GLOBALS['wp_object_cache']);
 
     echo "--- the object cache on Bedrock and Radicle: the .env\n";
@@ -1793,6 +1800,62 @@ namespace Cipi\Cache\Tests {
         $ok(str_contains($c['notice'], $class) && str_contains($c['notice'], $text), "Purge this page: {$text}");
     }
     $admin = $here;
+    // The same click on the site: the answer is on the page it comes back to, with the toolbar.
+    $site = function () use ($admin): array {
+        $GLOBALS['wp']['nocache'] = 0;
+        $GLOBALS['wp']['css'] = '';
+        $admin->answerHeaders();
+        $admin->toolbarStyle();
+        ob_start();
+        $admin->siteNotice();
+
+        return ['html' => (string) ob_get_clean(), 'nocache' => $GLOBALS['wp']['nocache'], 'css' => str_contains($GLOBALS['wp']['css'], '#cipi-cache-answer')];
+    };
+    $actions = $w['actions'];
+    $nothing = ['html' => '', 'nocache' => 0, 'css' => false];
+    $answer = ['ok' => true, 'everything' => false, 'pages' => ['/hello-world/'], 'output' => $files(1)];
+    $key = 'cipi_cache_notice_1';
+    define('CIPI_CACHE_FILE', dirname(__DIR__) . '/cipi-cache.php');
+    $w['actions'] = [];
+    $admin->register();
+    $ok($w['actions']['wp_after_admin_bar_render'] === [[$admin, 'siteNotice']] && $w['actions']['template_redirect'] === [[$admin, 'answerHeaders']], 'on the site, the answer comes after the toolbar, and its header before the page');
+    $w['actions'] = $actions;
+    $ok($site() === $nothing, 'on the site, nothing purged: no answer, no style, no header');
+    set_transient($key, $answer);
+    $c = $site();
+    $ok(str_starts_with($c['html'], '<dialog open id="cipi-cache-answer" class="is-success"') && str_contains($c['html'], 'autofocus>1 page purged from the cache.</p>') && str_contains($c['html'], '<form method="dialog">') && ! str_contains($c['html'], '<script'), 'on the site, after a purge: the answer, read first, closed without a script');
+    $ok(str_contains($c['html'], ' closedby="closerequest"') && str_contains($c['html'], ' lang="en"'), '…or with Escape; and in English, for a screen reader on a site in another language');
+    $ok($c['nocache'] === 1 && $c['css'], '…on a page no cache keeps, with its style');
+    $ok($site() === $nothing && get_transient($key) === false, '…once');
+    set_transient($key, ['ok' => false, 'text' => 'Not a page of this site: <b>x</b>.']);
+    $c = $site();
+    $ok(str_contains($c['html'], 'class="is-error"') && str_contains($c['html'], 'Not a page of this site: &lt;b&gt;x&lt;/b&gt;.'), 'on the site, a purge refused: it says why, escaped');
+    set_transient($key, ['output' => $isOff] + $answer);
+    $c = $site();
+    $ok(str_contains($c['html'], 'class="is-warning"') && str_contains($c['html'], 'The page cache is off on the server: there was nothing to purge.'), 'on the site, the page cache off: neither a success nor an error, as in wp-admin');
+    set_transient($key, $answer);
+    $w['toolbar'] = false;
+    $admin->answerHeaders();
+    $w['toolbar'] = true;
+    $ok($GLOBALS['wp']['nocache'] === 1 && get_transient($key) === $answer, 'a page without a toolbar: no header, and the answer waits for wp-admin');
+    $w['caps'] = [];
+    $ok($site() === $nothing && get_transient($key) === $answer, 'who may not purge: nothing on the site');
+    $w['caps'] = ['manage_options'];
+    $w['is_admin'] = true;
+    $c = $site();
+    $ok($c['html'] === '' && ! $c['css'] && get_transient($key) === $answer, 'in wp-admin: its own notice, not this one');
+    $notice = function () use ($admin): string {
+        ob_start();
+        $admin->notice();
+
+        return (string) ob_get_clean();
+    };
+    $w['block_editor'] = true;
+    $ok($notice() === '' && get_transient($key) === $answer, 'in the block editor, which hides notices: the answer waits');
+    $w['block_editor'] = false;
+    $ok(str_contains($notice(), '1 page purged from the cache.') && get_transient($key) === false, '…for the next page of wp-admin');
+    unset($w['block_editor']);
+    $w['is_admin'] = false;
 
     $w['multisite'] = true;
     $ran = [];

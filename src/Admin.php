@@ -34,6 +34,26 @@ final class Admin
      */
     public const MARK = 'M2 2h28v28H2zM2 34h28v28H2zM34 34h28v28H34zM34 2h28v28H34zM41.41 7.59 49.83 16 41.41 24.41 38.59 21.59 44.17 16 38.59 10.41zM49 20h8v4h-8z';
 
+    /**
+     * The answer to a purge asked from the toolbar, on the site: under the toolbar, over the page, so the
+     * theme's layout stays as it is. `all: revert` keeps the theme's own rules for a dialog, a button or a
+     * paragraph out of it. The height of the toolbar is WordPress's variable: 32px, 46px on a phone. In high
+     * contrast the background goes: the border and the dot stay.
+     */
+    private const ANSWER_STYLE = '#cipi-cache-answer,#cipi-cache-answer :is(p,form,button){all:revert;box-sizing:border-box}'
+        . '#cipi-cache-answer{position:fixed;top:calc(var(--wp-admin--admin-bar--height,32px) + 8px);bottom:auto;inset-inline:0;z-index:99998;width:fit-content;max-width:min(480px,calc(100% - 16px));max-height:50vh;margin:0 auto;padding-block:7px;padding-inline:15px 7px;overflow:auto;border:1px solid rgba(255,255,255,.3);border-radius:8px;background:#1e1e1e;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.2);font:400 13px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;letter-spacing:normal;text-align:start;text-transform:none}'
+        . '#cipi-cache-answer[open]{display:flex;gap:8px;align-items:flex-start}'
+        . '#cipi-cache-answer p{position:relative;flex:1;min-width:0;margin:0;padding-block:6px;padding-inline:16px 0;outline:0;overflow-wrap:anywhere}'
+        . '#cipi-cache-answer p::before{content:"";position:absolute;top:12px;inset-inline-start:0;width:8px;height:8px;border-radius:50%;background:#00a32a;forced-color-adjust:none}'
+        . '#cipi-cache-answer.is-warning p::before{background:#dba617}'
+        . '#cipi-cache-answer.is-error p::before{background:#f86368}'
+        . '#cipi-cache-answer form{flex:none;margin:0}'
+        . '#cipi-cache-answer button{display:block;width:32px;height:32px;margin:0;padding:8px;border:0;border-radius:4px;background:none;color:#fff;cursor:pointer}'
+        . '#cipi-cache-answer button:hover{background:rgba(255,255,255,.1)}'
+        . '#cipi-cache-answer button:focus-visible{outline:2px solid #fff;outline-offset:-2px}'
+        . '#cipi-cache-answer svg{display:block;width:16px;height:16px;margin:0}'
+        . '@media print{#cipi-cache-answer[open]{display:none}}';
+
     public function __construct(private Purger $purger, private Settings $settings) {}
 
     /** The mark as an SVG, filled with $fill (a colour, or currentColor). */
@@ -56,6 +76,8 @@ final class Admin
         add_filter('page_row_actions', [$this, 'rowAction'], 10, 2);
         add_filter('plugin_action_links_' . plugin_basename(CIPI_CACHE_FILE), [$this, 'pluginLinks']);
         add_action('admin_notices', [$this, 'notice']);
+        add_action('template_redirect', [$this, 'answerHeaders']);
+        add_action('wp_after_admin_bar_render', [$this, 'siteNotice']);
         add_filter('submenu_file', [$this, 'submenuFile'], 10, 2);
     }
 
@@ -242,6 +264,10 @@ final class Admin
             return;
         }
         wp_add_inline_style('admin-bar', '#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon{display:inline-flex;align-items:center;height:24px;margin-right:6px}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon svg{width:16px;height:16px}@media screen and (max-width:782px){#wpadminbar #wp-admin-bar-cipi-cache{display:block}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item{width:52px;text-align:center}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon{height:38px;margin:0;justify-content:center;width:52px}#wpadminbar #wp-admin-bar-cipi-cache>.ab-item .ab-icon svg{width:26px;height:26px}}');
+        // Only on the one page that shows an answer: siteNotice().
+        if (! is_admin() && $this->answer() !== null) {
+            wp_add_inline_style('admin-bar', self::ANSWER_STYLE);
+        }
     }
 
     /** @param  array<string, string>  $actions */
@@ -312,24 +338,78 @@ final class Admin
             $notice = $this->purger->flush();
             $this->settings->record($notice);
         }
-        set_transient('cipi_cache_notice_' . get_current_user_id(), $notice, 60);
+        set_transient(self::noticeKey(), $notice, 60);
         wp_safe_redirect(wp_get_referer() ?: self::pageUrl());
         exit;
     }
 
     public function notice(): void
     {
-        $key = 'cipi_cache_notice_' . get_current_user_id();
-        $result = get_transient($key);
-        if (! is_array($result)) {
+        // The block editor hides the notices of wp-admin: the answer waits for a page that shows it.
+        if (get_current_screen()?->is_block_editor()) {
             return;
         }
-        delete_transient($key);
+        $answer = $this->answer();
+        if ($answer === null) {
+            return;
+        }
+        delete_transient(self::noticeKey());
+        echo '<div class="notice notice-' . esc_attr($answer['tone']) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html($answer['text']) . '</p></div>';
+    }
+
+    /**
+     * The same answer on the site, for a purge asked from the toolbar there: it was shown on the next page of
+     * wp-admin only, and the click seemed to do nothing. It comes with the toolbar, so to who has one and may
+     * purge; a page without a toolbar leaves it for wp-admin, as before.
+     *
+     * No script: an open <dialog>, whose form closes it. The focus starts on the words (autofocus), so a
+     * screen reader says them and the next Tab is on Close. Escape closes it where the browser knows
+     * `closedby`; where it does not, the button does. In English whatever the site's language, and it says so.
+     */
+    public function siteNotice(): void
+    {
+        if (is_admin() || ! current_user_can(self::CAP)) {
+            return;
+        }
+        $answer = $this->answer();
+        if ($answer === null) {
+            return;
+        }
+        delete_transient(self::noticeKey());
+        echo '<dialog open id="cipi-cache-answer" class="is-' . esc_attr($answer['tone']) . '" lang="en" aria-label="Cipi Cache" closedby="closerequest"><p tabindex="-1" autofocus>' . esc_html($answer['text']) . '</p>'
+            . '<form method="dialog"><button type="submit" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3 3 10 10M13 3 3 13" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></form></dialog>';
+    }
+
+    /** The page with the answer is for one reader, once: no cache keeps it, whatever it does with signed-in visitors. */
+    public function answerHeaders(): void
+    {
+        if (is_admin_bar_showing() && current_user_can(self::CAP) && $this->answer() !== null) {
+            nocache_headers();
+        }
+    }
+
+    /**
+     * What the last purge asked from a link answered, if it was not shown yet: a purge's result,
+     * or what was refused before anything ran (`text`).
+     *
+     * @return array{tone: 'success'|'warning'|'error', text: string}|null
+     */
+    private function answer(): ?array
+    {
+        $result = get_transient(self::noticeKey());
+        if (! is_array($result)) {
+            return null;
+        }
+
+        // The page cache off: not an error, and nothing was purged.
         $off = $result['ok'] && Purger::found((string) ($result['output'] ?? ''))['off'];
-        $class = $off ? 'notice-warning' : ($result['ok'] ? 'notice-success' : 'notice-error');
-        // A purge's result, or what was refused before anything ran (`text`).
-        $text = isset($result['text']) ? (string) $result['text'] : self::purged($result);
-        echo '<div class="notice ' . esc_attr($class) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html($text) . '</p></div>';
+
+        return ['tone' => $off ? 'warning' : ($result['ok'] ? 'success' : 'error'), 'text' => isset($result['text']) ? (string) $result['text'] : self::purged($result)];
+    }
+
+    private static function noticeKey(): string
+    {
+        return 'cipi_cache_notice_' . get_current_user_id();
     }
 
     /**
