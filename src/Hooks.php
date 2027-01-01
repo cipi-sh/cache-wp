@@ -317,9 +317,9 @@ final class Hooks
     {
         $post = get_post($postId);
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
-            $link = get_permalink($post);
-            if (is_string($link)) {
-                $this->purger->addMany(Rules::under($link), Reason::of('comment', $post->post_name));
+            $pages = Rules::pagesOf($post);
+            if ($pages !== []) {
+                $this->purger->addMany($pages, Reason::of('comment', $post->post_name));
                 $this->purger->add(Rules::path(home_url('/comments/feed/')) . '*');
             }
         }
