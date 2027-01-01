@@ -57,7 +57,7 @@ sudo /usr/local/bin/cipi-cache-clear blog /hello-world/ '/category/news/*'  # th
 
 That is what the plugin runs, with `proc_open` (no shell) or, where that is disabled, `exec` with each argument quoted. Cipi checks every page before it deletes anything: a path, a `*` at its end, or a URL on one of the app's own domains.
 
-The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_CACHE_APP` in `wp-config.php` if it is another.
+The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_CACHE_APP` in `wp-config.php` if it is another. WP-CLI run as root (`--allow-root`) takes the user WordPress's folder belongs to; better, run it as the app: `sudo -u blog wp …`.
 
 ## How the cache is set up
 

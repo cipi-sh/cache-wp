@@ -145,7 +145,7 @@ final class Purger
     public function status(): Status
     {
         if (! self::validApp($this->app)) {
-            return Status::fromAnswer(2, "Not an app name: '{$this->app}'");
+            return Status::fromAnswer(2, $this->noApp());
         }
         [$code, $out] = ($this->runner)(['sudo', '-n', self::HELPER, $this->app, '--status']);
 
@@ -242,7 +242,7 @@ final class Purger
         $this->reasons = [];
 
         if (! self::validApp($this->app)) {
-            return ['ok' => false, 'everything' => $everything, 'sites' => $sites, 'pages' => $pages, 'output' => "Not an app name: '{$this->app}'", 'reasons' => $reasons];
+            return ['ok' => false, 'everything' => $everything, 'sites' => $sites, 'pages' => $pages, 'output' => $this->noApp(), 'reasons' => $reasons];
         }
 
         $outputs = [];
@@ -335,7 +335,7 @@ final class Purger
     public function probe(): array
     {
         if (! self::validApp($this->app)) {
-            return ['ok' => false, 'output' => "Not an app name: '{$this->app}'"];
+            return ['ok' => false, 'output' => $this->noApp()];
         }
         [$code, $out] = ($this->runner)(['sudo', '-n', self::HELPER, $this->app, '/cipi-cache-check-' . wp_generate_password(8, false) . '/']);
 
@@ -389,7 +389,8 @@ final class Purger
 
     /**
      * The app this WordPress runs as: CIPI_CACHE_APP if defined, else the
-     * Linux user PHP runs as (on Cipi, the app's user is the app's name).
+     * Linux user PHP runs as (on Cipi, the app's user is the app's name). As
+     * root (`wp … --allow-root`), the user WordPress's folder belongs to.
      */
     public static function detectApp(): string
     {
@@ -397,13 +398,45 @@ final class Purger
             return CIPI_CACHE_APP;
         }
         if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
-            $info = posix_getpwuid(posix_geteuid());
-            if (is_array($info) && isset($info['name'])) {
-                return (string) $info['name'];
+            $app = self::appOf(posix_geteuid(), ABSPATH);
+            if ($app !== null) {
+                return $app;
             }
         }
 
         return (string) get_current_user();
+    }
+
+    /**
+     * The app of a user; as root, of the user WordPress's folder belongs to, or
+     * '' when that is root too or has no name. root is a name an app could have,
+     * and is none: Cipi answered that the cache of 'root' is off, and WP-CLI
+     * said Success with nothing purged.
+     *
+     * @return string|null  null: a user with no name
+     */
+    public static function appOf(int $uid, string $folder): ?string
+    {
+        $asRoot = $uid === 0;
+        if ($asRoot) {
+            $uid = (int) @fileowner($folder);
+        }
+        $info = $asRoot && $uid === 0 ? false : posix_getpwuid($uid);
+
+        return is_array($info) && isset($info['name']) ? (string) $info['name'] : ($asRoot ? '' : null);
+    }
+
+    /** Why nothing is asked of Cipi, and what to do about it. */
+    public static function notAnApp(string $app, bool $asRoot): string
+    {
+        return $app === '' && $asRoot
+            ? "WP-CLI runs as root, and WordPress's folder (" . ABSPATH . ") does not belong to an app's user. Run the command as that user (sudo -u <app> wp …), or define CIPI_CACHE_APP in wp-config.php"
+            : "Not an app name: '{$app}'. Define CIPI_CACHE_APP in wp-config.php with the app's name";
+    }
+
+    private function noApp(): string
+    {
+        return self::notAnApp($this->app, function_exists('posix_geteuid') && posix_geteuid() === 0);
     }
 
     /** Whether PHP may start a command at all (some hosts disable it). */

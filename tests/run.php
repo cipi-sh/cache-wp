@@ -1377,7 +1377,25 @@ namespace Cipi\Cache\Tests {
     $wrong->add('/x/');
     $r = $wrong->flush();
     $ok($ran === [] && $r['ok'] === false && str_contains($r['output'], 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
-    $ok(Purger::detectApp() !== '', 'the app is the user PHP runs as, unless CIPI_CACHE_APP says otherwise');
+    $me = posix_geteuid();
+    $ok(Purger::detectApp() === (Purger::appOf($me, ABSPATH) ?? get_current_user()), 'the app is the user PHP runs as, unless CIPI_CACHE_APP says otherwise');
+    // A folder of a user with a name, whoever runs the tests: as root, one it gives away.
+    $folder = sys_get_temp_dir() . '/cipi-cache-' . getmypid();
+    mkdir($folder);
+    $user = posix_getpwuid($me === 0 ? 1 : $me);
+    if ($me === 0) {
+        chown($folder, 1);
+    }
+    $ok(is_array($user) && Purger::appOf(0, $folder) === $user['name'], 'as root (wp --allow-root): the user WordPress\'s folder belongs to, not root');
+    rmdir($folder);
+    $ok(Purger::appOf(0, '/') === '' && Purger::appOf(0, '/no/such/folder') === '', '…never root: Cipi would answer that its cache is off, and nothing would say that nothing was purged');
+    $ok(Purger::appOf((int) $user['uid'], '/') === $user['name'], '…any other user: that user, whoever the folder belongs to');
+    $says = Purger::notAnApp('', true);
+    $ok(str_contains($says, 'as root') && str_contains($says, '(' . ABSPATH . ')') && str_contains($says, 'sudo -u <app> wp') && str_contains($says, 'CIPI_CACHE_APP'), '…with no app found, the answer names root and the folder, and says what to do');
+    $ok(str_starts_with(Purger::notAnApp('www-data', true), "Not an app name: 'www-data'. ") && str_contains(Purger::notAnApp('www-data', false), 'CIPI_CACHE_APP'), 'a user that is not an app: which, and what to do');
+    $ran = [];
+    $r = (new Purger('', $runner))->flush();
+    $ok($ran === [] && ! $r['ok'] && str_contains($r['output'], 'CIPI_CACHE_APP'), 'no app: nothing runs, and the answer says what to do');
 
     echo "--- a multisite: every page is every page of this site\n";
     // The sites of a multisite share the app and its cache. cipi-cache.php gives the purger this:
@@ -2075,7 +2093,8 @@ namespace Cipi\Cache\Tests {
     (new Api($queued, $settings))->check();
     $ok($queued->pending() && count($ran) === 2 && ! in_array('/hello-world/', $ran[0], true), 'a check leaves what the request had queued for purging where it was');
     $ran = [];
-    $ok((new Purger('www-data', $runner))->probe() === ['ok' => false, 'output' => "Not an app name: 'www-data'"] && $ran === [], 'a check with no app name runs nothing');
+    $r = (new Purger('www-data', $runner))->probe();
+    $ok($r['ok'] === false && str_starts_with($r['output'], "Not an app name: 'www-data'. ") && $ran === [], 'a check with no app name runs nothing');
     $ran = [];
     $r = $api->purge();
     $ok($r['ok'] && count($ran) === 2 && count($ran[0]) === 4 && $r['text'] === 'Every cached page was purged.' && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
