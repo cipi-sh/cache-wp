@@ -28,12 +28,9 @@ final class Rules
     /** @return list<string> the pages a post is on — its own first */
     public static function forPost(\WP_Post $post): array
     {
-        $pages = [];
         $link = get_permalink($post);
-        if (is_string($link) && $link !== '') {
-            // The post, its comment pages, its feed, its AMP page.
-            $pages = self::under($link);
-        }
+        // The post, its comment pages, its feed, its AMP page.
+        $pages = self::pagesOf($post);
         // Where it was before a change of slug or status (set by Hooks).
         $old = get_post_meta($post->ID, '_cipi_cache_old_link', true);
         if (is_string($old) && $old !== '' && $old !== $link) {
@@ -200,6 +197,45 @@ final class Rules
         }
 
         return $out;
+    }
+
+    /**
+     * The post's own page, and what is under it. A product with its category
+     * in its address (/shop/%product_cat%/) has the deepest one there, and of
+     * two as deep the first WooCommerce is given: by name for a page, in the
+     * order they were dragged in for a save. So it goes under each of those,
+     * or a save would purge the address that only redirects. Not under the
+     * others: /shop/gifts/gift-card/ can be a category with its own products.
+     *
+     * @return list<string>
+     */
+    public static function pagesOf(\WP_Post $post): array
+    {
+        $link = get_permalink($post);
+        $pages = is_string($link) && $link !== '' ? self::under($link) : [];
+        if ($post->post_type !== 'product' || ! function_exists('wc_get_permalink_structure')) {
+            return $pages;
+        }
+        if (! str_contains((string) (wc_get_permalink_structure()['product_rewrite_slug'] ?? ''), '%product_cat%')) {
+            return $pages;
+        }
+        $terms = get_the_terms($post, 'product_cat');
+        if (! is_array($terms) || count($terms) < 2) {
+            return $pages;
+        }
+        $depths = array_map(static fn (\WP_Term $term): int => count(self::termAndParents($term)), $terms);
+        foreach (array_keys($depths, max($depths), true) as $i) {
+            $pick = static fn () => $terms[$i];
+            add_filter('wc_product_post_type_link_product_cat', $pick, PHP_INT_MAX);
+            try {
+                $link = get_permalink($post);
+            } finally {
+                remove_filter('wc_product_post_type_link_product_cat', $pick, PHP_INT_MAX);
+            }
+            $pages = array_merge($pages, is_string($link) ? self::under($link) : []);
+        }
+
+        return array_values(array_unique($pages));
     }
 
     /**
