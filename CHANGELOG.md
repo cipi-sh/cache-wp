@@ -147,7 +147,7 @@
 
 **The commands on the Cipi Cache page, and how they are copied.** A command with something to write at its end, such as `exclude add <path>`, was copied whole, and the shell answered with a syntax error. It is copied up to there now, ready to be completed.
 
-- Each copy button has its command in its name for a screen reader, which also hears *Copied*. In **Server** there were fourteen with one name.
+- Each copy button has its command in its name for a screen reader, which also hears *Copied*. In **Server** there were fourteen with one name. When the browser refuses to copy, the page says so and selects the command, to copy by hand: it said nothing, or *Copied* on WordPress 6.6.
 - **Overview** and **Server** say *4,127 copies* where they said *4127 pages*: Cipi counts files, and a page can have more than one. A round size has no decimals: *256 MB*. The line of `wp cipi-cache status` does not change.
 
 **The toolbar's menu, the lists of posts and the question before *Purge every page*.**

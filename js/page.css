@@ -676,6 +676,23 @@ html:has(.cipi-settings, .cipi-unsaved) {
 	color: #50575e;
 }
 
+/* Not copied: it says so on a line of its own, below the two. */
+.cipi-command.is-refused {
+	flex-wrap: wrap;
+}
+
+.cipi-command.is-refused code {
+	box-sizing: border-box;
+
+	/* The button, 24px, the gap, and the margin of a code. */
+	max-width: calc(100% - 29px);
+}
+
+.cipi-command__refused {
+	flex-basis: 100%;
+	color: #b32d2e;
+}
+
 /* Log */
 .cipi-log__tools {
 	display: flex;
