@@ -36,6 +36,8 @@ namespace {
         public int $post_author = 1;
         public int $post_parent = 0;
         public string $post_password = '';
+        public string $post_title = '';
+        public string $post_content = '';
 
         public function __construct(array $f)
         {
@@ -190,6 +192,29 @@ namespace {
     function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
     function wp_is_post_autosave($p): bool { return false; }
     function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
+    function _prime_post_caches(array $ids): void {}
+    // The templates of the theme: its files, and those edited on the site.
+    function get_block_templates(array $query = [], string $type = 'wp_template'): array { return array_map(fn (string $c) => (object) ['content' => $c], $GLOBALS['wp']['templates'][$type] ?? []); }
+    // As the database answers Patterns: the published posts whose content matches.
+    $GLOBALS['wpdb'] = new class {
+        public string $posts = 'wp_posts';
+        public int $reads = 0;
+        public string $last_error = '';
+        /** The search that fails: 1, the first after $reads = 0. */
+        public int $fails = 0;
+        public function prepare(string $sql, ...$args): array { return [$sql, ...$args]; }
+        public function get_results(array $query): array
+        {
+            $this->reads++;
+            if ($this->reads === $this->fails) {
+                $this->last_error = 'Timeout exceeded in regular expression match.';
+
+                return [];
+            }
+
+            return array_values(array_map(fn ($p) => (object) ['ID' => (string) $p->ID, 'post_type' => $p->post_type], array_filter($GLOBALS['wp']['posts'], fn ($p) => $p->post_status === 'publish' && preg_match('/' . $query[1] . '/', $p->post_content))));
+        }
+    };
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
     class WP_Error
     {
@@ -1070,6 +1095,154 @@ namespace Cipi\Cache\Tests {
     }
     unset($w['options']['stylesheet']);
 
+    echo "--- synced patterns\n";
+    $kept = $w['posts'];
+    $block = fn (int $id) => "<p>a</p><!-- wp:block {\"ref\":{$id}} /--><p>b</p>";
+    $w['posts'][80] = new \WP_Post(['ID' => 80, 'post_type' => 'wp_block', 'post_name' => 'cta-2', 'post_title' => 'Call us &amp; write', 'post_content' => 'Call us']);
+    $w['posts'][81] = new \WP_Post(['ID' => 81, 'post_type' => 'wp_block', 'post_name' => 'box', 'post_content' => $block(80)]);
+    $w['posts'][82] = new \WP_Post(['ID' => 82, 'post_type' => 'wp_block', 'post_name' => 'copied', 'post_content' => 'Not synced']);
+    $w['posts'][90] = new \WP_Post(['ID' => 90, 'post_type' => 'page', 'post_name' => 'uses', 'post_content' => $block(80)]);
+    $w['posts'][91] = new \WP_Post(['ID' => 91, 'post_type' => 'page', 'post_name' => 'nested', 'post_content' => '<!-- wp:block {"ref":81,"content":{"x":{"content":"y"}}} /-->']);
+    $w['posts'][92] = new \WP_Post(['ID' => 92, 'post_type' => 'page', 'post_name' => 'longer', 'post_content' => $block(801)]);
+    $w['posts'][93] = new \WP_Post(['ID' => 93, 'post_type' => 'page', 'post_name' => 'unfinished', 'post_status' => 'draft', 'post_content' => $block(80)]);
+    $w['posts'][94] = new \WP_Post(['ID' => 94, 'post_type' => 'secret', 'post_name' => 'hidden', 'post_content' => $block(80)]);
+    // As WordPress saves it: the post as it is now, and as it was.
+    $save = function (int $id, array $change) use (&$w, &$ran): void {
+        $before = clone $w['posts'][$id];
+        foreach ($change as $field => $value) {
+            $w['posts'][$id]->$field = $value;
+        }
+        $ran = [];
+        do_action('wp_after_insert_post', $id, $w['posts'][$id], true, $before);
+        do_action('shutdown');
+    };
+    $everyPage = function () use (&$ran): bool { return count($ran) === 1 && count($ran[0]) === 4; };
+    $save(80, ['post_content' => 'Write to us']);
+    $ok(count($ran) === 1 && $has($ran[0], ['/uses/*', '/nested/*', '/', '/feed/*'], ['/longer/*', '/unfinished/*', '/hidden/*']) && ! $everyPage(), 'edited: the pages it is in, those of a pattern it is in, their listings; not pattern 801, a draft, a type with no pages');
+    $ok(Reason::labels($settings->log()[0]['reasons']) === 'Synced pattern changed: “Call us & write”', '…and the log says which pattern, by its title');
+    $save(80, ['post_name' => 'call-to-action', 'post_title' => 'Call to action']);
+    $ok($ran === [], 'renamed: nothing');
+    foreach (['{"ref": 80}', '{ "ref" : 80 , "x":1}'] as $spaces) {
+        $w['posts'][90]->post_content = "<!-- wp:block {$spaces} /-->";
+        $save(80, ['post_content' => "Spaces {$spaces}"]);
+        $ok(in_array('/uses/*', $ran[0] ?? [], true), "in a content written by a program, {$spaces}: the page too, as WordPress shows it there");
+    }
+    $w['posts'][90]->post_content = $block(80);
+    $save(80, ['post_password' => 'secret']);
+    $ok(in_array('/uses/*', $ran[0] ?? [], true), 'given a password, which takes it off the pages: the pages it was in');
+    $save(80, ['post_content' => 'Behind a password']);
+    $ok($ran === [], '…and edited while it has it: nothing');
+    $save(80, ['post_password' => '']);
+    $save(82, ['post_content' => 'Not synced, edited']);
+    $ok($ran === [], 'one that is not synced, copied where it is inserted: nothing');
+    $save(80, ['post_status' => 'draft']);
+    $ok(count($ran) === 1 && in_array('/uses/*', $ran[0], true), 'back to a draft: the pages lose it');
+    $save(80, ['post_content' => 'Not ready']);
+    $ok($ran === [], '…and the draft edited: nothing');
+    $save(80, ['post_status' => 'publish']);
+    $ok(count($ran) === 1 && in_array('/uses/*', $ran[0], true), '…published: they have it again');
+    $save(80, ['post_status' => 'trash', 'post_name' => 'call-to-action__trashed']);
+    $ok(count($ran) === 1 && in_array('/uses/*', $ran[0] ?? [], true) && Reason::labels($settings->log()[0]['reasons']) === 'Synced pattern trashed or deleted: “Call to action”', 'trashed: the pages it was in, and the log says it');
+    $ok($quiet(['before_delete_post', 80]), '…then deleted from the trash: nothing');
+    $w['posts'][80]->post_status = 'publish';
+    $ok(! $quiet(['before_delete_post', 80]) && in_array('/uses/*', $ran[0], true), 'deleted without the trash: the pages it was in');
+    $w['posts'][41]->post_content = 'Call';
+    $ok($quiet(['wp_after_insert_post', 41, $w['posts'][41], false, null], ['wp_after_insert_post', 80, $w['posts'][80], true, clone $w['posts'][80]]), 'an autosave or a revision of it, or saved as it was: nothing');
+    $w['posts'][80]->post_content = $block(81);
+    $save(81, ['post_content' => $block(80) . 'x']);
+    $ok(count($ran) === 1 && $has($ran[0], ['/uses/*', '/nested/*'], []), 'two patterns, one in the other: looked for once each');
+    $GLOBALS['wpdb']->reads = 0;
+    $save(92, ['post_content' => 'A page, edited']);
+    $ok($GLOBALS['wpdb']->reads === 0, 'a page saved, not a pattern: no search');
+    do_action('before_delete_post', 92);
+    do_action('shutdown');
+    $ok($GLOBALS['wpdb']->reads === 0, '…nor when it is deleted');
+    $w['posts'][92]->post_content = $block(801);
+    // Each search reads the content of every published post: one for the pattern, one for all those that have it.
+    for ($i = 0; $i < 30; $i++) {
+        $w['posts'][300 + $i] = new \WP_Post(['ID' => 300 + $i, 'post_type' => 'wp_block', 'post_content' => $block(82)]);
+        $w['posts'][400 + $i] = new \WP_Post(['ID' => 400 + $i, 'post_type' => 'page', 'post_name' => "through-{$i}", 'post_content' => $block(300 + $i)]);
+    }
+    $GLOBALS['wpdb']->reads = 0;
+    $save(82, ['post_content' => 'In 30 patterns']);
+    $ok($GLOBALS['wpdb']->reads === 2 && $has($ran[0], ['/through-0/*', '/through-29/*'], []), 'in 30 patterns, each on a page: every page found, in two searches, not 31');
+    for ($i = 0; $i < 30; $i++) {
+        unset($w['posts'][300 + $i], $w['posts'][400 + $i]);
+    }
+
+    // The database answers an error as it answers "none": an empty list.
+    $db = $GLOBALS['wpdb'];
+    $search = function (int $id, int $fails, string $content) use ($db, $save): void {
+        [$db->reads, $db->fails] = [0, $fails];
+        $save($id, ['post_content' => $content]);
+        $db->fails = 0;
+    };
+    $search(80, 1, 'The search fails');
+    $ok($everyPage() && Reason::labels($settings->log()[0]['reasons']) === 'Every page: the search for those with the synced pattern “Call to action” failed', 'the search for its pages fails: every page, and the log says why');
+    $ok($db->last_error !== '', '…(the error is still there)');
+    $search(80, 0, 'It works again');
+    $ok(! $everyPage() && in_array('/uses/*', $ran[0] ?? [], true), "…the next one works: the pages it is in, whatever an earlier query's error was");
+    $db->last_error = 'Of another query';
+    $search(82, 0, 'On no page');
+    $ok($db->reads === 1 && $ran === [], '…or none, for a pattern no page has: an empty answer is not an error');
+    $search(80, 2, 'The search fails for the pattern it is in');
+    $ok($db->reads === 2 && $everyPage(), '…fails for the patterns it is in, a level further: every page too');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'site_wide' => ['templates' => false, 'widgets' => false]];
+    $search(80, 1, 'Fails with those groups off');
+    $ok($everyPage(), '…with the groups of the templates and the widgets off: every page, as the posts are not known');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+
+    $w['posts'][80]->post_name = 'call-to-action';
+    $w['templates'] = ['wp_template_part' => [$block(81)]];
+    $save(80, ['post_content' => 'In the footer']);
+    $ok($everyPage() && Reason::labels($settings->log()[0]['reasons']) === 'Synced pattern changed: “Call to action”', 'in a template part, inside another pattern: every page');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'site_wide' => ['templates' => false]];
+    $save(80, ['post_content' => 'Templates off']);
+    $ok(! $everyPage() && in_array('/uses/*', $ran[0] ?? [], true), '…templates off: the pages it is in, as before');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+    $w['templates'] = ['wp_template' => [str_replace('80', ' 80 ', $block(80))]];
+    $save(80, ['post_content' => 'In a template']);
+    $ok($everyPage(), '…in a template, with spaces: every page');
+    $w['templates'] = ['wp_template' => [$block(801)]];
+    $save(80, ['post_content' => 'Another pattern']);
+    $ok(! $everyPage(), '…a template with pattern 801 is not one with 80');
+    $w['templates'] = [];
+    $w['posts'][95] = new \WP_Post(['ID' => 95, 'post_type' => 'wp_template', 'post_name' => 'old-theme', 'post_content' => $block(80)]);
+    $save(80, ['post_content' => 'The theme before']);
+    $ok(! $everyPage() && in_array('/uses/*', $ran[0], true), '…a template of a theme used before: not every page');
+    $w['posts'][96] = new \WP_Post(['ID' => 96, 'post_type' => 'wp_navigation', 'post_name' => 'menu', 'post_content' => $block(80)]);
+    $save(80, ['post_content' => 'In the menu']);
+    $ok($everyPage(), 'in a navigation menu: every page');
+    unset($w['posts'][95], $w['posts'][96]);
+    $w['options']['widget_block'] = [2 => ['content' => $block(80)], '_multiwidget' => 1];
+    $w['options']['sidebars_widgets'] = ['wp_inactive_widgets' => ['block-2'], 'sidebar-1' => ['text-2'], 'array_version' => 3];
+    $save(80, ['post_content' => 'An inactive widget']);
+    $ok(! $everyPage(), 'in an inactive widget: not every page');
+    $w['options']['sidebars_widgets']['sidebar-1'][] = 'block-2';
+    $save(80, ['post_content' => 'A widget']);
+    $ok($everyPage(), '…in one of a sidebar: every page');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart', 'site_wide' => ['widgets' => false]];
+    $save(80, ['post_content' => 'Widgets off']);
+    $ok(! $everyPage() && in_array('/uses/*', $ran[0] ?? [], true), '…widgets off: the pages it is in');
+    unset($w['options']['widget_block'], $w['options']['sidebars_widgets']);
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all'];
+    $save(80, ['post_content' => 'Every page on any change']);
+    $ok($everyPage(), '"every page on any change": every page');
+    $save(82, ['post_content' => 'Not synced, again']);
+    $ok($ran === [], '…but not for a pattern no page has');
+    $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+    for ($i = 0; $i <= Purger::CLEAR_ABOVE; $i++) {
+        $w['posts'][1000 + $i] = new \WP_Post(['ID' => 1000 + $i, 'post_name' => "many-{$i}", 'post_content' => $block(80)]);
+    }
+    $counted = 0;
+    $w['filters']['cipi_cache_post_pages'][] = function (array $pages) use (&$counted): array { $counted++; return $pages; };
+    $save(80, ['post_content' => 'On every post']);
+    $ok($everyPage() && $counted === 0, 'in more posts than a purge names: every page, without working out each');
+    $w['filters'] = [];
+    $w['posts'] = $kept;
+    // WordPress gives an event's callback the arguments it asks for: one short is a fatal error, at each post saved.
+    $ok(array_unique($w['action_args']['wp_after_insert_post']) === [4], 'the pattern as it was before is asked for with it as it is');
+
     $ran = [];
     do_action('woocommerce_product_set_stock', new class {
         public function get_id(): int { return 31; }
@@ -1170,6 +1343,10 @@ namespace Cipi\Cache\Tests {
     $ran = [];
     (new Hooks($purger, $settings))->register();
     do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    [$GLOBALS['wpdb']->reads, $GLOBALS['wpdb']->fails] = [0, 1];
+    do_action('wp_after_insert_post', 84, new \WP_Post(['ID' => 84, 'post_type' => 'wp_block', 'post_content' => 'Events off']), false, null);
+    $ok($GLOBALS['wpdb']->reads === 0, 'events off: no search for a synced pattern');
+    $GLOBALS['wpdb']->fails = 0;
     $purger->add('/by-code/');
     do_action('shutdown');
     $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['/by-code/'], 'events off: changes purge nothing, what code asks for is still purged');
@@ -1252,6 +1429,12 @@ namespace Cipi\Cache\Tests {
     $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'a menu, a plugin activated for one site: that site');
     $log = $settings->log();
     $ok($log[0]['everything'] === false && $log[0]['sites'] === 1 && $log[0]['count'] === 1, '…and the log knows the site went whole');
+    [$GLOBALS['wpdb']->reads, $GLOBALS['wpdb']->fails] = [0, 1];
+    $ran = [];
+    do_action('wp_after_insert_post', 84, new \WP_Post(['ID' => 84, 'post_type' => 'wp_block', 'post_content' => 'New']), false, null);
+    do_action('shutdown');
+    $GLOBALS['wpdb']->fails = 0;
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'the search for a synced pattern fails on one site: every page of that site');
     $ran = [];
     do_action('elementor/core/files/clear_cache');
     do_action('shutdown');

@@ -78,6 +78,11 @@
 
 **The navigation menu that WordPress makes by itself, when a visitor opens a page of a site with none, no longer purges every page.** That page is made with it, and no other was made without.
 
+**A synced pattern that changes purges the pages it is in.** Edited, trashed or deleted, it stayed as it was on those pages until they expired. The posts and pages that have it, also inside another pattern, are purged with their archives, as if each was edited. When a template, a template part, a navigation menu or a widget has it, every page is, with the checkbox of *Templates* or *Widgets*; so is every page, whatever the checkboxes say, when more than 1,500 would go, or when the database gives an error to the search for them (the log says so). A new name, a draft or a pattern that is not synced purges nothing.
+
+- Saving a synced pattern takes longer on a site with many posts, because their content is searched for it: with 10,000 posts, up to 0.6 s with MariaDB and 0.8 s with MySQL, on a laptop.
+- A pattern that a theme or a plugin shows from its own code or settings cannot be found: add those pages to *Also purge, every time*.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
