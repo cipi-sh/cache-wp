@@ -167,7 +167,8 @@ final class Status
             } else {
                 $rows[] = $row('where', 'Where', 'on disk', ["{$cipi} storage memory"]);
             }
-            $holds = Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']);
+            // Copies, as after a purge: Cipi counts files, and a page can have more than one.
+            $holds = number_format($d['files']) . ($d['files'] === 1 ? ' copy, ' : ' copies, ') . str_replace('.0 ', ' ', self::bytes($d['bytes']));
             if (self::nearlyFull($d)) {
                 $larger = self::larger($d['size']);
                 // In memory — asked for, mounted or not — Cipi refuses a size that does not fit in what it lets

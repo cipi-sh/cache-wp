@@ -11,7 +11,7 @@ import { useState } from '@wordpress/element';
 
 import CheckPage from './CheckPage';
 import CopyCommand from './CopyCommand';
-import { ago, bytes, pages } from './format';
+import { ago, bytes, copies } from './format';
 import { NOTHING_YET } from './Log';
 import PurgePath from './PurgePath';
 
@@ -242,7 +242,7 @@ export default function Overview( {
 						value={ max ? bytes( summary.used ) : '—' }
 						detail={
 							max
-								? `of ${ bytes( max ) } · ${ pages(
+								? `of ${ bytes( max ) } · ${ copies(
 										summary.pages
 									) }`
 								: empty

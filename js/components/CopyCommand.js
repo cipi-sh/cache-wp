@@ -1,7 +1,9 @@
-import { Button } from '@wordpress/components';
+import { Button, VisuallyHidden } from '@wordpress/components';
 import { useCopyToClipboard } from '@wordpress/compose';
 import { Fragment, useEffect, useState } from '@wordpress/element';
 import { check, copy } from '@wordpress/icons';
+
+import { toCopy } from './format';
 
 // On a phone a command goes to the next line between its words, never inside one (--no-deploy-clear).
 const words = ( command ) =>
@@ -14,14 +16,19 @@ const words = ( command ) =>
 
 /**
  * A command to run on the server, and a button that copies it: a tick says
- * it was copied, for two seconds.
+ * it was copied, for two seconds, and so does a region for a screen reader.
+ * Many are on one page, so each button has its command in its name; the
+ * tooltip stays short, or it covers the command above it. One with
+ * something to write at its end (<path>) is copied up to there.
  *
  * @param {Object} props
  * @param {string} props.command
  */
 export default function CopyCommand( { command } ) {
 	const [ copied, setCopied ] = useState( false );
-	const ref = useCopyToClipboard( command, () => setCopied( true ) );
+	const text = toCopy( command );
+	const ref = useCopyToClipboard( text, () => setCopied( true ) );
+	const name = text === command ? 'Copy' : 'Copy, to complete';
 
 	useEffect( () => {
 		if ( ! copied ) {
@@ -38,9 +45,13 @@ export default function CopyCommand( { command } ) {
 				ref={ ref }
 				size="small"
 				icon={ copied ? check : copy }
-				label={ copied ? 'Copied' : 'Copy the command' }
+				label={ copied ? 'Copied' : name }
+				aria-label={ copied ? 'Copied' : `${ name }: ${ command }` }
 				className="cipi-command__copy"
 			/>
+			<VisuallyHidden as="span" role="status">
+				{ copied && 'Copied' }
+			</VisuallyHidden>
 		</span>
 	);
 }

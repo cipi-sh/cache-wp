@@ -64,7 +64,7 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 ## How the cache is set up
 
-**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached, the site's own cookies and tracking parameters — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is off or nearly full, or the site does not reach Cipi, **Overview** says so, with the command to run.
+**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, how many copies it holds now (a page can have more than one), whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached, the site's own cookies and tracking parameters — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is off or nearly full, or the site does not reach Cipi, **Overview** says so, with the command to run.
 
 Its **Object cache** line says whether WordPress keeps its options, posts and transients in a persistent object cache, as WordPress knows it: off, or on with the drop-in's name, and connected or not when the drop-in says (Redis Object Cache does). `sudo cipi cache <app> object on` gives the app a Valkey of its own and writes its `WP_REDIS_*` constants into `wp-config.php`; what is left to do is in WordPress, with the plugin Redis Object Cache, and the line says it. On an app deployed from Git, commit the plugin and its `wp-content/object-cache.php`: a deploy keeps only what Git has. The command is shown only where Cipi takes it: not where `wp-config.php` has `WP_REDIS_*` lines of its own, nor for a WordPress in a subfolder of the site, where Cipi does not look. On [Bedrock and Radicle](#the-object-cache-on-bedrock-and-radicle) Cipi writes into the `.env`.
 
@@ -353,7 +353,7 @@ npm ci
 npm start                          # builds again on every change
 npm run build                      # js/ → assets/
 npm run lint:js && npm run lint:css
-npm run test:js                    # what the page says of a page it asked for, and the settings it sends
+npm run test:js                    # what the page says of a page it asked for, the settings it sends, the numbers
 ```
 
 `assets/` is committed, built: a Composer install, and the release zip, take it as it is. CI checks that it is what `js/` builds to.

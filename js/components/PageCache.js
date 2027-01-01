@@ -1,4 +1,9 @@
-import { Card, CardBody, CardHeader } from '@wordpress/components';
+import {
+	Card,
+	CardBody,
+	CardHeader,
+	VisuallyHidden,
+} from '@wordpress/components';
 
 import CopyCommand from './CopyCommand';
 
@@ -29,7 +34,9 @@ export default function PageCache( { rows } ) {
 				<table className="cipi-table cipi-table--cache">
 					<thead>
 						<tr>
-							<th scope="col"></th>
+							<th scope="col">
+								<VisuallyHidden>Setting</VisuallyHidden>
+							</th>
 							<th scope="col">Now</th>
 							<th scope="col">To change it, on the server</th>
 						</tr>

@@ -2076,7 +2076,7 @@ namespace Cipi\Cache\Tests {
     $rows = $st->rows('blog');
     $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
     $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'exclude', 'cipi'], '…each line with a key that does not change with its words');
-    $ok($find($rows, 'A page is kept')['value'] === '10 minutes' && $find($rows, 'Size')['value'] === 'up to 256 MB' && $find($rows, 'Where')['value'] === 'on disk' && $find($rows, 'It holds')['value'] === '412 pages, 8.8 MB' && $find($rows, 'After a deploy')['value'] === 'emptied' && $find($rows, 'Cipi')['value'] === '5.20.1', '…in words: 10 minutes, up to 256 MB, on disk, 412 pages, 8.8 MB');
+    $ok($find($rows, 'A page is kept')['value'] === '10 minutes' && $find($rows, 'Size')['value'] === 'up to 256 MB' && $find($rows, 'Where')['value'] === 'on disk' && $find($rows, 'It holds')['value'] === '412 copies, 8.8 MB' && $find($rows, 'After a deploy')['value'] === 'emptied' && $find($rows, 'Cipi')['value'] === '5.20.1', '…in words: 10 minutes, up to 256 MB, on disk, 412 pages, 8.8 MB');
     $ok(str_starts_with($find($rows, 'Never cached')['value'], '/cart* /feed — and what Cipi never caches'), '…the paths of its own, and what Cipi keeps out for every app');
     $ok($find($rows, 'Page cache')['commands'] === ['sudo cipi cache blog off'] && $find($rows, 'A page is kept')['commands'] === ['sudo cipi cache blog ttl <time>'] && $find($rows, 'Size')['commands'] === ['sudo cipi cache blog size <size>']
         && $find($rows, 'Where')['commands'] === ['sudo cipi cache blog storage memory'] && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --no-deploy-clear']
@@ -2087,7 +2087,7 @@ namespace Cipi\Cache\Tests {
     $with = fn (array $change) => $cipi(0, (string) json_encode(array_merge(json_decode($answer, true), $change)))->status();
     $rows = $with(['storage' => 'memory', 'in_memory' => true, 'exclude' => [], 'clear_on_deploy' => false, 'ttl' => '1h', 'size' => '2g', 'files' => 1])->rows('blog');
     $ok(str_starts_with($find($rows, 'Where')['value'], 'in memory') && $find($rows, 'Where')['commands'] === ['sudo cipi cache blog storage disk'] && $find($rows, 'A page is kept')['value'] === '1 hour' && $find($rows, 'Size')['value'] === 'up to 2 GB'
-        && $find($rows, 'After a deploy')['value'] === 'not emptied' && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --deploy-clear'] && str_starts_with($find($rows, 'Never cached')['value'], "no path of this site's own") && str_starts_with($find($rows, 'It holds')['value'], '1 page,'), 'in memory, an hour, 2 GB, not emptied after a deploy, no path of its own');
+        && $find($rows, 'After a deploy')['value'] === 'not emptied' && $find($rows, 'After a deploy')['commands'] === ['sudo cipi cache blog on --deploy-clear'] && str_starts_with($find($rows, 'Never cached')['value'], "no path of this site's own") && str_starts_with($find($rows, 'It holds')['value'], '1 copy,'), 'in memory, an hour, 2 GB, not emptied after a deploy, no path of its own');
 
     // Warming is Cipi's (#26): said when Cipi says it, with the command that changes it.
     $rows = $with(['warm' => false, 'cipi' => '6.1.0'])->rows('blog');
@@ -2123,6 +2123,7 @@ namespace Cipi\Cache\Tests {
 
     // Nearly full: 80% of the size or more, with the command that gives it twice the room.
     $holds = fn (array $change) => $find($with($change)->rows('blog'), 'It holds');
+    $ok($holds(['files' => 4127, 'bytes' => 10485760])['value'] === '4,127 copies, 10 MB', 'copies, as after a purge, and a round size without its .0');
     $ok(! $holds(['bytes' => 214748364])['attention'] && $holds(['bytes' => 214748364])['commands'] === [], 'under 80% of 256 MB: what it holds, nothing to do');
     $row = $holds(['bytes' => 214748365]);
     $ok($row['attention'] && str_contains($row['value'], 'nearly full') && $row['commands'] === ['sudo cipi cache blog size 512m'], '80% of 256 MB: nearly full, and the command for 512m');
@@ -2665,7 +2666,7 @@ namespace Cipi\Cache\Tests {
         return [0, "Page cache of 'blog': 12 file(s) purged for 1 page(s)"];
     });
     $r = (new Api($counting, $settings))->purge(new \WP_REST_Request(['path' => '/blog/*']));
-    $ok($r['summary']['pages'] === 400 && $r['connection']['state'] === 'ok' && str_starts_with(array_column($r['cache'], 'value', 'key')['holds'], '400 pages'), '…and how many pages the cache holds now, for the overview and the server tab');
+    $ok($r['summary']['pages'] === 400 && $r['connection']['state'] === 'ok' && str_starts_with(array_column($r['cache'], 'value', 'key')['holds'], '400 copies'), '…and how many pages the cache holds now, for the overview and the server tab');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => ' /hello-world/?utm_source=x ']));
     $ok($r['ok'] && count($ran) === 2 && array_slice($ran[0], 4) === ['/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $r['text'] === '1 page purged from the cache.', 'one path by hand: that page only, cleaned, and the log says which');

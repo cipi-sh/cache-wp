@@ -138,6 +138,11 @@
 - For a copy that has expired, **Purge this page** is in the answer.
 - A screen reader hears that the check is under way, has the name and the value of each figure together, and is told which field was wrong.
 
+**The commands on the Cipi Cache page, and how they are copied.** A command with something to write at its end, such as `exclude add <path>`, was copied whole, and the shell answered with a syntax error. It is copied up to there now, ready to be completed.
+
+- Each copy button has its command in its name for a screen reader, which also hears *Copied*. In **Server** there were fourteen with one name.
+- **Overview** and **Server** say *4,127 copies* where they said *4127 pages*: Cipi counts files, and a page can have more than one. A round size has no decimals: *256 MB*. The line of `wp cipi-cache status` does not change.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
