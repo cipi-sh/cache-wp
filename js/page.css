@@ -97,6 +97,18 @@
 	background: #fff;
 }
 
+/*
+ * WordPress 6.6 has the buttons of a notice inside of its words, and starts
+ * them 12px further in: in line, with the room above that later ones give.
+ */
+.cipi-body .components-notice__content .components-notice__actions {
+	margin-top: 8px;
+}
+
+.cipi-body .components-notice__content .components-notice__action.components-button {
+	margin-left: 0;
+}
+
 /* Scrolled to, it stops this far under WordPress's toolbar. */
 .cipi-notices > .components-notice {
 	scroll-margin-top: 16px;

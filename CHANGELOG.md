@@ -160,7 +160,7 @@
 **The Cipi Cache page, in line and easier to read.**
 
 - On a wide screen **Purge every page** ends where the cards do: at 1,920 pixels it was 496 further out. The text of a notice starts where the text of the cards does, and so do the last purges and the names of the four figures on a phone. In **Settings**, the circle of a choice on two lines is beside the first.
-- The example addresses in the help of a field, and the button of an error on WordPress 6.6, are over the contrast that WCAG AA asks for.
+- The example addresses in the help of a field, and the button of an error on WordPress 6.6, are over the contrast that WCAG AA asks for. That button starts where the words above it do.
 - In high contrast, the checkboxes of *Purge every page when these change* show their tick (they looked empty), the bar of *Space used* is there, and the bar of unsaved changes has an edge.
 - Where wp-admin is written from right to left, sizes, dates, paths, titles and the names of the fields are no longer out of order (*MB 96.5*, *?Purge every page*). Where it is in another language, a screen reader knows that this page, its notices and its question are in English.
 
