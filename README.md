@@ -163,7 +163,7 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 
 After a purge, the page and the notices in wp-admin say what Cipi answered: what left the cache, that nothing asked for was in it, or that the page cache is off. The last two are not errors: there was nothing to purge. A number is of cached copies, as Cipi counts them: a page can have one for each domain, for http and https, and one more for its links with `?utm_…`.
 
-**Cipi Cache → Log** shows the last purges: when, why, which pages Cipi was asked for, and what it answered, with a search and the failed ones alone.
+**Cipi Cache → Log** shows the last purges: when, what came of each, why, and which pages Cipi was asked for, with a search and the failed ones alone. The result is in words: *24 copies purged*, *Not in the cache*, *The page cache was off*, or *Failed:* and why, as the server said it. Addresses in another alphabet are shown in letters, and a page of this site by its path; Cipi gets them as they are.
 
 **Purge every page**, at the top of every tab, asks before it purges.
 

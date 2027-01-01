@@ -2695,7 +2695,7 @@ namespace Cipi\Cache\Tests {
     $w['multisite'] = true;
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '/hello-world/']));
-    $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: https://blog.example.com/hello-world/', 'multisite: a path is this site\'s, on its host — not that path on every site');
+    $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $settings->log()[0]['reasons'] === [['by_hand_page', 'https://blog.example.com/hello-world/']], 'multisite: a path is this site\'s, on its host — not that path on every site');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '/*']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'multisite: /* is every page of this site, not of the network');
@@ -3054,6 +3054,39 @@ namespace Cipi\Cache\Tests {
     $ok(Reason::label(['some_future_code', 'a']) === 'some_future_code a', 'an unknown code: shown as it was saved');
     $ok(Reason::label(['post_updated']) === 'post_updated', 'a code missing what it is about: no error');
     $ok(Reason::label(42) === '' && Reason::labels(['by hand', ['by_hand'], 42]) === 'by hand; Purged by hand', 'anything else: nothing, and the rest of the row is kept');
+
+    // The log, as the page shows it: what came of each purge, and addresses a person can read.
+    $logged = $w['options'][Settings::LOG_OPTION];
+    $shown = function (array $row) use (&$w, $settings): array {
+        $w['options'][Settings::LOG_OPTION] = [$row + ['time' => 1798763335, 'ok' => true, 'everything' => false, 'sites' => 0, 'pages' => ['/a/'], 'count' => 1, 'output' => '', 'reasons' => [['by_hand']]]];
+
+        return Admin::logRows($settings)[0];
+    };
+    $came = fn (string $output, array $row = []): array => array_intersect_key($shown(['output' => $output] + $row), ['tone' => 1, 'result' => 1]);
+    $ok($came($files(1)) === ['tone' => 'success', 'result' => '1 copy purged'] && $came($files(4127, 20)) === ['tone' => 'success', 'result' => '4,127 copies purged'] && $came("Page cache of 'blog' emptied — 412 page(s)", ['everything' => true]) === ['tone' => 'success', 'result' => 'Every cached page purged'], 'the log: copies left the cache, and how many; green');
+    $ok($came($files(0)) === ['tone' => 'neutral', 'result' => 'Not in the cache'] && $came("Page cache of 'blog' emptied — 0 page(s)", ['everything' => true]) === ['tone' => 'neutral', 'result' => 'The cache was empty'], '…nothing was in the cache: not green');
+    $ok($came($isOff) === ['tone' => 'warning', 'result' => 'The page cache was off'], '…the page cache off: a warning, as in the notices');
+    $ok($came('sudo: a password is required', ['ok' => false]) === ['tone' => 'error', 'result' => 'sudo: a password is required'] && $came('', ['ok' => false]) === ['tone' => 'error', 'result' => Purger::NO_ANSWER] && $came($files(3, 500) . "\n" . Purger::NO_ANSWER, ['ok' => false]) === ['tone' => 'error', 'result' => 'only some of the pages were purged. ' . Purger::NO_ANSWER], '…a failure: why, also of one an older version logged with no answer, and when only some pages went');
+    $ok($came('Done.') === ['tone' => 'neutral', 'result' => 'Done.'] && $came('') === ['tone' => 'neutral', 'result' => 'Cipi did not say what it purged'], '…an answer it does not know: as Cipi gave it, and no claim of its own');
+    $ok($came($files(1) . "\nAfter the purge, a cipi_cache_purged callback failed: Exception: no") === ['tone' => 'success', 'result' => '1 copy purged. After the purge, a cipi_cache_purged callback failed: Exception: no'], '…a callback of cipi_cache_purged that threw is still in the log');
+    $ok($shown(['output' => $files(1)])['output'] === $files(1), '…and what Cipi answered is there too, for who reads it from the REST API');
+    $w['options'] += ['date_format' => 'F j, Y', 'time_format' => 'g:i a'];
+    $ok(array_intersect_key($shown([]), ['when' => 1, 'date' => 1]) === ['when' => '2027-01-01 00:28:55', 'date' => 'January 1, 2027, 12:28 am'], 'the log: the date as the site writes it, and to the second as before');
+    unset($w['options']['date_format'], $w['options']['time_format']);
+    $ok($shown([])['date'] === '2027-01-01 00:28', '…a site with no format of its own: a date all the same');
+
+    $mir = '%d0%bc%d0%b8%d1%80';
+    $r = $shown(['pages' => ["/{$mir}/*", '/caf%C3%A9/'], 'count' => 2, 'reasons' => [['post_published', 'post', $mir], ['by_hand_page', "/{$mir}/"]]]);
+    $ok($r['why'] === 'Published: Post “мир”; Purged by hand: /мир/' && $r['purged'] === '2 pages: /мир/* /café/', 'the log: a slug in another alphabet, and an address with accents, in letters');
+    $kept = $w['options'][Settings::LOG_OPTION][0];
+    $ok($kept['pages'][0] === "/{$mir}/*" && $kept['reasons'][0][2] === $mir && Reason::labels($kept['reasons']) === "Published: Post “{$mir}”; Purged by hand: /{$mir}/", '…only there: the log keeps them encoded, and WP-CLI prints them as before');
+    $odd = ['/%ff%fe/', '/a%2Fb%20c%0A/', '/%e2%80%ae/', '/%c2%85/', '/100%/', '/%d0/'];
+    $ok($shown(['pages' => $odd, 'count' => 6])['purged'] === '6 pages: ' . implode(' ', $odd), '…what is not UTF-8, a slash, a space, a line break, a mark that turns the text around: as it is');
+    $ok($shown(['reasons' => ["wp cipi-cache purge {$mir}"]])['why'] === "wp cipi-cache purge {$mir}", '…and so is a reason in plain words');
+    $r = $shown(['pages' => ['https://blog.example.com/x/', 'https://shop.example.com/x/', 'https://blog.example.com.evil.test/'], 'count' => 3, 'reasons' => [['by_hand_page', 'https://blog.example.com/x/']]]);
+    $ok($r['why'] === 'Purged by hand: /x/' && $r['purged'] === '3 pages: /x/ https://shop.example.com/x/ https://blog.example.com.evil.test/', 'the log of a multisite: a page of this site is its path, one of another keeps its address');
+    $w['options'][Settings::LOG_OPTION] = $logged;
+
     $p = new Purger('blog', fn (array $a) => [0, '']);
     $p->addMany(['/a/', '/b/', '/c/'], Reason::of('comment', 'x'));
     $p->everything(Reason::of('menu_updated'));

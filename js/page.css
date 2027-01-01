@@ -672,9 +672,34 @@
 	background: #f6f7f7;
 }
 
-.cipi-table__state {
-	width: 8px;
-	padding-right: 0 !important;
+/* The log: the first lines of a row on one baseline, whatever their letters. */
+.cipi-table--log td {
+	line-height: 20px;
+	vertical-align: baseline;
+	overflow-wrap: anywhere;
+}
+
+/* Room for what most rows say on one line: the pages take the rest. */
+.cipi-table--log th:nth-child(2) {
+	width: 27%;
+}
+
+.cipi-table--log th:nth-child(3) {
+	width: 26%;
+}
+
+/* The dot in the middle of the first line, the words beside it. */
+.cipi-table__result {
+	display: block;
+	position: relative;
+	padding-left: 16px;
+}
+
+.cipi-table__result .cipi-dot {
+	position: absolute;
+	top: 6px;
+	left: 0;
+	margin: 0;
 }
 
 .cipi-table__when {
@@ -703,6 +728,14 @@
 
 .cipi-dot.is-error {
 	background: #d63638;
+}
+
+/* High contrast takes the backgrounds away: the dot is one, and stays. */
+@media (forced-colors: active) {
+
+	.cipi-dot {
+		forced-color-adjust: none;
+	}
 }
 
 /* The page cache: how Cipi caches the site, with the commands. */
@@ -982,7 +1015,7 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 	.cipi-table tr {
 		display: block;
 		position: relative;
-		padding: 12px 24px 12px 40px;
+		padding: 12px 24px;
 		border-bottom: 1px solid #f0f0f1;
 	}
 
@@ -1010,23 +1043,30 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 		margin-top: 6px;
 	}
 
-	.cipi-table .cipi-table__state {
-		position: absolute;
-		top: 12px;
-		left: 24px;
-		padding: 0 !important;
+	/* The log: each value beside its name. A long address breaks in the card. */
+	.cipi-table--log,
+	.cipi-table--log tbody {
+		display: block;
 	}
 
-	.cipi-table .cipi-table__state + td {
-		margin-top: 0;
+	.cipi-table--log td {
+		display: grid;
+		grid-template-columns: 56px minmax(0, 1fr);
+		gap: 0 16px;
+		align-items: baseline;
+		padding: 0;
+	}
+
+	/* Lower than the value's line, so the lines keep one height. */
+	.cipi-table--log td[data-label]::before {
+		line-height: 16px;
+	}
+
+	.cipi-table--log td + td {
+		margin-top: 4px;
 	}
 
 	/* The page cache: the name of each line above it, then its values. */
-	.cipi-table--cache tr {
-		padding-left: 24px;
-		padding-right: 24px;
-	}
-
 	.cipi-table--cache tbody th {
 		display: block;
 		width: auto;
@@ -1055,5 +1095,14 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 	/* A line Cipi has no command for: no empty heading. */
 	.cipi-table--cache td:empty {
 		display: none;
+	}
+}
+
+/* The log on a phone: the search as wide as the card, the switch below it. */
+@media (max-width: 600px) {
+
+	.cipi-log__tools .components-search-control {
+		flex-basis: 100%;
+		max-width: none;
 	}
 }

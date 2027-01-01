@@ -11,6 +11,7 @@ import { useState } from '@wordpress/element';
 
 import CopyCommand from './CopyCommand';
 import { ago, bytes, pages } from './format';
+import { NOTHING_YET } from './Log';
 import PurgePath from './PurgePath';
 
 /**
@@ -44,6 +45,25 @@ function Figure( { label, tone, value, detail, long, children } ) {
 			) }
 			{ children }
 		</div>
+	);
+}
+
+/**
+ * Why a purge was made. That it failed is written before it, and what came
+ * of the others is for a screen reader: the dot says it with a colour alone.
+ *
+ * @param {Object} props
+ * @param {Object} props.row a line of the log
+ */
+function Why( { row } ) {
+	return (
+		<>
+			{ ! row.ok && <strong>Failed: </strong> }
+			{ row.why }
+			{ row.ok && (
+				<VisuallyHidden as="span">. { row.result }.</VisuallyHidden>
+			) }
+		</>
 	);
 }
 
@@ -240,9 +260,15 @@ export default function Overview( {
 					</Figure>
 					<Figure
 						label="Last purge"
-						tone={ last && ( last.ok ? 'success' : 'error' ) }
-						value={ last ? ago( last.time ) : 'Nothing yet' }
-						detail={ last ? last.why : 'No page purged so far' }
+						tone={ last?.tone }
+						value={ last ? ago( last.time ) : 'Never' }
+						detail={
+							last ? (
+								<Why row={ last } />
+							) : (
+								'It starts with the next change'
+							)
+						}
 						long
 					/>
 				</div>
@@ -311,19 +337,17 @@ export default function Overview( {
 					</CardHeader>
 					{ log.length === 0 ? (
 						<CardBody>
-							<p className="cipi-empty">Nothing purged yet.</p>
+							<p className="cipi-empty">{ NOTHING_YET }</p>
 						</CardBody>
 					) : (
 						<ul className="cipi-recent__list">
 							{ log.slice( 0, 4 ).map( ( row, i ) => (
 								<li key={ `${ row.time }-${ i }` }>
 									<span
-										className={ `cipi-dot is-${
-											row.ok ? 'success' : 'error'
-										}` }
+										className={ `cipi-dot is-${ row.tone }` }
 									/>
 									<span className="cipi-recent__why">
-										{ row.why }
+										<Why row={ row } />
 									</span>
 									<time
 										className="cipi-recent__when"

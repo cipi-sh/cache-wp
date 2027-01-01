@@ -432,9 +432,7 @@ final class Admin
         if (! $result['ok']) {
             // More than one call, and one of them went through: why is what the others said.
             $some = Purger::found($result['output'])['files'] !== null;
-            // Each reason once: the calls of one purge mostly fail alike.
-            $why = trim((string) preg_replace("/^Page cache of '.*$/m", '', $result['output']));
-            $why = trim(implode("\n", array_unique(explode("\n", $why)))) ?: Purger::NO_ANSWER;
+            $why = self::besides($result['output']) ?: Purger::NO_ANSWER;
 
             return ($some ? 'Some pages could not be purged: ' : 'The cache could not be purged: ') . $why . (str_ends_with($why, Purger::NO_ANSWER) ? '.' : '');
         }
@@ -460,6 +458,44 @@ final class Admin
         }
 
         return $one || $files === 1 ? '1 page purged from the cache.' : "{$files} cached copies purged: a page can have more than one.";
+    }
+
+    /**
+     * What is in an answer besides the lines Purger::found() reads: why a call failed, a warning of sudo's, a
+     * callback that threw. Each line once: the calls of one purge mostly fail alike.
+     */
+    private static function besides(string $output): string
+    {
+        $rest = (string) preg_replace("/^(?:Page cache of '|The page cache of '[^']*' is off).*$/m", '', $output);
+
+        return trim(implode("\n", array_unique(explode("\n", $rest))));
+    }
+
+    /**
+     * What a purge in the log came to, in a few words, and the colour of its dot. Green is for copies that left
+     * the cache: with none in it, or the page cache off, nothing was purged, and that is not an error.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array{tone: 'success'|'neutral'|'warning'|'error', result: string}
+     */
+    private static function outcome(array $row): array
+    {
+        $output = (string) $row['output'];
+        ['off' => $off, 'files' => $files] = Purger::found($output);
+        $rest = self::besides($output);
+        if (! $row['ok']) {
+            // A failure logged before the plugin had words for one with no answer.
+            return ['tone' => 'error', 'result' => ($files !== null ? 'only some of the pages were purged. ' : '') . ($rest ?: Purger::NO_ANSWER)];
+        }
+        [$tone, $words] = match (true) {
+            $off => ['warning', 'The page cache was off'],
+            $files === null => ['neutral', $rest === '' ? 'Cipi did not say what it purged' : ''],
+            $files === 0 => ['neutral', $row['everything'] ? 'The cache was empty' : 'Not in the cache'],
+            (bool) $row['everything'] => ['success', 'Every cached page purged'],
+            default => ['success', $files === 1 ? '1 copy purged' : number_format($files) . ' copies purged'],
+        };
+
+        return ['tone' => $tone, 'result' => $words . ($words !== '' && $rest !== '' ? '. ' : '') . $rest];
     }
 
     /**
@@ -506,26 +542,51 @@ final class Admin
 
     /**
      * The log, put into words for the reader. `purged` is what Cipi was asked
-     * for; `output`, what it answered: how many files went, or why none did.
+     * for; `result`, what came of it, and `output`, what Cipi answered, as it
+     * is. `when` is to the second; `date`, as the site writes dates.
      *
-     * @return list<array{time: int, when: string, why: string, purged: string, ok: bool, output: string}>
+     * @return list<array{time: int, when: string, date: string, why: string, purged: string, ok: bool, tone: string, result: string, output: string}>
      */
     public static function logRows(Settings $settings): array
     {
         $rows = [];
+        $format = implode(', ', array_filter([(string) get_option('date_format'), (string) get_option('time_format')])) ?: 'Y-m-d H:i';
         foreach ($settings->log() as $row) {
+            // What a reason is about can be an address, or a slug. A reason in plain words is shown as it is.
+            $reasons = array_map(static fn ($reason) => is_array($reason) ? array_map(static fn ($part) => is_string($part) ? self::readable($part) : $part, $reason) : $reason, (array) $row['reasons']);
             $rows[] = [
                 'time' => (int) $row['time'],
                 'when' => wp_date('Y-m-d H:i:s', (int) $row['time']),
-                'why' => Reason::labels((array) $row['reasons']),
+                'date' => wp_date($format, (int) $row['time']),
+                'why' => Reason::labels($reasons),
                 'purged' => $row['everything'] ? 'every page' : (! empty($row['sites']) && (int) $row['sites'] === (int) $row['count'] ? 'every page of this site' : self::loggedPages($row)),
                 'ok' => (bool) $row['ok'],
                 // A failure logged before the plugin had words for one with no answer.
                 'output' => ! $row['ok'] && (string) $row['output'] === '' ? Purger::NO_ANSWER : (string) $row['output'],
-            ];
+            ] + self::outcome($row);
         }
 
         return $rows;
+    }
+
+    /**
+     * An address as a person reads it, to show it only: what the log keeps and what Cipi is sent stay encoded.
+     *
+     * A page of this site is its path. The letters of other alphabets are letters again, as in the address bar of
+     * a browser: `%d0%bc%d0%b8%d1%80` is мир. What is not valid UTF-8, or would not be seen (a space, a mark that
+     * turns the text around), stays as it is, and so does all of ASCII: %2F is not a slash of the path.
+     */
+    private static function readable(string $text): string
+    {
+        if (preg_match('#^https?://[^/]+#i', home_url('/'), $site) && stripos($text, $site[0] . '/') === 0) {
+            $text = substr($text, strlen($site[0]));
+        }
+
+        return (string) preg_replace_callback('/(?:%[89a-f][0-9a-f])+/i', static function (array $m): string {
+            $letters = rawurldecode($m[0]);
+
+            return preg_match('/^[^\p{C}\p{Z}]+$/u', $letters) === 1 ? $letters : $m[0];
+        }, $text);
     }
 
     /** "1 page", "3 pages". */
@@ -542,7 +603,7 @@ final class Admin
     private static function loggedPages(array $row): string
     {
         $count = (int) $row['count'];
-        $shown = implode(' ', array_slice((array) $row['pages'], 0, 6)) . ($count > 6 ? ' …' : '');
+        $shown = implode(' ', array_map([self::class, 'readable'], array_slice((array) $row['pages'], 0, 6))) . ($count > 6 ? ' …' : '');
 
         return self::pages($count) . ': ' . $shown;
     }

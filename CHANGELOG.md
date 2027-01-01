@@ -117,6 +117,14 @@
 - **Connection** is green with the page cache off: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
 - *Check again*, when WordPress itself does not answer, shows an error, and no longer says that Cipi was not reached.
 
+**The log says what came of each purge**, in words: *24 copies purged*, *Not in the cache*, *The page cache was off*, or *Failed:* and why. It repeated Cipi's answer, and the dot was green even when nothing had been purged. Green is now for pages that left the cache, grey for none in it, yellow for a page cache that was off, red for a failure. **Overview** has the same dots, and writes *Failed:* before the reason: until now only the colour said it.
+
+- An address in another alphabet is in letters (`/привет-мир/`), not in codes (`/%d0%bf%d1%80…`). On a multisite, a page of the site is its path, without the address in front. Only what you read changes, not what the log keeps nor what Cipi is sent.
+- The date is in the site's format; the seconds are in its tooltip.
+- On a phone a purge takes 117 pixels instead of 192, nothing goes past the side of the card, and the search is as wide as the card. A screen reader reads each value under its own heading, and hears how many purges a search leaves.
+- With nothing purged yet, the page says what to expect.
+- In the REST API, each line of `log` also has `date`, `tone` and `result`. `output` is Cipi's answer, as before. WP-CLI prints what it printed.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
