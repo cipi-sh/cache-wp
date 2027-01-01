@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**The sitemaps of Yoast SEO, SEOPress and All in One SEO.** These plugins have an index and one map for each post type and taxonomy. Only the index was purged, so a new post was missing from `/post-sitemap.xml` until the page expired. Now a post or a term purges the maps it can be in, and the maps of other types stay in the cache. Without one of these plugins nothing changes.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

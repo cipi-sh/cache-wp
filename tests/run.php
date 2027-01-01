@@ -103,12 +103,13 @@ namespace {
         return $types[$type] ?? null;
     }
     function get_post_type_archive_link(string $type) { return ['product' => home_url('/shop/'), 'portfolio' => home_url('/work/')][$type] ?? false; }
-    function get_object_taxonomies(string $type): array { return ['post' => ['category', 'post_tag', 'post_format'], 'product' => ['product_cat'], 'portfolio' => ['genre']][$type] ?? []; }
+    function get_object_taxonomies(string $type): array { return ['post' => ['category', 'post_tag', 'post_format'], 'product' => ['product_cat', 'product_visibility'], 'portfolio' => ['genre']][$type] ?? []; }
     function get_taxonomy(string $t)
     {
-        return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true, 'publicly_queryable' => true]
+        return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true, 'publicly_queryable' => true, 'object_type' => [$t === 'product_cat' ? 'product' : 'post']]
             : ($t === 'post_format' ? (object) ['public' => false, 'publicly_queryable' => false]
-            : ($t === 'genre' ? (object) ['public' => false, 'publicly_queryable' => true] : false));
+            : ($t === 'genre' ? (object) ['public' => false, 'publicly_queryable' => true, 'object_type' => ['portfolio', 'secret']]
+            : ($t === 'product_visibility' ? (object) ['public' => false, 'publicly_queryable' => false, 'object_type' => ['product']] : false)));
     }
     // As WordPress: publicly_queryable, or public for a built-in type (page is not publicly_queryable).
     function is_post_type_viewable($type): bool { return ! empty($type->publicly_queryable) || (! empty($type->_builtin) && ! empty($type->public)); }
@@ -183,6 +184,11 @@ namespace {
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
+}
+
+namespace Cipi\Cache {
+    // An SEO plugin is known by its constant, and a constant cannot be undone.
+    function defined(string $name): bool { return in_array($name, $GLOBALS['wp']['defined'] ?? [], true) || \defined($name); }
 }
 
 namespace Cipi\Cache\Tests {
@@ -302,6 +308,36 @@ namespace Cipi\Cache\Tests {
     $w['options']['permalink_structure'] = '/%postname%/';
     $ok(in_array('/about/*', Rules::listings(), true), 'posts elsewhere: the blog page with everything under it, as before');
     $w['options'] = ['show_on_front' => 'posts', 'page_for_posts' => 0];
+
+    // The maps an SEO plugin's index sends to: /sitemap* does not reach them.
+    $maps = function (array $pages): array {
+        $maps = array_values(array_filter($pages, fn ($p) => ! str_ends_with($p, '/wp-sitemap*') && ! str_ends_with($p, '/sitemap*') && preg_match('#sitemap|\.xml#', $p)));
+        sort($maps);
+
+        return $maps;
+    };
+    $ok($maps(Rules::forPost($w['posts'][10])) === [] && $maps(Rules::forTerm($w['terms'][3])) === [], 'without an SEO plugin: /wp-sitemap* and /sitemap*, as before');
+    foreach (['WPSEO_VERSION' => 'Yoast SEO', 'SEOPRESS_VERSION' => 'SEOPress', 'AIOSEO_VERSION' => 'All in One SEO'] as $constant => $name) {
+        $w['defined'] = [$constant];
+        $ok($has($maps(Rules::forPost($w['posts'][10])), ['/post-sitemap*', '/category-sitemap*', '/post_tag-sitemap*', '/author-sitemap*'], ['/page-sitemap*', $constant === 'SEOPRESS_VERSION' ? '' : '/author.xml*']), "{$name}, a post: the maps of its type, its public taxonomies, the authors; no other type's");
+        $ok($maps(Rules::forTerm($w['terms'][3])) === ['/post-sitemap*', '/post_tag-sitemap*'], "{$name}, a term: the map of its taxonomy, and of the posts that can have it in their address");
+    }
+    $w['defined'] = ['WPSEO_VERSION'];
+    $ok($maps(Rules::forPost($w['posts'][30])) === ['/product-sitemap*', '/product_cat-sitemap*'], 'a product: no map for a taxonomy WooCommerce keeps to itself, nor for the authors its type does not have');
+    $ok($maps(Rules::forTerm(new \WP_Term(['term_id' => 8, 'taxonomy' => 'genre', 'slug' => 'jazz']))) === ['/genre-sitemap*', '/portfolio-sitemap*'], 'a term of two types: not the map of a type with no pages on the site');
+    $w['home'] = 'https://blog.example.com/site';
+    $ok($maps(Rules::forPost($w['posts'][30])) === ['/site/product-sitemap*', '/site/product_cat-sitemap*'], 'a site in a folder: its maps are there');
+    $w['multisite'] = true;
+    $ok($maps(Rules::forPost($w['posts'][30])) === ['https://blog.example.com/site/product-sitemap*', 'https://blog.example.com/site/product_cat-sitemap*'], '…and on a multisite they are that site\'s');
+    $w['multisite'] = false;
+    $w['home'] = 'https://blog.example.com';
+    $w['defined'] = ['SEOPRESS_VERSION'];
+    $ok(in_array('/author.xml*', Rules::forPost($w['posts'][10]), true) && $maps(Rules::forPost($w['posts'][30])) === ['/product-sitemap*', '/product_cat-sitemap*'], 'SEOPress: /author.xml too, where the type has authors; a prefix, which Cipi does not warm');
+    $w['defined'] = ['AIOSEO_VERSION'];
+    $ok($maps(Rules::forPost($w['posts'][30])) === ['/addl-sitemap*', '/date-sitemap*', '/post-archive-sitemap*', '/product-sitemap*', '/product_cat-sitemap*'], 'All in One SEO: its maps of the home page, the dates and the archives too');
+    $w['defined'] = ['RANK_MATH_VERSION'];
+    $ok($maps(Rules::forPost($w['posts'][10])) === [], 'Rank Math: nothing more, its maps are never in the cache');
+    unset($w['defined']);
 
     $w['filters']['cipi_cache_post_pages'][] = fn (array $p, $post) => array_merge($p, ['/landing/']);
     $ok(in_array('/landing/', Rules::forPost($w['posts'][10]), true), 'cipi_cache_post_pages adds pages');
