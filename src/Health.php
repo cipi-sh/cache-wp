@@ -96,7 +96,7 @@ final class Health
     {
         $why = Status::unreachable($output, $app);
 
-        return self::result('critical', $why['title'], $why['text'], ...($why['commands'] ?: [$why['said']]));
+        return self::result('critical', $why['title'], $why['text'], ...($why['commands'] ?: array_filter([$why['said']])));
     }
 
     /**

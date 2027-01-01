@@ -356,6 +356,12 @@ namespace {
 }
 
 namespace Cipi\Cache {
+    /** A PHP that may not run commands, when a test asks for one: disable_functions is only read at the start. */
+    function ini_get(string $name): string|false
+    {
+        return $name === 'disable_functions' && isset($GLOBALS['wp']['disabled']) ? $GLOBALS['wp']['disabled'] : \ini_get($name);
+    }
+
     // An SEO plugin is known by its constant, and a constant cannot be undone.
     function defined(string $name): bool { return in_array($name, $GLOBALS['wp']['defined'] ?? [], true) || \defined($name); }
 }
@@ -3251,6 +3257,10 @@ namespace Cipi\Cache\Tests {
     $ok($r['status'] === 'critical' && str_contains($r['description'], '<code>sudo: /usr/local/bin/cipi-cache-clear: command not found</code>') && ! str_contains($r['description'], 'could not be reached'), 'another failure: critical, with what the server said as code, not the title again');
     $r = $health('www-data', [0, '']);
     $ok($r['status'] === 'critical' && str_contains($r['description'], 'CIPI_CACHE_APP'), 'not an app name: critical, define CIPI_CACHE_APP');
+    $w['disabled'] = 'proc_open, exec';
+    $r = $health('blog', [0, '']);
+    unset($w['disabled']);
+    $ok($r['status'] === 'critical' && str_contains($r['label'], 'PHP may not run commands') && str_ends_with($r['description'], 'On a Cipi app they are not.</p>'), 'PHP may not run commands: critical, and no empty line of code where there is no command');
     $r = $health('blog', [0, 'ok'], ['enabled' => false]);
     $ok($r['status'] === 'recommended' && str_contains($r['label'], 'does not purge'), 'purge on changes off: recommended');
     $r = $health('blog', [1, '']);
