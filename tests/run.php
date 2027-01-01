@@ -48,6 +48,7 @@ namespace {
     class WP_Term
     {
         public int $term_id = 0;
+        public int $term_taxonomy_id = 0;
         public string $taxonomy = 'category';
         public string $slug = '';
         public int $parent = 0;
@@ -57,11 +58,16 @@ namespace {
             foreach ($f as $k => $v) {
                 $this->$k = $v;
             }
+            $this->term_taxonomy_id = $this->term_taxonomy_id ?: $this->term_id;
         }
     }
 
     function home_url(string $path = ''): string { return $GLOBALS['wp']['home'] . $path; }
     function is_multisite(): bool { return $GLOBALS['wp']['multisite']; }
+    function get_current_blog_id(): int { return $GLOBALS['wp']['blog_id'] ?? 1; }
+    // Site 2 is under /two/: its pages are its own, the posts and terms are the same ones.
+    function switch_to_blog(int $id): bool { $GLOBALS['wp']['blogs'][] = get_current_blog_id(); $GLOBALS['wp']['blog_id'] = $id; $GLOBALS['wp']['home'] = 'https://blog.example.com' . ($id === 2 ? '/two' : ''); do_action('switch_blog', $id); return true; }
+    function restore_current_blog(): bool { switch_to_blog(array_pop($GLOBALS['wp']['blogs'])); array_pop($GLOBALS['wp']['blogs']); return true; }
     function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
     function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
     function get_post($id) { return $GLOBALS['wp']['posts'][is_object($id) ? $id->ID : (int) $id] ?? null; }
@@ -74,8 +80,13 @@ namespace {
         if (! $p) {
             return false;
         }
+        apply_filters('post_link', '', $p);
         if (isset($GLOBALS['wp']['links'][$p->ID])) {
-            return home_url($GLOBALS['wp']['links'][$p->ID]);
+            $link = $GLOBALS['wp']['links'][$p->ID];
+            // As WordPress with /%category%/%postname%/: of its categories, the one with the lowest id.
+            $cats = get_the_terms($p, 'category') ?: [new WP_Term(['slug' => 'uncategorized'])];
+            usort($cats, fn ($a, $b) => $a->term_id <=> $b->term_id);
+            return home_url(str_replace('%category%', $cats[0]->slug, $link));
         }
         return match ($p->post_type) {
             'page' => home_url('/' . ($p->post_parent ? get_post($p->post_parent)->post_name . '/' : '') . $p->post_name . '/'),
@@ -115,6 +126,29 @@ namespace {
     function is_taxonomy_viewable($tax): bool { return ! empty($tax->publicly_queryable); }
     function get_the_terms($post, string $tax) { return $GLOBALS['wp']['post_terms'][$post->ID][$tax] ?? false; }
     function get_term(int $id, string $tax = '') { return $GLOBALS['wp']['terms'][$id] ?? null; }
+    function get_term_by(string $field, $value, string $tax = '') { $t = $GLOBALS['wp']['terms'][(int) $value] ?? null; return $field === 'term_taxonomy_id' && $t && $t->taxonomy === $tax ? $t : false; }
+    // As WordPress: the events before and after each write, and none for a term the post has already.
+    function wp_set_object_terms(int $id, array $ids, string $tax, bool $append = false): void
+    {
+        $has = $GLOBALS['wp']['post_terms'][$id][$tax] ?? [];
+        $old = array_column($has, 'term_id');
+        foreach (array_diff($ids, $old) as $t) {
+            do_action('add_term_relationship', $id, $t, $tax);
+            $GLOBALS['wp']['post_terms'][$id][$tax][] = $GLOBALS['wp']['terms'][$t];
+            do_action('added_term_relationship', $id, $t, $tax);
+        }
+        if (! $append && array_diff($old, $ids) !== []) {
+            wp_remove_object_terms($id, array_values(array_diff($old, $ids)), $tax);
+        }
+        do_action('set_object_terms', $id, $ids, $ids, $tax, $append, $old);
+    }
+    function wp_remove_object_terms(int $id, array $ids, string $tax): void
+    {
+        do_action('delete_term_relationships', $id, $ids, $tax);
+        $GLOBALS['wp']['post_terms'][$id][$tax] = array_values(array_filter($GLOBALS['wp']['post_terms'][$id][$tax] ?? [], fn ($t) => ! in_array($t->term_id, $ids, true)));
+        do_action('deleted_term_relationships', $id, $ids, $tax);
+    }
+    function is_object_in_taxonomy(string $type, string $tax): bool { return in_array($tax, get_object_taxonomies($type), true); }
     function get_ancestors(int $id, string $tax, string $kind = ''): array
     {
         $out = [];
@@ -183,6 +217,32 @@ namespace {
     function esc_attr(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
     // Not exit, as WordPress's handler goes on to: the test goes on.
     function wp_safe_redirect(string $location): void { throw new Redirected($location); }
+
+    // WP-CLI: what a command prints, kept.
+    class WP_CLI
+    {
+        /** @var list<string> */
+        public static array $lines = [];
+        public static function line(string $m): void { self::$lines[] = $m; }
+        public static function success(string $m): void { self::$lines[] = "Success: {$m}"; }
+        public static function error(string $m): void { throw new \RuntimeException($m); }
+    }
+
+    // The object cache: a folder of its own stands for wp-content and the folder of wp-config.php.
+    $GLOBALS['wp']['ext_object_cache'] = false;
+    defined('CIPI_CACHE_VERSION') || define('CIPI_CACHE_VERSION', '0.0.0');
+    define('WP_CONTENT_DIR', sys_get_temp_dir() . '/cipi-cache-tests-' . getmypid() . '/wp-content');
+    function wp_is_file_mod_allowed(string $context): bool { return $context === 'object_cache_dropin' && ! ($GLOBALS['wp']['no_file_mods'] ?? false); }
+    function wp_using_ext_object_cache($using = null): bool { return $GLOBALS['wp']['ext_object_cache']; }
+    function get_file_data(string $file, array $headers): array
+    {
+        $text = (string) file_get_contents($file, false, null, 0, 8192);
+        $out = [];
+        foreach ($headers as $key => $name) {
+            $out[$key] = preg_match('/^[ \t\/*#@]*' . preg_quote($name, '/') . ':(.*)$/mi', $text, $m) ? trim($m[1]) : '';
+        }
+        return $out;
+    }
 }
 
 namespace Cipi\Cache\Tests {
@@ -191,6 +251,7 @@ namespace Cipi\Cache\Tests {
     use Cipi\Cache\Health;
     use Cipi\Cache\Hooks;
     use Cipi\Cache\NoCache;
+    use Cipi\Cache\ObjectCache;
     use Cipi\Cache\PageCacheTest;
     use Cipi\Cache\Purger;
     use Cipi\Cache\Reason;
@@ -430,6 +491,281 @@ namespace Cipi\Cache\Tests {
     $ok($ran === [], 'a draft or a revision saved: still nothing');
     unset($w['posts'][12], $w['post_terms'][12], $w['terms'][5]);
 
+    // The terms set alone: WooCommerce's REST API, an import, wp_set_post_terms(), `wp post term`.
+    $w['terms'][5] = new \WP_Term(['term_id' => 5, 'taxonomy' => 'category', 'slug' => 'events']);
+    $w['terms'][6] = new \WP_Term(['term_id' => 6, 'taxonomy' => 'category', 'slug' => 'music']);
+    $its = $w['post_terms'][10];
+    // What the plugin asks Cipi for after $change, as paths, sorted.
+    $asked = function (callable $change) use (&$ran): array {
+        $ran = [];
+        $change();
+        do_action('shutdown');
+        $all = $ran === [] ? [] : array_slice($ran[0], 4);
+        sort($all);
+
+        return $all;
+    };
+    $all = $asked(fn () => wp_set_object_terms(10, [5], 'category'));
+    $ok(count($ran) === 1 && in_array('/category/news/*', $all, true) && in_array('/category/events/*', $all, true) && in_array('/hello-world/*', $all, true) && in_array('/', $all, true) && count($all) === count(array_unique($all)),
+        'its category set alone: the post, the archive it leaves (and its parent\'s), the one it joins, each page once');
+    $ok($settings->log()[0]['reasons'] === [['post_terms', 'post', 'hello-world']], '…the log: its terms changed, once');
+    $all = $asked(fn () => wp_remove_object_terms(10, [5], 'category'));
+    $ok(in_array('/category/events/*', $all, true) && in_array('/hello-world/*', $all, true), 'its last term taken alone (`wp post term remove`): the post and the archive it leaves');
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+    $all = $asked(function (): void {
+        do_action('add_term_relationship', '10', '5', 'category');
+        do_action('delete_term_relationships', '10', '2', 'category');
+    });
+    $ok(in_array('/category/events/*', $all, true), 'ids as strings, one id for a list: taken as WordPress means them');
+    $ok($asked(fn () => wp_set_object_terms(10, [2], 'category')) === [], 'the same terms set again: nothing');
+    $all = $asked(function () use ($purger): void {
+        wp_set_object_terms(10, [5], 'category');
+        $purger->flush();
+        $purger->add('/other/');
+        wp_set_object_terms(10, [6], 'category');
+    });
+    $ok(in_array('/other/', $all, true) && in_array('/hello-world/*', $all, true) && in_array('/category/events/*', $all, true) && in_array('/category/music/*', $all, true),
+        'purged meanwhile (a button, WP-CLI) and another page asked for, then another term: the post and every archive it left or joined, at the end');
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+
+    $counted = 0;
+    $w['filters']['cipi_cache_post_pages'][] = function (array $pages) use (&$counted): array { $counted++; return $pages; };
+    $asked(function (): void {
+        wp_set_object_terms(10, [5], 'category');
+        wp_set_object_terms(10, [6], 'category');
+        wp_set_object_terms(10, [], 'post_tag');
+    });
+    $ok($counted === 1, 'several changes of a post\'s terms: its pages are worked out once');
+    $counted = 0;
+    $asked(function () use ($purger): void {
+        $purger->everything();
+        wp_set_object_terms(10, [2], 'category');
+    });
+    $ok($counted === 0, 'every page purged already: nothing more is worked out');
+    array_pop($w['filters']['cipi_cache_post_pages']);
+    $w['post_terms'][10] = $its;
+
+    $ok($asked(function (): void {
+        do_action('add_term_relationship', 11, 5, 'category');
+        do_action('add_term_relationship', 40, 5, 'category');
+        do_action('add_term_relationship', 10, 9, 'post_format');
+        do_action('add_term_relationship', 10, 7, 'link_category');
+        do_action('add_term_relationship', 30, 5, 'category');
+    }) === [], 'a draft, a private type, a taxonomy that is not public here, an id of another kind of object, a taxonomy the type does not have: nothing');
+
+    // Which taxonomies have archives: the plugin's own rule, not only `public`.
+    $w['terms'][8] = new \WP_Term(['term_id' => 8, 'taxonomy' => 'genre', 'slug' => 'jazz']);
+    $w['posts'][60] = new \WP_Post(['ID' => 60, 'post_type' => 'portfolio', 'post_name' => 'poster']);
+    $all = $asked(fn () => wp_set_object_terms(60, [8], 'genre'));
+    $ok(in_array('/genre/jazz/*', $all, true) && in_array('/portfolio/poster/*', $all, true), 'a taxonomy that is not public but queryable from the site (genre): purged');
+    $w['filters']['cipi_cache_taxonomy_public'] = [fn (bool $public, string $tax): bool => $tax !== 'category' && $public];
+    $ok($asked(fn () => wp_set_object_terms(10, [5], 'category')) === [], 'a taxonomy the site left out (cipi_cache_taxonomy_public): nothing');
+    unset($w['filters']['cipi_cache_taxonomy_public'], $w['posts'][60], $w['post_terms'][60], $w['terms'][8]);
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+
+    // An ordinary save sets the terms too. What it purges, and the log, are what they were with the save's own events.
+    $publish = function (array $ids, ?string $link = null) use (&$w): void {
+        $w['posts'][13] = $new = new \WP_Post(['ID' => 13, 'post_name' => 'brand-new']);
+        $w['links'][13] = $link ?? '/brand-new/';
+        wp_set_object_terms(13, $ids, 'category');
+        do_action('transition_post_status', 'publish', 'new', $new);
+        do_action('wp_after_insert_post', 13, $new, false, null);
+    };
+    $blog = [$w['options'], $w['posts'][51] = new \WP_Post(['ID' => 51, 'post_type' => 'page', 'post_name' => 'blog'])];
+    $w['options'] = ['show_on_front' => 'page', 'page_for_posts' => 51, 'permalink_structure' => '/blog/%postname%/'] + $w['options'];
+    $all = $asked(fn () => $publish([5], '/blog/brand-new/'));
+    $ok(in_array('/blog/brand-new/*', $all, true) && in_array('/category/events/*', $all, true) && in_array('/blog/', $all, true) && ! in_array('/blog/*', $all, true),
+        'published in a category, posts under the blog page (/blog/%postname%/): not the other posts');
+    $ok($settings->log()[0]['reasons'] === [['post_published', 'post', 'brand-new']], '…the log says it was published, not that its terms changed');
+    unset($w['post_terms'][13]);
+    $w['links'][10] = '/blog/hello-world/';
+    $all = $asked(fn () => wp_set_object_terms(10, [5], 'category'));
+    $ok(in_array('/category/news/*', $all, true) && in_array('/category/events/*', $all, true) && ! in_array('/blog/*', $all, true), 'a category set alone, posts under the blog page: not the other posts');
+    $w['options'] = $blog[0];
+    $w['post_terms'][10]['category'] = [$w['terms'][2]];
+
+    // The category in the address of its posts.
+    $w['links'][10] = '/%category%/hello-world/';
+    $all = $asked(fn () => wp_set_object_terms(10, [5], 'category'));
+    $ok(in_array('/tech/hello-world/*', $all, true) && in_array('/events/hello-world/*', $all, true), 'its category is in its address (/%category%/%postname%/): the old address and the new one');
+    $ok(! preg_grep('#^/uncategorized/#', $asked(fn () => $publish([5], '/%category%/brand-new/'))), 'a new post: not the address it would have had without its category');
+    unset($w['post_terms'][13], $w['posts'][13], $w['links'][13], $w['posts'][51]);
+    $w['category_base'] = '/c/';
+    $w['links'][10] = '/c/%category%/hello-world/';
+    $all = $asked(fn () => wp_set_object_terms(10, [6], 'category'));
+    $ok(in_array('/c/events/', $all, true) && in_array('/c/events/page/*', $all, true) && in_array('/c/music/', $all, true) && in_array('/c/events/hello-world/*', $all, true) && in_array('/c/music/hello-world/*', $all, true)
+        && ! in_array('/c/events/*', $all, true) && ! in_array('/c/music/*', $all, true), 'posts under the archive of their category (/c/%category%/): the two archives and the post, not the other posts');
+    $all = $asked(fn () => wp_remove_object_terms(10, [6], 'category'));
+    $ok(in_array('/c/music/', $all, true) && in_array('/c/music/hello-world/*', $all, true) && ! in_array('/c/music/*', $all, true), '…its last category taken: its old address is what says that posts are under that archive');
+    unset($w['category_base']);
+    $w['links'][10] = '/hello-world/';
+
+    // The terms alone, then a save or a deletion in the same request: what they left goes with it.
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $post = $w['posts'][10];
+    $all = $asked(function (): void {
+        wp_set_object_terms(10, [6], 'category');
+        do_action('before_delete_post', 10);
+        wp_remove_object_terms(10, [6], 'category');
+        unset($GLOBALS['wp']['posts'][10]);
+    });
+    $w['posts'][10] = $post;
+    $ok(in_array('/category/events/*', $all, true) && in_array('/category/music/*', $all, true) && $settings->log()[0]['reasons'] === [['post_removed', 'post', 'hello-world']],
+        'its terms set alone, then the post deleted: the archive it had left too');
+    unset($w['links']);
+
+    // Code of the site that throws: the terms are written, and the rest of the request is purged all the same.
+    defined('WP_DEBUG') || define('WP_DEBUG', true);
+    $phpLog = (string) tempnam(sys_get_temp_dir(), 'cipi');
+    $phpLogWas = ini_set('error_log', $phpLog);
+    $throws = function (string $hook, int $id, bool $now = true) use (&$w, &$throwing): void {
+        $throwing = $now;
+        $w['filters'][$hook][] = function ($value, $post) use ($id, &$throwing) {
+            return $throwing && $post->ID === $id ? throw new \RuntimeException('private: /home/blog/secret') : $value;
+        };
+    };
+    $w['posts'][14] = new \WP_Post(['ID' => 14, 'post_name' => 'another']);
+    // A product saved, post 10 moved from events to music, post 14 given a tag.
+    $three = function () use (&$w, &$throwing): void {
+        $w['post_terms'][10]['category'] = [$w['terms'][5]];
+        unset($w['post_terms'][14]);
+        do_action('transition_post_status', 'publish', 'publish', $w['posts'][30]);
+        wp_set_object_terms(10, [6], 'category');
+        wp_set_object_terms(14, [3], 'post_tag');
+        $throwing = true;
+    };
+    $throws('cipi_cache_post_pages', 10);
+    $all = $asked($three);
+    $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $all, true) && in_array('/another/*', $all, true), 'a filter of the site throws for a post (cipi_cache_post_pages): the other posts of the request are purged');
+    $ok(array_diff(['/hello-world/*', '/category/events/', '/category/events/page/*', '/category/music/', '/'], $all) === [],
+        '…and of that post its address, the archive it leaves, the one it joins, the listings');
+    $said = (string) file_get_contents($phpLog);
+    $ok(substr_count($said, 'Cipi Cache:') === 1 && str_contains($said, 'of post 10 could be worked out: RuntimeException in run.php, line ') && ! str_contains($said, 'private') && ! str_contains($said, 'hello-world') && ! str_contains($said, __DIR__),
+        '…and PHP\'s log says which post and what threw, with WP_DEBUG: not its message, no address, no path');
+    array_pop($w['filters']['cipi_cache_post_pages']);
+
+    $throws('post_link', 10, false);
+    $all = $asked($three);
+    $ok(in_array('/product/red-shoes/*', $all, true) && in_array('/another/*', $all, true) && in_array('/hello-world/*', $all, true), 'the address of a post throws at the end of the request (post_link): the address it had is purged');
+    $all = $asked($three); // it throws from the start
+    $ok($w['post_terms'][10]['category'] === [$w['terms'][6]] && in_array('/product/red-shoes/*', $all, true) && in_array('/category/events/', $all, true) && in_array('/category/music/', $all, true) && ! in_array('/category/events/*', $all, true),
+        '…and when the terms are set: they are set all the same, and both archives go, each with its own pages alone');
+    array_pop($w['filters']['post_link']);
+
+    // A save that throws goes on throwing, as it did. The archive the post left is not forgotten.
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $throws('cipi_cache_post_pages', 10);
+    $threw = false;
+    $all = $asked(function () use (&$w, &$threw): void {
+        wp_set_object_terms(10, [6], 'category');
+        try {
+            do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+        } catch (\RuntimeException) {
+            $threw = true;
+        }
+    });
+    $ok($threw && in_array('/category/events/', $all, true) && in_array('/hello-world/*', $all, true), 'a save that throws: the same exception as before, and the post is purged at the end of the request');
+    array_pop($w['filters']['cipi_cache_post_pages']);
+
+    // Past Purger::CLEAR_ABOVE posts, every page: not one call per post.
+    $many = function () use (&$w, &$counted): void {
+        foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
+            $w['posts'][$id] = new \WP_Post(['ID' => $id, 'post_name' => "p{$id}"]);
+            wp_set_object_terms($id, [6], 'category');
+        }
+    };
+    $counted = 0;
+    $w['filters']['cipi_cache_post_pages'][] = function (array $pages) use (&$counted): array { $counted++; return $pages; };
+    $ok($asked($many) === [] && count($ran) === 1 && $counted === 0, 'the terms of more than 1,500 posts at once (a category deleted): one clear, no page worked out');
+
+    // A multisite: post 10 of site 2 is another post, and "every page" is every page of one site.
+    $actions = $w['actions'];
+    $w['multisite'] = true;
+    $w['actions'] = [];
+    $net = new Purger('blog', $runner, fn (): string => Rules::path(home_url('/')) . '*');
+    (new Hooks($net, $settings))->register();
+    foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
+        unset($w['post_terms'][$id]);
+    }
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $all = $asked(function () use (&$w): void {
+        wp_set_object_terms(10, [6], 'category');
+        switch_to_blog(2);
+        $w['post_terms'][10]['category'] = [$w['terms'][5]];
+        wp_set_object_terms(10, [6], 'category');
+        restore_current_blog();
+    });
+    $ok(in_array('https://blog.example.com/hello-world/*', $all, true) && in_array('https://blog.example.com/two/hello-world/*', $all, true) && in_array('https://blog.example.com/two/category/events/*', $all, true)
+        && home_url() === 'https://blog.example.com' && get_current_blog_id() === 1, 'on a multisite, the same post id on two sites (switch_to_blog): each on its own site, and back where it was');
+    foreach (['post_link', 'cipi_cache_post_pages'] as $hook) {
+        $w['post_terms'][10]['category'] = $w['post_terms'][14]['category'] = [$w['terms'][5]];
+        $throws($hook, 10, false);
+        $all = $asked(function () use (&$throwing): void {
+            switch_to_blog(2);
+            wp_set_object_terms(10, [6], 'category');
+            restore_current_blog();
+            wp_set_object_terms(14, [6], 'category');
+            $throwing = true;
+        });
+        $ok(in_array('https://blog.example.com/two/hello-world/*', $all, true) && in_array('https://blog.example.com/two/category/events/', $all, true) && in_array('https://blog.example.com/another/*', $all, true)
+            && home_url() === 'https://blog.example.com' && get_current_blog_id() === 1, "on a multisite, {$hook} throws for a post of another site: its address and its archives there, the posts of this one, and back where it was");
+        array_pop($w['filters'][$hook]);
+    }
+    $throwing = false;
+    add_action('switch_blog', function ($id) use (&$throwing): void { if ($throwing && $id === 2) { throw new \RuntimeException('no'); } });
+    $all = $asked(function () use (&$w, &$throwing): void {
+        do_action('transition_post_status', 'publish', 'publish', $w['posts'][30]);
+        switch_to_blog(2);
+        wp_set_object_terms(10, [5], 'category');
+        restore_current_blog();
+        $throwing = true;
+    });
+    $ok(in_array('https://blog.example.com/product/red-shoes/*', $all, true) && home_url() === 'https://blog.example.com', '…and when the move to the other site throws: what was queued goes, and back where it was');
+    array_pop($w['actions']['switch_blog']);
+    ini_set('error_log', (string) $phpLogWas);
+    unlink($phpLog);
+    unset($w['posts'][14], $w['post_terms'][14]);
+    $w['post_terms'][10]['category'] = [$w['terms'][6]];
+    $counted = 0;
+    $looked = 0;
+    $w['filters']['cipi_cache_post_type_public'] = [function (bool $public) use (&$looked): bool { $looked++; return $public; }];
+    switch_to_blog(2);
+    $all = $asked(function () use ($net, &$w): void {
+        $net->everything();
+        wp_set_object_terms(10, [5], 'category');
+    });
+    unset($w['filters']['cipi_cache_post_type_public']);
+    $ok($all === ['https://blog.example.com/two/*'] && $counted === 0 && $looked === 0, 'on a multisite, every page of the site purged already: nothing more is worked out');
+    $ran = [];
+    $net->everything();
+    restore_current_blog();
+    wp_set_object_terms(10, [6], 'category');
+    do_action('shutdown');
+    $ok($counted === 1 && in_array('https://blog.example.com/hello-world/*', $ran[0], true), '…but every page of another site is not this one');
+    switch_to_blog(2);
+    $many();
+    restore_current_blog();
+    $ran = [];
+    do_action('shutdown');
+    $ok($counted === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/two/*'], 'on a multisite, the terms of more than 1,500 posts of a site: that site whole, not the one the request ends on');
+    switch_to_blog(2);
+    $net->addMany(array_map(fn (int $i): string => "https://blog.example.com/two/x{$i}/", range(0, Purger::CLEAR_ABOVE)));
+    $whole = $net->wantsSite();
+    restore_current_blog();
+    $ran = [];
+    $elsewhere = $net->wantsSite();
+    do_action('shutdown');
+    $ok($whole && ! $elsewhere && array_slice($ran[0], 4) === ['https://blog.example.com/two/*'], 'more than 1,500 pages of a site: that site goes whole, from whichever site the request ends on');
+    foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
+        unset($w['posts'][$id], $w['post_terms'][$id]);
+    }
+    unset($w['blog_id'], $w['blogs']);
+    $w['multisite'] = false;
+    $w['actions'] = $actions;
+    array_pop($w['filters']['cipi_cache_post_pages']);
+    $w['post_terms'][10] = $its;
+    unset($w['terms'][5], $w['terms'][6]);
+
     $ran = [];
     do_action('wp_trash_post', 10);
     do_action('shutdown');
@@ -567,7 +903,8 @@ namespace Cipi\Cache\Tests {
         'menus' => [['wp_update_nav_menu', 3], ['wp_delete_nav_menu', 3]],
         'widgets' => [['update_option_sidebars_widgets'], ['updated_option', 'sidebars_widgets'], ['updated_option', 'widget_text']],
         'theme' => [['switch_theme'], ['customize_save_after'], ['updated_option', 'theme_mods_twentytwentyfive']],
-        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation']],
+        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation'],
+            ['elementor/core/files/clear_cache'], ['elementor/global_classes/update', 'frontend', []]],
         'settings' => [['updated_option', 'blogname'], ['updated_option', 'permalink_structure'], ['updated_option', 'posts_per_page']],
         'updates' => [['upgrader_process_complete'], ['upgrader_process_complete', null, ['action' => 'update', 'type' => 'plugin']], ['upgrader_process_complete', null, ['type' => 'core']]],
         'translations' => [['upgrader_process_complete', null, ['action' => 'update', 'type' => 'translation', 'bulk' => true]]],
@@ -662,6 +999,24 @@ namespace Cipi\Cache\Tests {
     $ok(count($ran) === 1 && count($ran[0]) === 4, 'plugins activated or deactivated: every page, once for all of them');
     $ok($log[0]['reasons'] === [['plugin_activated', 'contact-form/contact-form.php'], ['plugin_activated', 'seo/seo.php'], ['plugin_deactivated', 'old-slider/old-slider.php']], 'the log says which plugins, and whether on or off');
     $ok(Reason::labels($log[0]['reasons']) === 'Plugin activated: contact-form/contact-form.php; Plugin activated: seo/seo.php; Plugin deactivated: old-slider/old-slider.php', 'in words');
+
+    $ran = [];
+    do_action('elementor/core/files/clear_cache');
+    do_action('shutdown');
+    $log = $settings->log();
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $log[0]['everything'] === true, 'Elementor cleared its CSS files: every page, which links the files it deleted');
+    $ok($log[0]['reasons'] === [['elementor_css_cleared']] && Reason::labels($log[0]['reasons']) === 'Elementor cleared its CSS files', 'the log says Elementor cleared its CSS files');
+    $ran = [];
+    do_action('elementor/global_classes/update', 'preview', []);
+    do_action('shutdown');
+    $ok($ran === [], 'a draft of its global classes: nothing');
+    do_action('elementor/global_classes/update', 'frontend', []);
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4 && $settings->log()[0]['reasons'] === [['elementor_css_cleared']], 'its global classes published: every page');
+    $ran = [];
+    do_action('elementor/global_classes/update');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && count($ran[0]) === 4, '…and in Elementor 3.28, which does not say if they are published: there they always are');
 
     echo "--- settings\n";
     $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/']];
@@ -788,6 +1143,17 @@ namespace Cipi\Cache\Tests {
     $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'a menu, a plugin activated for one site: that site');
     $log = $settings->log();
     $ok($log[0]['everything'] === false && $log[0]['sites'] === 1 && $log[0]['count'] === 1, '…and the log knows the site went whole');
+    $ran = [];
+    do_action('elementor/core/files/clear_cache');
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*'] && $settings->log()[0]['reasons'] === [['elementor_css_cleared']], 'Elementor cleared the CSS files of one site: that site, not the network');
+    $ran = [];
+    do_action('elementor/core/files/clear_cache');
+    $w['home'] = 'https://shop.example.com';               // `wp elementor flush-css --network`: switch_to_blog
+    do_action('elementor/core/files/clear_cache');
+    $w['home'] = 'https://blog.example.com';
+    do_action('shutdown');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['https://blog.example.com/*', 'https://shop.example.com/*'], 'Elementor cleared two sites in one request: each one whole, not the network');
     $ran = [];
     do_action('activated_plugin', 'seo/seo.php', true);
     do_action('shutdown');
@@ -928,11 +1294,271 @@ namespace Cipi\Cache\Tests {
     $ok($st->state() === Status::FAILED, 'an answer that is not one: not read as a status');
     $st = $cipi(1, $answer)->status();
     $ok($st->state() === Status::FAILED, 'a command that failed is not believed, whatever it printed');
+
+    echo "--- the object cache, as WordPress has it\n";
+    $root = dirname(WP_CONTENT_DIR);
+    @mkdir(WP_CONTENT_DIR, 0777, true);
+    $dropin = WP_CONTENT_DIR . '/object-cache.php';
+    $roc = "<?php\n/**\n * Plugin Name: Redis Object Cache Drop-In\n * Version: 3.1.1\n */\n";
+    $cipiLines = "/* BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit */\ndefine( 'WP_REDIS_HOST', '127.0.0.1' );\ndefine( 'WP_REDIS_PORT', 6381 );\ndefine( 'WP_REDIS_PASSWORD', 'secretsecretsecret' );\n/* END Cipi object cache */\n";
+    $disabled = "/* BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit */\ndefine( 'WP_REDIS_DISABLED', true ); // off — on again: sudo cipi cache blog object on\n/* END Cipi object cache */\n";
+    // A site: its wp-config.php, its drop-in or none, what the drop-in says.
+    $site = function (string $config, ?string $header, mixed $cache = null) use ($root, $dropin): ObjectCache {
+        file_put_contents($root . '/wp-config.php', "<?php\n{$config}require_once ABSPATH . 'wp-settings.php';\n");
+        $header === null ? @unlink($dropin) : file_put_contents($dropin, $header);
+        $GLOBALS['wp']['ext_object_cache'] = $header !== null;
+        return ObjectCache::read(WP_CONTENT_DIR, $root . '/', $cache);
+    };
+    $redis = fn (bool $up) => new class ($up) {
+        public function __construct(private bool $up) {}
+        public function redis_status(): bool { return $this->up; }
+    };
+    $on = ['sudo cipi cache blog object on'];
+    $off = ['sudo cipi cache blog object off'];
+    $row = $site('', null)->row('blog');
+    $ok($row === ['key' => 'object', 'label' => 'Object cache', 'value' => 'off — WordPress asks the database every time', 'commands' => $on, 'hint' => '', 'attention' => false], 'no drop-in: off, and the command that turns it on');
+    $own = "define( 'WP_REDIS_HOST', 'redis.example.com' );\n";
+    $row = $site($own, null)->row('blog');
+    $ok($row['commands'] === [] && str_contains($row['hint'], 'WP_REDIS_* lines of its own'), "WP_REDIS_* lines of the site's own: no object on, Cipi refuses it");
+    $ok($site("// {$own} # define('WP_REDIS_PORT', 1);\n", null)->row('blog')['commands'] === $on, '…a commented one does not count, as for Cipi');
+    // With WP_REDIS_DISABLED, Redis Object Cache's drop-in defines nothing: WordPress does not use it.
+    $site($disabled, $roc);
+    $GLOBALS['wp']['ext_object_cache'] = false;
+    $row = ObjectCache::read(WP_CONTENT_DIR, $root . '/', null)->row('blog');
+    $ok($row['value'] === 'off — WordPress asks the database every time' && $row['commands'] === $on, 'Cipi turned it off (WP_REDIS_DISABLED, the drop-in left quiet): off, and on again');
+    $row = $site($cipiLines, $roc, $redis(true))->row('blog');
+    $ok($row === ['key' => 'object', 'label' => 'Object cache', 'value' => 'on — Redis Object Cache, connected', 'commands' => $off, 'hint' => '', 'attention' => false], "Cipi's lines and Redis Object Cache's drop-in, connected: on, and the command that turns it off");
+    $ok(! str_contains((string) json_encode($row), 'secret'), '…and the password is not shown');
+    mkdir($root . '/wp');
+    $ok(ObjectCache::read(WP_CONTENT_DIR, $root . '/wp/', $redis(true))->row('blog')['commands'] === $off, '…wp-config.php in the folder above, where WordPress looks too');
+    touch($root . '/wp-settings.php');
+    $ok(ObjectCache::read(WP_CONTENT_DIR, $root . '/wp/', $redis(true))->row('blog')['hint'] === 'Not set up by Cipi', "…but not another WordPress's");
+    unlink($root . '/wp-settings.php');
+    rmdir($root . '/wp');
+    $row = $site($cipiLines, $roc, $redis(false))->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache, not connected' && $row['attention'] && $row['commands'] === ['sudo cipi cache blog object'], 'not connected: in bold, and the command that says what is wrong, not one that drops the cache');
+    $row = $site($cipiLines, $roc, new \stdClass())->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache' && $row['commands'] === $off, 'a drop-in that does not say whether it is connected: nothing made up');
+    // Where Cipi looks for wp-config.php: the folder served, or the one above.
+    $served = $_SERVER['DOCUMENT_ROOT'] ?? null;
+    $_SERVER['DOCUMENT_ROOT'] = $root;
+    $ok($site('', null)->row('blog')['commands'] === $on, 'wp-config.php in the folder served: object on');
+    $_SERVER['DOCUMENT_ROOT'] = WP_CONTENT_DIR;
+    $ok($site('', null)->row('blog')['commands'] === $on, '…or in the one above');
+    $_SERVER['DOCUMENT_ROOT'] = dirname($root);
+    $row = $site('', null)->row('blog');
+    $ok($row['commands'] === [] && str_contains($row['hint'], 'this one is elsewhere'), "a WordPress in a subfolder of the site: no object on, Cipi does not find it");
+    $_SERVER['DOCUMENT_ROOT'] = $served;
+    if ($served === null) {
+        unset($_SERVER['DOCUMENT_ROOT']);
+    }
+    $row = $site($cipiLines . "define( 'WP_REDIS_DISABLED', true );\n", null)->row('blog');
+    $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'lines of its own too') && str_contains($row['hint'], 'Remove those'), "Cipi's lines, and the site's own that win over them: say so, not 'install the plugin'");
+    $ok($site('', "<?php\n/*\nPlugin Name: Foo – Drop-In\n*/\n")->row('blog')['value'] === 'on — Foo' && $site('', "<?php\n/*\nPlugin Name: Foo — drop-in\n*/\n")->row('blog')['value'] === 'on — Foo', "a drop-in's name, with a dash before Drop-In");
+    $broken = new class {
+        public function redis_status(): bool { throw new \RuntimeException('gone'); }
+    };
+    $ok($site($cipiLines, $roc, $broken)->row('blog')['value'] === 'on — Redis Object Cache', '…and one that fails when asked: the page goes on');
+    $row = $site($cipiLines, null)->row('blog');
+    $ok(str_starts_with($row['value'], 'off — Cipi set it up') && $row['attention'] && $row['commands'] === [] && str_contains($row['hint'], 'install and activate Redis Object Cache, then Settings → Redis → Enable Object Cache'), "Cipi's lines and no drop-in: what is left to do in WordPress");
+    $w['multisite'] = true;
+    $ok(str_contains($site($cipiLines, null)->row('blog')['hint'], 'Network Admin → Settings → Redis'), '…on a multisite, in Network Admin');
+    $w['multisite'] = false;
+    $w['no_file_mods'] = true;
+    $row = $site($cipiLines, null)->row('blog');
+    $ok($row['attention'] && $row['commands'] === ['wp redis enable'] && ! str_contains($row['hint'], 'Settings') && str_contains($row['hint'], 'commit the plugin and wp-content/object-cache.php'), '…with DISALLOW_FILE_MODS, where that button is greyed out: WP-CLI');
+    unset($w['no_file_mods']);
+    $row = $site($cipiLines, "<?php\n/*\nPlugin Name: Object Cache Pro (Drop-in)\n*/\n")->row('blog');
+    $ok($row['value'] === "on — Object Cache Pro: it does not read Cipi's lines" && $row['attention'] && $row['commands'] === $off, "Cipi's lines and another drop-in: it does not read them");
+    $row = $site('', "<?php\n/*\nPlugin Name: Memcached <b>Drop-In</b>\n*/\n")->row('blog');
+    $ok($row['value'] === 'on — Memcached' && $row['commands'] === [] && $row['hint'] === 'Not set up by Cipi' && ! $row['attention'], "a drop-in of the site's own: on, its name, no command of Cipi's");
+    $row = $site($own, $roc, $redis(true))->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache, connected' && $row['commands'] === [] && $row['hint'] === 'Not set up by Cipi' && ! $row['attention'], "Redis Object Cache on the site's own Redis: connected, not set up by Cipi");
+    $row = $site('', $roc, $redis(false))->row('blog');
+    $ok($row['value'] === 'on — Redis Object Cache, not connected' && $row['attention'] && $row['commands'] === $on, "Redis Object Cache not connected, with no WP_REDIS_* lines: Cipi can give it a Valkey");
+    $row = $site($own, $roc, $redis(false))->row('blog');
+    $ok($row['attention'] && $row['commands'] === [] && str_contains($row['hint'], 'WP_REDIS_* lines of its own'), '…and with lines of its own, which Cipi does not write over: no command');
+    foreach ([[$own . $cipiLines, true], [$cipiLines . $own, false]] as [$both, $connects]) {
+        $row = $site($both, $roc, $redis($connects))->row('blog');
+        $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], ($connects ? ', connected' : ', not connected') . ': wp-config.php has WP_REDIS_* lines of its own beside Cipi') && str_contains($row['hint'], 'Remove those'),
+            "the site's own lines beside Cipi's, on and " . ($connects ? '' : 'not ') . "connected: not said to be fine, it can be the site's Redis");
+    }
+    $row = $site('', "<?php\n// no header\n")->row('blog');
+    $ok($row['value'] === 'on — object-cache.php', 'a drop-in without a name: its file');
+
+    // In the card: before the version of Cipi, whatever Cipi said.
+    $objects = $site('', null);
+    $ok(array_column($cipi(0, $answer)->status()->rows('blog', $objects), 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Object cache', 'Cipi'], 'the card: the object cache before the version of Cipi');
+    $ok(array_column($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects), 'label') === ['Page cache', 'Object cache'], '…and there when Cipi is not reached: WordPress says it');
+    $ok(array_merge(...array_column($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects), 'commands')) === [], '…without a command: a server Cipi does not answer on may not have one');
+    $GLOBALS['wp_object_cache'] = $redis(true);
+    $site($cipiLines, $roc);
+    $page = new Purger('blog', fn (array $argv) => [0, in_array('--status', $argv, true) ? $answer : 'purged'], fn () => null);
+    $shown = array_column((new Admin($page, $settings))->boot()['cache'], 'value', 'label')['Object cache'] ?? '';
+    $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), 'the page shows it when it opens');
+    $shown = array_column((new Api($page, $settings))->check()['cache'], 'value', 'label')['Object cache'] ?? '';
+    $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), '…and Check the connection reads it again');
+    unset($GLOBALS['wp_object_cache']);
+
+    echo "--- the object cache on Bedrock and Radicle: the .env\n";
+    // A repository: the folder served, the content folder, the file in Git that reads the .env.
+    $layouts = ['Bedrock' => ['web', 'app', 'config/application.php'], 'Radicle' => ['public', 'content', 'bedrock/application.php']];
+    $envLines = "# BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit\nWP_REDIS_HOST='127.0.0.1'\nWP_REDIS_PORT=6381\nWP_REDIS_PASSWORD='secretsecretsecret'\n# END Cipi object cache\n";
+    $envOff = "# BEGIN Cipi object cache — managed by `sudo cipi cache blog object`, do not edit\nWP_REDIS_DISABLED=true\n# END Cipi object cache\n";
+    $reads = "Config::define('WP_REDIS_HOST', env('WP_REDIS_HOST'));\n";
+    $repo = $root . '/repo';
+    foreach ($layouts as $name => [$web, $app, $file]) {
+        $served = "{$repo}/{$web}";
+        $drop = "{$served}/{$app}/object-cache.php";
+        mkdir("{$served}/{$app}", 0777, true);
+        mkdir("{$served}/wp");
+        mkdir(dirname("{$repo}/{$file}"));
+        file_put_contents("{$served}/wp-config.php", "<?php\nrequire_once dirname(__DIR__) . '/vendor/autoload.php';\nrequire_once dirname(__DIR__) . '/{$file}';\nrequire_once ABSPATH . 'wp-settings.php';\n");
+        $roots = function (?string $env, string $project, ?string $header, mixed $cache = null) use ($repo, $served, $app, $file, $drop): ObjectCache {
+            $env === null ? @unlink("{$repo}/.env") : file_put_contents("{$repo}/.env", "WP_ENV='production'\n" . $env);
+            file_put_contents("{$repo}/{$file}", "<?php\nuse Roots\\WPConfig\\Config;\n{$project}Config::apply();\n");
+            $header === null ? @unlink($drop) : file_put_contents($drop, $header);
+            $GLOBALS['wp']['ext_object_cache'] = $header !== null;
+            return ObjectCache::read("{$served}/{$app}", "{$served}/wp/", $cache);
+        };
+        $row = $roots('', '', null)->row('blog', true, '6.0.0');
+        $ok($row['value'] === 'off — WordPress asks the database every time' && $row['commands'] === $on && $row['hint'] === '', "{$name}: off, and the command that turns it on");
+        foreach (['5.34.0', ''] as $older) {
+            $row = $roots('', '', null)->row('blog', true, $older);
+            $ok($row['commands'] === ['sudo cipi self-update'] && str_contains($row['hint'], 'from Cipi 6.0.0'), "{$name}, a Cipi " . ($older ?: 'that does not say its version') . ': it refuses object on there — update it');
+        }
+        $row = $roots('', '', null)->row('blog', false);
+        $ok($row['commands'] === [] && $row['hint'] === '', "{$name}, Cipi not reached: no command, no version made up");
+        $row = $roots($envLines, '', null)->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['value'] === 'off — Cipi set it up, and the project does not read it yet' && $row['commands'] === ['sudo cipi cache blog object'] && str_contains($row['hint'], "in {$file}:"), "{$name}, Cipi's lines in the .env and a project that does not read them: which file, and the command that prints the lines");
+        $row = $roots($envLines, '', $roc, $redis(true))->row('blog', true, '6.0.0');
+        $ok($row['attention'] && str_ends_with($row['value'], "connected: the project does not read Cipi's lines yet"), "{$name}, connected without them: not to the app's own Valkey, so not said to be fine");
+        $w['no_file_mods'] = true;
+        $row = $roots($envLines, $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['commands'] === ['wp redis enable'] && str_contains($row['hint'], "Commit {$web}/{$app}/object-cache.php,") && ! str_contains($row['hint'], 'wp-content') && ! str_contains($row['hint'], 'composer require'), "{$name}, the project reads them: WP-CLI, and the drop-in's own path to commit");
+        unset($w['no_file_mods']);
+        $row = $roots($envLines, $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['commands'] === [] && str_contains($row['hint'], 'Enable Object Cache. Commit ') && ! str_contains($row['hint'], 'install and activate'), '…and the button where WordPress may write files');
+        $row = $roots($envLines, $reads, $roc, $redis(true))->row('blog', true, '6.0.0');
+        $ok($row === ['key' => 'object', 'label' => 'Object cache', 'value' => 'on — Redis Object Cache, connected', 'commands' => $off, 'hint' => '', 'attention' => false], "{$name}: on, connected, and the command that turns it off — no password shown");
+        $ok($roots($envLines, $reads, $roc, $redis(false))->row('blog', true, '6.0.0')['commands'] === ['sudo cipi cache blog object'], '…not connected: the command that says what is wrong');
+        $ok($roots($envOff, $reads, null)->row('blog', true, '6.0.0')['commands'] === $on, "{$name}, turned off by Cipi (WP_REDIS_DISABLED): on again");
+        $row = $roots("export WP_REDIS_HOST=redis.example.com\n", $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['commands'] === [] && str_contains($row['hint'], 'the .env has WP_REDIS_* lines of its own'), "{$name}, WP_REDIS_* of the project's own in the .env: no object on, Cipi refuses it");
+        $ok($roots("# WP_REDIS_HOST=redis.example.com\n", $reads, null)->row('blog', true, '6.0.0')['commands'] === $on, '…a commented one does not count');
+        $row = $roots($envLines . "WP_REDIS_PORT=1\n", $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'the .env has WP_REDIS_* lines of its own too'), "…beside Cipi's: say so");
+        $row = $roots("WP_REDIS_HOST=redis.example.com\n" . $envLines, $reads, $roc, $redis(true))->row('blog', true, '6.0.0');
+        $ok($row['attention'] && $row['commands'] === [] && str_contains($row['value'], 'connected: the .env has WP_REDIS_* lines of its own'), '…and when it is on, too');
+        $row = $roots(null, $reads, null)->row('blog', true, '6.0.0');
+        $ok($row['commands'] === [] && str_contains($row['hint'], "the project's .env"), "{$name} without a .env: no object on, Cipi has nowhere to write");
+        foreach ([$drop, "{$repo}/{$file}", "{$served}/wp-config.php"] as $f) {
+            @unlink($f);
+        }
+        array_map('rmdir', ["{$served}/{$app}", "{$served}/wp", $served, dirname("{$repo}/{$file}"), $repo]);
+    }
+    // The version comes from Cipi's answer.
+    $oldest = new ObjectCache(false, '', false, null, false, false, false, 'config/application.php');
+    $row = array_column($cipi(0, '{"enabled":true,"cipi":"5.34.0"}')->status()->rows('blog', $oldest), null, 'key')['object'];
+    $ok($row['commands'] === ['sudo cipi self-update'], 'the card gives the line the version Cipi said');
+    eval('namespace Roots\\WPConfig; final class Config {}');
+    $ok(str_contains($site('', null)->row('blog', true, '6.0.0')['hint'], "the project's .env"), "Bedrock's configuration class loaded, whatever wp-config.php looks like: the .env is what counts");
+    @unlink($dropin);
+    @unlink($root . '/wp-config.php');
+    @rmdir(WP_CONTENT_DIR);
+    @rmdir($root);
     $asked = [];
     $st = (new Purger('www-data', function (array $argv) use (&$asked) { $asked[] = $argv; return [0, '{}']; }))->status();
     $ok($asked === [] && $st->state() === Status::FAILED && str_contains($st->output(), 'Not an app name'), 'a user that is not a Cipi app name: nothing runs');
     $ok(Status::duration('1s') === '1 second' && Status::duration('30s') === '30 seconds' && Status::duration('1d') === '1 day' && Status::duration('7d') === '7 days' && Status::size('16m') === '16 MB'
         && Status::bytes(0) === '0 B' && Status::bytes(2048) === '2 KB' && Status::bytes(1073741824 * 3) === '3.0 GB', 'seconds, days, megabytes, bytes: in words');
+
+    echo "--- cipi_cache_purged: after Cipi purged\n";
+    $told = [];
+    $listen = function () use (&$told): void {
+        $GLOBALS['wp']['actions']['cipi_cache_purged'] = [function (array $pages, array $result) use (&$told): void { $told[] = [$pages, $result]; }];
+    };
+    $w['actions'] = [];
+    $listen();
+    $ran = [];
+    $p = new Purger('blog', $runner);
+    $p->addMany(['/b/*', '/a/'], Reason::of('comment', 'x'));
+    $r = $p->flush();
+    $ok(count($told) === 1 && $told[0][0] === ['/a/', '/b/*'] && $told[0][1] === $r && $r['ok'] && $r['reasons'] === [['comment', 'x']], 'pages purged: told once, with the pages as Cipi got them and the result the log has');
+    $told = [];
+    $ran = [];
+    for ($i = 0; $i < 600; $i++) {
+        $p->add("/p{$i}/");
+    }
+    $p->flush();
+    $ok(count($ran) === 2 && count($told) === 1 && count($told[0][0]) === 600, 'pages sent in two calls: told once, with all of them');
+    $told = [];
+    $p->add('/a/');
+    $p->everything(Reason::of('menu_updated'));
+    $p->flush();
+    $ok(count($told) === 1 && $told[0][0] === ['/*'] && $told[0][1]['everything'] === true && $told[0][1]['pages'] === [], 'every page: told once, with /* and everything true');
+    $told = [];
+    $ran = [];
+    $p->flush();
+    $ok($ran === [] && $told === [], 'nothing collected: nothing runs, nobody is told');
+    $failing = new Purger('blog', fn (array $a) => [1, 'sudo: a password is required']);
+    $failing->add('/a/');
+    $ok(! $failing->flush()['ok'] && $told === [], 'Cipi answered with an error: nobody is told (the page is still in its cache)');
+    $calls = 0;
+    $half = new Purger('blog', function (array $a) use (&$calls): array { return ++$calls === 1 ? [0, 'ok'] : [1, 'failed']; });
+    for ($i = 0; $i < 600; $i++) {
+        $half->add("/p{$i}/");
+    }
+    $ok(! $half->flush()['ok'] && $calls === 2 && $told === [], 'the second of two calls failed: nobody is told, Cipi did not purge everything it was asked');
+    $none = new Purger('blog', fn (array $a) => [127, 'PHP may not run commands here (proc_open and exec are disabled)']);
+    $none->add('/a/');
+    $none->flush();
+    $bad = new Purger('Not An App', $runner);
+    $bad->add('/a/');
+    $bad->flush();
+    $ok($told === [] && $ran === [], 'PHP may not run commands, or the app is not one: nobody is told');
+    $api = new Api(new Purger('blog', $runner), $settings);
+    $api->check();
+    $ok($told === [] && $ran !== [], 'a connection check: Cipi is asked, its page does not exist, nobody is told');
+    $ran = [];
+    (new Purger('blog', $runner))->probe();
+    (new Health(new Purger('blog', $runner), $settings))->run();
+    $ok($told === [] && count($ran) >= 2, 'a probe, Site Health: Cipi is asked, nobody is told');
+    $api->purge(new \WP_REST_Request(['path' => '/hello-world/']));
+    $ok(count($told) === 1 && $told[0][0] === ['/hello-world/'], 'a page purged by hand: told');
+    $GLOBALS['wp']['actions']['cipi_cache_purged'][] = function (): void { throw new \RuntimeException('CDN timed out'); };
+    $phpLog = tempnam(sys_get_temp_dir(), 'cipi');
+    $was = ini_set('error_log', $phpLog);
+    $r = $api->purge(new \WP_REST_Request(['path' => '/hello-world/']));
+    ini_set('error_log', (string) $was);
+    $ok(str_contains((string) file_get_contents($phpLog), 'Cipi Cache: After the purge, a cipi_cache_purged callback failed: RuntimeException: CDN timed out'), 'a callback that throws: PHP\'s log says so, with the class of what was thrown');
+    unlink($phpLog);
+    $ok(is_array($r) && $r['ok'] && $settings->log()[0]['ok'] === true && str_contains($settings->log()[0]['output'], 'cipi_cache_purged callback failed: RuntimeException: CDN timed out') && str_contains($r['log'][0]['output'], 'CDN timed out'),
+        '…the purge still answers ok, is logged, and the log says what the callback threw');
+    $listen();
+    $told = [];
+    (new Hooks($p, $settings))->register();
+    do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+    do_action('post_updated', 10, $w['posts'][10], $w['posts'][10]);
+    $ok($told === [], 'while the request is going on: nobody is told yet');
+    do_action('shutdown');
+    $ok(count($told) === 1 && in_array('/hello-world/*', $told[0][0], true) && $told[0][1]['reasons'] === [['post_updated', 'post', 'hello-world']], 'a post saved: told once, at the end of the request, with why');
+    $w['multisite'] = true;
+    $w['actions'] = [];
+    $listen();
+    $told = [];
+    $net = new Purger('blog', $runner, $siteOf);
+    $net->add(Rules::path(home_url('/hello/')));
+    $net->flush();
+    $net->everything(Reason::of('menu_updated'));
+    $net->flush();
+    $net->everything(Reason::of('upgrade'), true);
+    $net->flush();
+    $ok($told[0][0] === ['https://blog.example.com/hello/'] && $told[1][0] === ['https://blog.example.com/*'] && $told[1][1]['sites'] === ['https://blog.example.com/*'] && ! $told[1][1]['everything'], 'multisite: a page is a URL of the site; every page of the site, its prefix (in sites too)');
+    $ok($told[2][0] === ['/*'] && $told[2][1]['everything'] === true, 'multisite: every page of every site is /*, everything true');
+    $w['multisite'] = false;
+    $w['actions'] = [];
+    $ran = [];
 
     echo "--- the Cipi Cache page\n";
     $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
@@ -969,6 +1595,24 @@ namespace Cipi\Cache\Tests {
     $ok($sum['state'] === 'on' && $sum['ttl'] === '10 minutes' && $sum['max'] === 268435456 && $sum['used'] === 241172480 && $sum['pages'] === 4127 && $sum['nearlyFull'], 'at a glance: on, kept 10 minutes, 230 MB of 256 MB, nearly full');
     $ok($sum['canGrow'] && ! Status::fromAnswer(0, '{"enabled":true,"active":true,"size":"100g","bytes":100000000000}')->summary()['canGrow'], '…a larger size is there to take, but not at 100g, the largest Cipi takes');
     $ok(Status::fromAnswer(1, 'nope')->summary()['state'] === 'unknown' && Status::fromAnswer(0, '{"enabled":true,"active":true,"suspended":true}')->summary()['state'] === 'suspended', '…unknown when Cipi did not say; suspended');
+
+    $empty = Admin::checked(['ok' => false, 'output' => ''], 'blog');
+    $ok($empty['state'] === 'error' && $empty['text'] === 'Cipi could not be reached: the command failed, and the server said nothing.', 'a check that fails with no answer: says so, not a sentence cut short');
+
+    // wp cipi-cache status asks Cipi with a page of its own: what this request queued stays queued.
+    $ran = [];
+    $purger->add('/queued-by-a-change/', 'post_updated');
+    \WP_CLI::$lines = [];
+    (new \Cipi\Cache\Command($purger, $settings))->status([], []);
+    $ok(in_array(['sudo', '-n', Purger::HELPER, 'blog', '/cipi-cache-check-abcdefgh/'], $ran, true) && ! in_array('/queued-by-a-change/', array_merge(...$ran), true), 'wp cipi-cache status: one page that does not exist, never the queued ones');
+    $ok($purger->pages() === ['/queued-by-a-change/'], '…which are still queued, to be purged and logged at the end of the request');
+    $cipiLine = fn (): string => (string) current(array_filter(\WP_CLI::$lines, static fn (string $l): bool => str_starts_with($l, 'Cipi:')));
+    $ok(str_starts_with($cipiLine(), "Cipi:     Page cache of 'blog'"), '…and the line says what Cipi answered');
+    $purger->flush();
+    \WP_CLI::$lines = [];
+    (new \Cipi\Cache\Command(new Purger('blog', fn (array $argv): array => [1, '']), $settings))->status([], []);
+    $ok($cipiLine() === 'Cipi:     not reached — the command failed, and the server said nothing', 'wp cipi-cache status, no answer at all: says so, not a line cut short');
+    $ran = [];
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
     $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
 

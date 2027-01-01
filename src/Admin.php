@@ -181,7 +181,7 @@ final class Admin
             'settings' => $this->settings->all(),
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
-            'cache' => $status->rows($app),
+            'cache' => $status->rows($app, ObjectCache::now()),
             'summary' => $status->summary(),
             'connection' => self::answered($status, $app),
             'log' => self::logRows($this->settings),
@@ -363,7 +363,7 @@ final class Admin
     private static function connection(string $state, string $app, string $output = ''): array
     {
         return match ($state) {
-            'error' => ['state' => 'error', 'text' => 'Cipi could not be reached: ' . $output],
+            'error' => ['state' => 'error', 'text' => 'Cipi could not be reached: ' . ($output !== '' ? $output : 'the command failed, and the server said nothing.')],
             'off' => ['state' => 'off', 'text' => 'Cipi answers, and the page cache of this app is off: turn it on with sudo cipi cache ' . $app . ' on (or from the Cipi panel).'],
             default => ['state' => 'ok', 'text' => 'Cipi answers: this site can purge its pages.'],
         };

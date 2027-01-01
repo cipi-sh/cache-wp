@@ -588,6 +588,7 @@
 	padding-right: 24px;
 }
 
+.cipi-table tbody tr:last-child th,
 .cipi-table tbody tr:last-child td {
 	border-bottom: 0;
 }
@@ -651,6 +652,11 @@
 /* The first command on the line of its name (its button lowered it). */
 .cipi-table__commands .cipi-command:first-child {
 	margin-top: -3px;
+}
+
+/* A hint wraps as wide as the commands, and leaves the value its room. */
+.cipi-table__commands .cipi-hint {
+	max-width: 340px;
 }
 
 /* What Cipi never caches: short items, side by side. */
@@ -864,6 +870,10 @@
 
 	.cipi-table--cache .cipi-table__commands .cipi-command:first-child {
 		margin-top: 0;
+	}
+
+	.cipi-table__commands .cipi-hint {
+		max-width: none;
 	}
 
 	.cipi-nobr {

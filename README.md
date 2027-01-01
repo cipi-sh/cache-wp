@@ -30,11 +30,13 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | --- | --- |
 | A post published, updated or unpublished | The post (with its comment pages, its feed, its AMP page), its categories, tags and other terms with archives on the site (public or publicly queryable taxonomies) with their parents (those it had and those it has once saved: moved to another category, both archives go), its author, its year, the archive of its type, the home page and its pagination, the blog page, the feeds, the sitemaps |
 | Its slug, parent, categories, tags, author or date changed | The old address and the archives it leaves, too |
+| A category, tag or other term given or taken alone: WooCommerce (its REST API, an import, a sync), `wp post term`, `wp_set_post_terms()` | The same as when the post is updated, with the archives it leaves and, where its category is in its address, the old address |
 | A post trashed or deleted | The same, from before it went |
 | A comment approved, edited, removed | The post and the comments feed |
-| A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings |
+| A category, tag or other term edited or deleted | The term (at its old address too, when its slug or its parent changed), its parents, the listings; deleted, each post that had it too (past about 1,500 pages, every page of the site) |
 | WooCommerce: price, stock or stock status of a product or a variation, also from its REST API or a scheduled sale | The product, its categories, the shop |
 | A menu, widgets, the theme, the Customizer, block templates or global styles, the site's title, tagline, permalinks or reading settings, an update of WordPress, a plugin, a theme or translations, a plugin activated or deactivated | Every page — they are on every page (each group can be turned off in the [settings](#settings)) |
+| Elementor clearing its CSS files: *Clear Files & Data* in its Tools, its Site Settings (each save, and each autosave while they are being edited), its global variables, its global classes when they are published, a setting of how it prints CSS, `wp elementor flush-css` | Every page — they link the files it deleted (in the group of the templates and global styles, in the [settings](#settings)) |
 | A draft, a revision, an autosave, a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.
@@ -60,6 +62,8 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 **Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
 
+Its **Object cache** line says whether WordPress keeps its options, posts and transients in a persistent object cache, as WordPress knows it: off, or on with the drop-in's name, and connected or not when the drop-in says (Redis Object Cache does). `sudo cipi cache <app> object on` gives the app a Valkey of its own and writes its `WP_REDIS_*` constants into `wp-config.php`; what is left to do is in WordPress, with the plugin Redis Object Cache, and the line says it. On an app deployed from Git, commit the plugin and its `wp-content/object-cache.php`: a deploy keeps only what Git has. The command is shown only where Cipi takes it: not where `wp-config.php` has `WP_REDIS_*` lines of its own, nor for a WordPress in a subfolder of the site, where Cipi does not look. On [Bedrock and Radicle](#the-object-cache-on-bedrock-and-radicle) Cipi writes into the `.env`.
+
 Below it, **What Cipi never caches** lists what Cipi keeps out of every site, whatever its settings: signed-in visitors and carts, wp-admin and the login page, anything but GET and HEAD, query strings (tracking ones apart), a response that sets a cookie or says `private`, `no-cache` or `no-store`. Those rules are Cipi's, in nginx, and always on; a site adds its own paths with `sudo cipi cache <app> exclude add <path>`.
 
 ### Pages ready before the next visitor
@@ -76,7 +80,7 @@ sudo cipi cache blog warm off
 
 It is Cipi that asks, in the background, one page at a time with a pause, never the request that purged. The plugin has no setting for it and does not need WP-Cron. Pages purged again while they wait are asked for once.
 
-None of it is set in WordPress. It is the server's, and the plugin only reads it, with the command it purges with:
+None of it is set in WordPress, the object cache's plugin apart. It is the server's, and the plugin only reads it, with the command it purges with:
 
 ```bash
 sudo /usr/local/bin/cipi-cache-clear blog --status     # one line of JSON; nothing is deleted
@@ -99,7 +103,7 @@ The constant is one way to keep a page out. What nginx cannot know is that a pag
 - **Purge on changes** — off, and only what you purge by hand (or code asks for) is purged.
 - **What to purge** — the pages a change touches (default), or every page on any change: simpler, and fine for a small site.
 - **Also purge, every time** — pages that show content from elsewhere: a landing page with the latest posts (`/`, `/events/*`). On a multisite, pages of this site only, as for *Purge a path*; one of another site is left out. On a single site, a URL goes as its path, on every domain of the app; every page of another domain (`https://old.example.com/*`) is left out.
-- **Purge every page when these change** — what is on every page, one checkbox for each: menus; widgets; the theme and the Customizer; templates, template parts, global styles and navigation; the site's settings (title, tagline, permalinks, reading); updates of WordPress, of plugins and of themes; updates of translations; plugins activated or deactivated. All on, and a site that never opens the page purges as it always did. Turn one off when it changes often on your site and shows nothing new to a visitor — translations, which WordPress also updates on its own, are the usual one: the pages in the cache then wait for the time a page is kept. Shown with *the pages a change touches*; *every page on any change* is not one of them.
+- **Purge every page when these change** — what is on every page, one checkbox for each: menus; widgets; the theme and the Customizer; templates, template parts, global styles and navigation, with Elementor's CSS files; the site's settings (title, tagline, permalinks, reading); updates of WordPress, of plugins and of themes; updates of translations; plugins activated or deactivated. All on, and a site that never opens the page purges as it always did. Turn one off when it changes often on your site and shows nothing new to a visitor — translations, which WordPress also updates on its own, are the usual one: the pages in the cache then wait for the time a page is kept. Shown with *the pages a change touches*; *every page on any change* is not one of them.
 
 **Purge a path**, on **Overview**, purges one path by hand — a page behind a login, a listing, a section — and leaves the rest of the cache warm: a page (`/hello-world/`), every page under one (`/blog/*`), or a URL of this site. Query strings go, as everywhere; what is not a path is refused, with why, and nothing is purged. The log says which path.
 
@@ -148,6 +152,25 @@ add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
 ```
 
 Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`), `cipi_cache_post_type_public` and `cipi_cache_taxonomy_public` (`$public, $name`: whether a post type's or a taxonomy's changes purge its pages; by default, when it is public or publicly queryable — never for WordPress's own blocks, templates and menus).
+
+After Cipi purged, the action `cipi_cache_purged` runs once for each purge, after Cipi answered without an error: at the end of the request, from *Purge every page*, *Purge a path*, the toolbar, the row action in the lists of posts and `wp cipi-cache purge`. Use it to purge a CDN in front of the site, or to load the pages again.
+
+```php
+add_action('cipi_cache_purged', function (array $pages, array $result) {
+    if ($result['everything']) {
+        my_cdn_purge_all();   // every page of the app: on a multisite, of every site
+        return;
+    }
+    // A path is the whole path of the URL (/blog/x/ for a site in a folder): add the scheme and host.
+    // On a multisite the pages are already URLs of the site.
+    $origin = preg_replace('#^(https?://[^/]+).*$#', '$1', home_url());
+    my_cdn_purge(array_map(fn (string $page) => $page[0] === '/' ? $origin . $page : $page, $pages));
+}, 10, 2);
+```
+
+`$pages` are the pages as Cipi got them: paths, prefixes ending in `*`, and on a multisite URLs of the site (`https://shop.example.com/x/`, `https://shop.example.com/*` for every page of it). When every page of the app went, `$pages` is `['/*']` and `$result['everything']` is true: on a multisite, that is every site. `$result` is what the log keeps: `everything`, `sites`, `pages`, `reasons`, `output` (what Cipi said). A page ending in `*` is a prefix: your CDN call has to take it as one, or purge without the `*`. On a multisite, a path without a host, given to `cipi_cache_purge()` or `wp cipi-cache purge` or added by a filter, reaches the action as it is: Cipi purged it on every site, and the example sends it to this site's host only. In a network on sub-domains, send it to each site's host if the CDN caches them apart. What wp-admin sends (*Also purge, every time*, *Purge a path*) is always a URL of the site.
+
+It runs only when Cipi purged everything it was asked. It does not run when there was nothing to purge, or when Cipi could not be asked or answered a call with an error: old pages are then still in its cache, and a CDN would fetch them again from there. Nor for *Check the connection*, `wp cipi-cache status` or Site Health: they purge nothing. Do not call `cipi_cache_purge()` from this action: pages queued here at the end of the request are not sent. With the page cache off on the server it does run: Cipi answers that there is nothing to empty, and a CDN may still hold the pages. If a callback throws, the purge still counts and the log shows what it threw, but the callbacks after it do not run: catch your own errors. Keep tokens out of what you throw: the site's administrators see it. The log is written after the callbacks: give a call to a CDN a short timeout, and do not `exit`.
 
 ## Multisite
 
@@ -204,6 +227,19 @@ The folder is the same (`cipi-cache`) and so are the settings, and the plugin st
   ```
 
   Acorn's own routes keep their session. A page that does need it is never cached, whatever the plugin does.
+
+### The object cache on Bedrock and Radicle
+
+From Cipi 6.0.0, `sudo cipi cache <app> object on` works here too. `wp-config.php` is in Git, so Cipi writes the host, the port and the password into the `.env`, and the project turns them into constants. Once, in `config/application.php` (Bedrock) or `bedrock/application.php` (Radicle), with its other `Config::define` lines:
+
+```php
+Config::define('WP_REDIS_HOST', env('WP_REDIS_HOST'));
+Config::define('WP_REDIS_PORT', env('WP_REDIS_PORT'));
+Config::define('WP_REDIS_PASSWORD', env('WP_REDIS_PASSWORD'));
+Config::define('WP_REDIS_DISABLED', env('WP_REDIS_DISABLED') ?? false);
+```
+
+Then the plugin: `composer require wp-plugin/redis-cache`, or `wpackagist-plugin/redis-cache` in a project whose `composer.json` still has WPackagist (`wpackagist.org`) as its repository. Commit, deploy, and as the app's user `wp plugin activate redis-cache` and `wp redis enable`. That writes the drop-in, `web/app/object-cache.php` (Bedrock) or `public/content/object-cache.php` (Radicle), into the release that is live: commit it too, or the next deploy drops it. The **Object cache** line says which of these steps is left. On an older Cipi it says to update.
 
 ## Troubleshooting
 

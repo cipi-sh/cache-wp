@@ -88,9 +88,10 @@ final class Command
         \WP_CLI::line('App:      ' . $this->purger->app());
         \WP_CLI::line('Enabled:  ' . ($s['enabled'] ? 'yes' : 'no'));
         \WP_CLI::line('Mode:     ' . ($s['mode'] === Settings::MODE_ALL ? 'every page on any change' : 'the pages a change touches'));
-        $this->purger->add('/cipi-cache-check/', 'status');
-        $r = $this->purger->flush();
-        \WP_CLI::line('Cipi:     ' . ($r['ok'] ? $r['output'] : 'not reached — ' . $r['output']));
+        // A page that does not exist, asked for on its own: the pages queued in
+        // this request stay queued, and are purged and logged as their change says.
+        $r = $this->purger->probe();
+        \WP_CLI::line('Cipi:     ' . ($r['ok'] ? $r['output'] : 'not reached — ' . ($r['output'] !== '' ? $r['output'] : 'the command failed, and the server said nothing')));
         $status = $this->purger->status();
         \WP_CLI::line('Cache:    ' . $status->line());
         if ($status->state() === Status::OK && $status->data()['exclude'] !== []) {

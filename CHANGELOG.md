@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+**An action after Cipi purged: `cipi_cache_purged`** (`$pages, $result`), to purge the same pages from a CDN in front of the site. It runs once for each purge, only when Cipi answered every call without an error, and not for a connection check. A callback that throws does not undo the purge: the log shows what it threw. The README has an example.
+
+**An *Object cache* line on the Cipi Cache page**: whether WordPress has a persistent object cache, which one, whether it is connected when it says so, and the next command to type. It is read from WordPress, with nothing asked of the network, and no `WP_REDIS_*` value is shown. A command is shown only where Cipi takes it: not for a WordPress in a subfolder of the site, nor where the site has `WP_REDIS_*` lines of its own. Where those are beside Cipi's, it says to remove them, also when it is connected: it can be to the site's Redis.
+
+- **On Bedrock and Radicle** (Cipi 6.0.0 and later) Cipi's lines are in the `.env`, and the line on the page says which step is left: the four lines of the project that read them, the plugin, or its drop-in to commit. On an older Cipi it says to update. The README has the steps.
+
+### Fixed
+
+**A product moved to another category stayed listed in the old one.** WooCommerce's REST API, an import or a sync, `wp post term` and `wp_set_post_terms()` change a post's terms without saving the post, and the archive it left was not purged; with `wp post term` and `wp_set_post_terms()`, nothing was. They purge now what an update of the post does, once, with the archives it leaves and, where its category is in its address (`/%category%/%postname%/`), the old address. The same terms set again purge nothing. Deleting a term purges each post that had it too; past about 1,500 pages, every page of the site.
+
+**`wp cipi-cache status` purged pages that were waiting.** It checked the connection through the request's own queue: a page another change had queued in the same request was purged with the check, outside the log. The check asks for one page that does not exist, on its own. And a check that failed with no output stopped at *Cipi could not be reached:*; it says that the command failed and the server said nothing.
+
+**A page without its styles after Elementor cleared its CSS files.** *Clear Files & Data*, its Site Settings, its global variables or `wp elementor flush-css` delete the CSS files the cached pages link, and Elementor writes a page's file again only when PHP makes that page: until it expired, a cached page stayed unstyled. Every page is purged then, and when its global classes are published; the log says *Elementor cleared its CSS files*. On a multisite, every page of that site. It is in the group of the templates and global styles, in *Purge every page when these change*: a site that turned that group off keeps its pages here too.
+
+**A line under the first column only, at the end of the *The page cache* table** (**Cipi Cache → Server**). The last row has no line under it, and its name kept one.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

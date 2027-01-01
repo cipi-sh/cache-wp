@@ -90,13 +90,31 @@ final class Status
      * to run on the server.
      *
      * `key` names the line whatever its words: cache, settings (a Cipi too
-     * old to say more), ttl, size, where, holds, deploy, warm, exclude, cipi.
+     * old to say more), ttl, size, where, holds, deploy, warm, exclude, object,
+     * cipi.
      * `attention` is for what the admin should look at; `hint`, the values a
-     * command takes.
+     * command takes, or a word where there is no command.
+     *
+     * With $objects, the object cache's row too — WordPress says it, not
+     * Cipi's answer, so it is there whatever Cipi said. Its commands are not:
+     * a Cipi that answers knows them.
      *
      * @return list<array{key: string, label: string, value: string, commands: list<string>, hint: string, attention: bool}>
      */
-    public function rows(string $app): array
+    public function rows(string $app, ?ObjectCache $objects = null): array
+    {
+        $rows = $this->cacheRows($app);
+        if ($objects !== null) {
+            // Before the version of Cipi, the last line.
+            $at = ($rows !== [] && $rows[count($rows) - 1]['label'] === 'Cipi') ? count($rows) - 1 : count($rows);
+            array_splice($rows, $at, 0, [$objects->row($app, $this->state === self::OK, $this->data['cipi'] ?? '')]);
+        }
+
+        return $rows;
+    }
+
+    /** @return list<array{label: string, value: string, commands: list<string>, hint: string, attention: bool}> */
+    private function cacheRows(string $app): array
     {
         $cipi = "sudo cipi cache {$app}";
         $row = static fn (string $key, string $label, string $value, array $commands = [], bool $attention = false, string $hint = ''): array => ['key' => $key, 'label' => $label, 'value' => $value, 'commands' => $commands, 'hint' => $hint, 'attention' => $attention];
