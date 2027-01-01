@@ -422,10 +422,11 @@ final class Hooks
      * others'. On a single site, its path, which Cipi purges on every domain of
      * the app: a URL on a domain the app does not have (a staging site, an
      * alias removed since) made Cipi refuse the whole call, the pages of the
-     * change with it. Every page of another domain is left out: as a path it
-     * would be every page of every domain, at each change.
+     * change with it. Every page of another domain is nothing: as a path it
+     * would be every page of every domain, at each change. What is nothing here
+     * stays in the settings, which say so (Settings::neverPurged()).
      */
-    private static function always(string $page): ?string
+    public static function always(string $page): ?string
     {
         $page = Purger::normalize($page);
         if ($page === null || is_multisite()) {

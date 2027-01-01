@@ -34,6 +34,7 @@ export default function App( { boot } ) {
 	// Changed only when the page itself moves to a tab: TabPanel starts again on it.
 	const [ jumps, setJumps ] = useState( 0 );
 	const [ saved, setSaved ] = useState( boot.settings );
+	const [ neverPurged, setNeverPurged ] = useState( boot.neverPurged );
 	const [ log, setLog ] = useState( boot.log );
 	const [ cache, setCache ] = useState( boot.cache );
 	const [ summary, setSummary ] = useState( boot.summary );
@@ -144,8 +145,12 @@ export default function App( { boot } ) {
 				return (
 					<Settings
 						saved={ saved }
+						neverPurged={ neverPurged }
 						groups={ boot.siteWide }
-						onSaved={ setSaved }
+						onSaved={ ( settings, never ) => {
+							setSaved( settings );
+							setNeverPurged( never );
+						} }
 					/>
 				);
 			case 'log':

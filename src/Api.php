@@ -23,6 +23,37 @@ final class Api
     public function register(): void
     {
         add_action('rest_api_init', [$this, 'routes']);
+        add_filter('rest_request_after_callbacks', [$this, 'saved'], 10, 3);
+    }
+
+    /**
+     * The settings are saved through WordPress's `/wp/v2/settings`, which
+     * answers with what is kept and says nothing of the rest. A save that sends
+     * "Also purge, every time" gets back, each with why, the lines that are not
+     * saved (`cipi_cache_not_saved`) and those saved that are never purged on
+     * this site (`cipi_cache_never_purged`): beside `cipi_cache`, not inside it,
+     * so the settings it answers with can be sent back as they are.
+     *
+     * @param  mixed  $response  the settings, or a WP_Error
+     * @param  mixed  $handler
+     * @param  \WP_REST_Request  $request
+     * @return mixed
+     */
+    public function saved($response, $handler, $request)
+    {
+        if (! is_array($response) || $request->get_route() !== '/wp/v2/settings' || $request->get_method() === 'GET') {
+            return $response;
+        }
+        $sent = $request->get_param(Settings::OPTION);
+        if (! is_array($sent) || ! array_key_exists('always', $sent)) {
+            return $response;
+        }
+        $lines = Settings::lines($sent['always']);
+
+        return $response + array_filter([
+            'cipi_cache_not_saved' => $lines['not_saved'],
+            'cipi_cache_never_purged' => Settings::neverPurged($lines['kept']),
+        ]);
     }
 
     public function routes(): void
