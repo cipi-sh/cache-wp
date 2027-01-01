@@ -118,6 +118,8 @@ final class Rules
             }
         }
 
+        $pages = array_merge($pages, self::seoSitemaps([$post->post_type], get_object_taxonomies($post->post_type), true));
+
         $pages = apply_filters('cipi_cache_post_pages', $pages, $post);
 
         return self::unique(self::ofThisSite($pages, 'cipi_cache_post_pages'));
@@ -200,6 +202,10 @@ final class Rules
         }
         // Its name is on its posts: with them under the blog page, they go with it.
         $pages = array_merge($pages, self::listings(true));
+        // Its slug can be in the address of its posts: their maps too.
+        $taxonomy = get_taxonomy($term->taxonomy);
+        $types = $taxonomy === false ? [] : array_filter((array) $taxonomy->object_type, [self::class, 'publicType']);
+        $pages = array_merge($pages, self::seoSitemaps($types, [$term->taxonomy]));
         $pages = apply_filters('cipi_cache_term_pages', $pages, $term);
 
         return self::unique(self::ofThisSite($pages, 'cipi_cache_term_pages'));
@@ -272,9 +278,49 @@ final class Rules
         }
         // At /feed where permalinks have no last slash, at /feed/ where they do: the other is a redirect to it.
         $pages = array_merge($pages, self::under(home_url('/feed')), self::under(home_url('/comments/feed')));
-        // WordPress's own sitemaps, and Yoast's, Rank Math's, SEOPress's.
+        // WordPress's own sitemaps, and an SEO plugin's index: /sitemap_index.xml,
+        // /sitemaps.xml, /sitemap.xml. The maps that index sends to: seoSitemaps().
         $pages[] = self::path(home_url('/wp-sitemap')) . '*';
         $pages[] = self::path(home_url('/sitemap')) . '*';
+
+        return $pages;
+    }
+
+    /**
+     * The maps the index of an SEO plugin sends to, one for each post type and
+     * taxonomy and one for the authors, in numbered parts: /post-sitemap.xml,
+     * /post-sitemap2.xml. Only with Yoast SEO, SEOPress or All in One SEO on
+     * the site. Rank Math's are never cached (no-store), and The SEO Framework
+     * has one map, under /sitemap.
+     *
+     * @param  array<string>  $types
+     * @param  array<string>  $taxonomies  those without archives are left out
+     * @param  bool  $post  a post changed: the map of the authors too
+     * @return list<string>
+     */
+    private static function seoSitemaps(array $types, array $taxonomies, bool $post = false): array
+    {
+        $seopress = defined('SEOPRESS_VERSION');
+        $aioseo = defined('AIOSEO_VERSION');
+        if (! defined('WPSEO_VERSION') && ! $seopress && ! $aioseo) {
+            return [];
+        }
+        $pages = [];
+        $names = array_merge($types, array_filter($taxonomies, [self::class, 'publicTaxonomy']));
+        if ($post && array_filter($types, fn ($type) => post_type_supports($type, 'author')) !== []) {
+            $names[] = 'author';
+            // SEOPress's, when one is enough for every author. A prefix, as the others: not warmed.
+            if ($seopress) {
+                $pages[] = self::path(home_url('/author.xml')) . '*';
+            }
+        }
+        if ($post && $aioseo) {
+            // Its maps of the home page, of the dates and of the archives of post types.
+            array_push($names, 'addl', 'date', 'post-archive');
+        }
+        foreach ($names as $name) {
+            $pages[] = self::path(home_url("/{$name}-sitemap")) . '*';
+        }
 
         return $pages;
     }
