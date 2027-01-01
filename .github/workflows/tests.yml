@@ -69,6 +69,8 @@ jobs:
       - run: npm ci
       - name: Lint
         run: npm run lint:js && npm run lint:css
+      - name: Tests
+        run: npm run test:js
       - name: assets/ is up to date with js/
         run: |
           npm run build
