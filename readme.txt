@@ -16,7 +16,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 
 * a post: its page, its categories, tags and terms (those it had and those it has once saved), its author, its year, its type's archive, the home page, the blog page, the feeds, the sitemaps — and its old address after a change of slug;
 * a comment: its post and the comments feed;
-* a term: itself, its parents and the listings;
+* a term: itself, its parents and the listings - and its posts, when its slug changes and is in their address;
 * WooCommerce stock: the product, its categories, the shop;
 * a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
 
