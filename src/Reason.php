@@ -82,7 +82,6 @@ final class Reason
             'comment' => 'Comment on “%s”',
             'term_edited' => 'Edited: %1$s “%2$s”',
             'term_deleted' => 'Deleted: %1$s “%2$s”',
-            'term_order' => 'The product categories were put in another order',
             'pattern_updated' => 'Synced pattern changed: “%s”',
             'pattern_removed' => 'Synced pattern trashed or deleted: “%s”',
             'pattern_not_searched' => 'Every page: the search for those with the synced pattern “%s” failed',

@@ -205,8 +205,6 @@ namespace {
     function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; $GLOBALS['wp']['filter_args'][$hook][] = $n; }
     function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; $GLOBALS['wp']['action_args'][$hook][] = $n; }
     function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
-    function doing_action(string $hook): bool { return ($GLOBALS['wp']['doing'] ?? '') === $hook; }
-    function get_term_meta(int $id, string $k, bool $single = false) { return $GLOBALS['wp']['term_meta'][$id][$k] ?? ''; }
     function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
     function wp_is_post_autosave($p): bool { return false; }
     // The templates of the theme: its files, and those edited on the site.
@@ -1066,39 +1064,9 @@ namespace Cipi\Cache\Tests {
     $w['terms'][6]->parent = 5;
     $ok($has($edit(6, 'product_cat', $slug('winter')), ['/shop/sale/summer/*', '/shop/sale/winter/*'], ['/shop/*']), '…the slug alone, which moves no product to another category: not every product');
     $ok(! preg_grep('~^/shop/.*\*$~', array_diff($edit(6, 'product_cat', fn () => null), ['/shop/page/*', '/shop/feed/*'])), '…its description: no product');
-    // Of two categories as deep, WooCommerce takes the first in their order, then by name.
+    // Of two categories as deep, WooCommerce takes the first by name.
     $ok($has($edit(6, 'product_cat', function (\WP_Term $t): void { $t->name = 'Winter'; }), ['/shop/*'], []), '…its name: every product, as one in two categories as deep may now be under the other');
     $ok($has($edit(6, 'product_cat', function (\WP_Term $t): void { $t->name = 'Autumn'; $t->slug = 'autumn'; }), ['/shop/*'], []), '…its name and its slug, a category renamed: every product');
-    $order = function (string $hook, int $id, string $key, $value) use (&$ran): array {
-        $ran = [];
-        do_action($hook, 1, $id, $key, $value);
-        do_action('shutdown');
-
-        return array_slice($ran[0] ?? [], 4);
-    };
-    $w['term_meta'] = [6 => ['order' => '3'], 5 => ['order' => '1']];
-    $ok($order('update_term_meta', 6, 'order', 4) === ['/shop/*'], '…moved in the order of the categories: every product');
-    $ok([...$order('update_term_meta', 6, 'order', 3), ...$order('update_term_meta', 6, 'order', '3')] === [], '…the order it has, written again: nothing');
-    $ok($order('added_term_meta', 6, 'order', 0) === ['/shop/*'] && $order('deleted_term_meta', 6, 'order', '3') === ['/shop/*'], '…its first order, 0 too, or its order removed: every product, as one with no order comes before them all');
-    $w['doing'] = 'create_term';
-    $ok($order('added_term_meta', 6, 'order', 0) === [], '…a new category, which WooCommerce gives the order 0: nothing, it has no products');
-    unset($w['doing']);
-    $notices = [];
-    set_error_handler(function (int $n, string $message) use (&$notices): bool { $notices[] = $message; return true; });
-    $ok([...$order('added_term_meta', 2, 'colours', new \stdClass()), ...$order('update_term_meta', 2, 'colours', new \stdClass()), ...$order('update_term_meta', 6, 'thumbnail_id', '9'), ...$order('added_term_meta', 6, 'thumbnail_id', '9'), ...$order('update_term_meta', 2, 'order', '9')] === [], '…another detail of a term, or the order of other terms: nothing');
-    $ok($order('update_term_meta', 6, 'order', new \stdClass()) === ['/shop/*'] && $order('update_term_meta', 6, 'order', ['3']) === ['/shop/*'] && $notices === [], '…an order that is not a number: no warning');
-    restore_error_handler();
-    $ran = [];
-    do_action('update_term_meta', 1, 5, 'order', 2);
-    do_action('update_term_meta', 2, 6, 'order', 1);
-    do_action('shutdown');
-    $ok($settings->log()[0]['reasons'] === [['term_order']] && Reason::labels($settings->log()[0]['reasons']) === 'The product categories were put in another order', '…several moved by one drag: one reason in the log, which names none');
-    $ran = [];
-    do_action('pre_delete_term', 6, 'product_cat');
-    do_action('deleted_term_meta', [1], 6, 'order', '3');
-    do_action('delete_term', 6, 6, 'product_cat', $w['terms'][6], []);
-    do_action('shutdown');
-    $ok($settings->log()[0]['reasons'] === [['term_deleted', 'product_cat', 'autumn']], '…deleted, its order with it: the log says deleted, not put in another order');
     $w['loaded'] = [];
     $ok($has($delete(6, 'product_cat', ['30']), ['/shop/*'], []) && $w['loaded'] === [], '…deleted: every product, and none is loaded to know its address');
     $w['multisite'] = true;
@@ -1114,8 +1082,8 @@ namespace Cipi\Cache\Tests {
     }
     $w['product_base'] = '/product';
     $w['terms'][6]->parent = 5;
-    $ok(! preg_grep('~^/(product|shop)/\*$~', [...$edit(6, 'product_cat', $parent(0)), ...$delete(6, 'product_cat', ['30']), ...$order('update_term_meta', 6, 'order', '4')]), '…no category in their address: a new parent, a deletion or a new order moves no product');
-    unset($w['product_base'], $w['term_meta'], $w['terms'][5], $w['terms'][6]);
+    $ok(! preg_grep('~^/(product|shop)/\*$~', [...$edit(6, 'product_cat', $parent(0)), ...$delete(6, 'product_cat', ['30'])]), '…no category in their address: a new parent or a deletion moves no product');
+    unset($w['product_base'], $w['terms'][5], $w['terms'][6]);
     // More posts than the plugin names in one request.
     $w['options']['permalink_structure'] = '/%category%/%postname%/';
     $many = range(5001, 5001 + Purger::CLEAR_ABOVE);

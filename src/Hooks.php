@@ -94,9 +94,6 @@ final class Hooks
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
         add_action('delete_term', [$this, 'onTermGone'], 10, 5);
-        add_action('update_term_meta', [$this, 'onTermOrdering'], 10, 4);
-        add_action('added_term_meta', [$this, 'onTermOrder'], 10, 3);
-        add_action('deleted_term_meta', [$this, 'onTermOrder'], 10, 3);
 
         add_action('wp_after_insert_post', [$this, 'onPattern'], 10, 4);
         add_action('before_delete_post', [$this, 'onPatternGoing'], 10, 1);
@@ -391,7 +388,7 @@ final class Hooks
             $place = [$term->parent, $term->name];
             if ($why === 'term_deleted' || ($this->placeOf[$termId] ?? $place) !== $place) {
                 // WooCommerce puts the deepest of a product's categories in its address, and of two as deep
-                // the first in their order, then by name: it may be another one now.
+                // the first by name: it may be another one now.
                 $this->purger->addMany(Rules::productsUnder($term));
             }
             unset($this->postsUnder[$termId], $this->placeOf[$termId]);
@@ -406,47 +403,6 @@ final class Hooks
             $this->purger->addMany(Rules::forTerm($term));
             $this->postsUnder[$termId] = Rules::postsUnder($term);
             $this->placeOf[$termId] = [$term->parent, $term->name];
-        }
-    }
-
-    /**
-     * Before a term's order is written over. WordPress says so for the same
-     * number too (3 over '3'): the REST API sent the order a category has, or a
-     * category was dragged back to its place. Nothing moved.
-     *
-     * @param  mixed  $metaId
-     * @param  mixed  $termId
-     * @param  mixed  $key
-     * @param  mixed  $value
-     */
-    public function onTermOrdering($metaId, $termId, $key, $value): void
-    {
-        if ($key !== 'order') {
-            return;
-        }
-        $number = static fn ($v): float => is_numeric($v) ? (float) $v : 0.0;
-        if ($number($value) !== $number(get_term_meta((int) $termId, 'order', true))) {
-            $this->onTermOrder($metaId, $termId, $key);
-        }
-    }
-
-    /**
-     * WooCommerce's order of the categories, dragged in Products > Categories
-     * or set by its REST API: it chooses between two as deep, as their name does.
-     *
-     * @param  mixed  $metaId
-     * @param  mixed  $termId
-     * @param  mixed  $key
-     */
-    public function onTermOrder($metaId, $termId, $key): void
-    {
-        // A category being created has no products yet; one being deleted has had them purged.
-        if ($key !== 'order' || doing_action('create_term') || isset($this->childrenOf[(int) $termId])) {
-            return;
-        }
-        $term = get_term((int) $termId, 'product_cat');
-        if ($term instanceof \WP_Term && ($products = Rules::productsUnder($term)) !== []) {
-            $this->purger->addMany($products, Reason::of('term_order'));
         }
     }
 
