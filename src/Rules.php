@@ -122,6 +122,46 @@ final class Rules
         return self::unique($pages);
     }
 
+    /**
+     * The least a change of a post's terms touches, for when code of the site
+     * throws in forPost(): the address it had, the one it has, the listings,
+     * the archives of the terms it was given or lost. Each on its own, without
+     * those that throw too. An archive goes with its own pages alone: whether
+     * posts are under it may not be known.
+     *
+     * @param  string  $was  as for forPost()
+     * @param  array<string, list<int>>  $changed  as for forPost()
+     * @return list<string>
+     */
+    public static function leastFor(int $postId, string $was, array $changed): array
+    {
+        $parts = [
+            static fn (): array => $was !== '' ? self::under($was) : [],
+            static fn (): array => self::under((string) get_permalink($postId)),
+            static fn (): array => self::listings(),
+        ];
+        foreach ($changed as $taxonomy => $ttIds) {
+            foreach (array_unique($ttIds) as $ttId) {
+                $parts[] = static function () use ($taxonomy, $ttId): array {
+                    $term = get_term_by('term_taxonomy_id', $ttId, $taxonomy);
+                    $links = $term instanceof \WP_Term ? array_filter(array_map(static fn (\WP_Term $t) => get_term_link($t), self::termAndParents($term)), 'is_string') : [];
+
+                    return self::archives($links, array_map(static fn (string $link): string => rtrim(self::path($link), '/') . '/', $links));
+                };
+            }
+        }
+        $pages = [];
+        foreach ($parts as $part) {
+            try {
+                $pages = array_merge($pages, $part());
+            } catch (\Throwable) {
+                // Hooks says what threw first.
+            }
+        }
+
+        return self::unique($pages);
+    }
+
     /** @return list<string> a term's own pages, its parents', and the listings */
     public static function forTerm(\WP_Term $term): array
     {
