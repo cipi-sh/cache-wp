@@ -183,7 +183,8 @@ final class Admin
         wp_enqueue_style('cipi-cache-admin', $url . 'page.css', ['wp-components'], $asset['version']);
         wp_style_add_data('cipi-cache-admin', 'rtl', 'replace');
         wp_enqueue_script('cipi-cache-admin', $url . 'page.js', $asset['dependencies'], $asset['version'], true);
-        wp_add_inline_script('cipi-cache-admin', 'window.cipiCache = ' . wp_json_encode($this->boot()) . ';', 'before');
+        // JSON_HEX_TAG: what the server said, or a title in the log, can neither close the <script> nor keep it open (<!--<script>).
+        wp_add_inline_script('cipi-cache-admin', 'window.cipiCache = ' . wp_json_encode($this->boot(), JSON_HEX_TAG) . ';', 'before');
     }
 
     /**

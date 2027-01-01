@@ -310,6 +310,10 @@ namespace {
     function nocache_headers(): void { $GLOBALS['wp']['nocache'] = ($GLOBALS['wp']['nocache'] ?? 0) + 1; }
     function wp_add_inline_style(string $handle, string $css): bool { $GLOBALS['wp']['css'] = ($GLOBALS['wp']['css'] ?? '') . $css; return true; }
     function wp_add_inline_script(string $handle, string $js): bool { $GLOBALS['wp']['js'][$handle] = $js; return ! ($GLOBALS['wp']['no_script'] ?? false); }
+    function plugin_dir_url(string $file): string { return 'https://blog.example.com/wp-content/plugins/cipi-cache/'; }
+    function wp_enqueue_style(string $handle, ...$more): void {}
+    function wp_style_add_data(string $handle, ...$more): void {}
+    function wp_enqueue_script(string $handle, ...$more): void {}
     function wp_json_encode($value, int $flags = 0) { return json_encode($value, $flags); }
     function wp_get_referer() { return false; }
     // As wp-admin gives it: escaped, or in words when there is none.
@@ -3148,6 +3152,12 @@ namespace Cipi\Cache\Tests {
     $ok($came('Done.') === ['tone' => 'neutral', 'result' => 'Done.'] && $came('') === ['tone' => 'neutral', 'result' => 'Cipi did not say what it purged'], '…an answer it does not know: as Cipi gave it, and no claim of its own');
     $ok($came($files(1) . "\nAfter the purge, a cipi_cache_purged callback failed: Exception: no") === ['tone' => 'success', 'result' => '1 copy purged. After the purge, a cipi_cache_purged callback failed: Exception: no'], '…a callback of cipi_cache_purged that threw is still in the log');
     $ok($shown(['output' => $files(1)])['output'] === $files(1), '…and what Cipi answered is there too, for who reads it from the REST API');
+    // The same log, in the script of the page: <!--<script> would keep the browser in the script past its end.
+    $w['options'][Settings::LOG_OPTION][0]['reasons'] = [['comment', '<!--<script></script>']];
+    $w['js'] = [];
+    $admin->assets(Admin::HOOK);
+    $script = $w['js']['cipi-cache-admin'];
+    $ok(! str_contains($script, '<') && json_decode(substr($script, strlen('window.cipiCache = '), -1), true)['log'][0]['why'] === 'Comment on “<!--<script></script>”', 'what the page opens with: a tag in the log cannot end its script, nor keep it open, and reads the same');
     $w['options'] += ['date_format' => 'F j, Y', 'time_format' => 'g:i a'];
     $ok(array_intersect_key($shown([]), ['when' => 1, 'date' => 1]) === ['when' => '2027-01-01 00:28:55', 'date' => 'January 1, 2027, 12:28 am'], 'the log: the date as the site writes it, and to the second as before');
     unset($w['options']['date_format'], $w['options']['time_format']);

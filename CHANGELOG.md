@@ -106,6 +106,8 @@
 
 **The sitemaps of Yoast SEO, SEOPress and All in One SEO.** These plugins have an index and one map for each post type and taxonomy. Only the index was purged, so a new post was missing from `/post-sitemap.xml` until the page expired. Now a post or a term purges the maps it can be in, and the maps of other types stay in the cache. Without one of these plugins nothing changes.
 
+**The Cipi Cache page did not open when the log had `<!--<script>` in it**, in a title or in an error of the server. It happened on WordPress 6.6, and nothing of that text was run: the page stayed empty.
+
 **The Cipi Cache page shows one message at a time.** Messages piled up at the bottom for ten seconds each, so *Settings saved.* could stay beside an error that said the opposite. One that goes by now gives its place to the next, and what you do next clears them all.
 
 - **An error stays** until you close it or do something else, also when the settings are saved in the meantime.
