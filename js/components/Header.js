@@ -71,9 +71,11 @@ export default function Header( {
 			{ asking && (
 				<Modal
 					title={
-						boot.multisite
-							? 'Purge every page of this site?'
-							: 'Purge every page?'
+						<span lang="en">
+							{ boot.multisite
+								? 'Purge every page of this site?'
+								: 'Purge every page?' }
+						</span>
 					}
 					size="medium"
 					onRequestClose={ () => setAsking( false ) }

@@ -76,9 +76,10 @@
  * written from right to left, a line is still read from left to right, and a
  * path keeps its slashes where they are.
  */
-.cipi-body :is(p, span, dt, dd, th, td, li, time, strong, code, input, textarea),
+.cipi-body :is(h3, p, span, dt, dd, th, td, li, time, strong, code, label, legend, input, textarea),
 .cipi-body .components-snackbar__content,
 .cipi-body ::placeholder,
+.components-modal__header-heading:has(> [lang="en"]),
 .cipi-modal__text {
 	text-align: left;
 	unicode-bidi: plaintext;
@@ -89,6 +90,11 @@
 .cipi-notices > .components-notice {
 	margin: 0 0 24px;
 	padding-left: 23px;
+}
+
+/* On the red of WordPress 6.6 its blue fell short of 4.5:1: on white, no. */
+.cipi-body .components-notice.is-error .components-notice__action.is-secondary {
+	background: #fff;
 }
 
 /* Scrolled to, it stops this far under WordPress's toolbar. */
@@ -199,6 +205,13 @@
 	overflow-wrap: anywhere;
 }
 
+/* In line with the badge below it; on two lines, each is a chip. */
+.cipi-facts code {
+	margin-left: 0;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
 .cipi-warning {
 	margin: 6px 0 0;
 	color: #b32d2e;
@@ -252,6 +265,16 @@
 
 .cipi-settings > * + * {
 	margin-top: 24px;
+}
+
+/* The circle is on the first line of its words; those on one line stay. */
+.cipi-settings .components-radio-control__option {
+	align-items: start;
+}
+
+.cipi-settings .components-radio-control__option label {
+	align-self: stretch;
+	align-content: center;
 }
 
 /*
@@ -794,6 +817,15 @@ html:has(.cipi-settings, .cipi-unsaved) {
 		forced-color-adjust: none;
 	}
 
+	/* So is how much of the space is used: a bar in a frame. */
+	.cipi-meter {
+		outline: 1px solid CanvasText;
+	}
+
+	.cipi-meter span {
+		background: CanvasText;
+	}
+
 	/* The tick of a checkbox, else white on white: a line, or a shape. */
 	.cipi-site-wide .components-checkbox-control__input-container svg {
 		color: CanvasText;
@@ -1000,8 +1032,13 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
+	/* The names start where the titles of the cards do. */
 	.cipi-figure {
-		padding: 16px;
+		padding: 16px 16px 16px 24px;
+	}
+
+	.cipi-recent__list li {
+		gap: 8px;
 	}
 
 	.cipi-figure:nth-child(3) {
