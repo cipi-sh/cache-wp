@@ -209,6 +209,53 @@ final class Rules
     }
 
     /**
+     * The addresses that have a category in them: with /%category%/%postname%/,
+     * /news/* for the posts of News and of the categories under it. The same for
+     * WooCommerce's products under their category. None when posts have no
+     * category in their address, or have another part before it (/%year%/%category%/):
+     * that is not one prefix.
+     *
+     * @return list<string>
+     */
+    public static function postsUnder(\WP_Term $term): array
+    {
+        $front = self::beforeCategory($term);
+        if ($front === null) {
+            return [];
+        }
+        $slugs = array_map(static fn (\WP_Term $t): string => $t->slug, array_reverse(self::termAndParents($term)));
+
+        return self::under(home_url($front . '/' . implode('/', $slugs) . '/'));
+    }
+
+    /**
+     * Every product, where they have their category in their address: /shop/*
+     * with /shop/%product_cat%/. None for the other taxonomies, nor when
+     * nothing is before the category: that would be the whole site.
+     *
+     * @return list<string>
+     */
+    public static function productsUnder(\WP_Term $term): array
+    {
+        $front = $term->taxonomy === 'product_cat' ? self::beforeCategory($term) : null;
+
+        return $front === null || $front === '' ? [] : self::under(home_url($front . '/'));
+    }
+
+    /** What is before the category in the address of its posts: /shop, or nothing. Null when it is not one prefix. */
+    private static function beforeCategory(\WP_Term $term): ?string
+    {
+        $structure = match (true) {
+            $term->taxonomy === 'category' => (string) get_option('permalink_structure'),
+            $term->taxonomy === 'product_cat' && function_exists('wc_get_permalink_structure') => (string) (wc_get_permalink_structure()['product_rewrite_slug'] ?? ''),
+            default => '',
+        };
+        $front = strstr('/' . ltrim($structure, '/') . '/', "/%{$term->taxonomy}%/", true);
+
+        return $front === false || str_contains($front, '%') ? null : $front;
+    }
+
+    /**
      * The pages that list the latest content: the home page and its
      * pagination, the blog page when the front page is static, the feeds,
      * the sitemaps.

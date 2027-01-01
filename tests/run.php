@@ -53,6 +53,7 @@ namespace {
         public int $term_taxonomy_id = 0;
         public string $taxonomy = 'category';
         public string $slug = '';
+        public string $name = '';
         public int $parent = 0;
 
         public function __construct(array $f)
@@ -81,12 +82,17 @@ namespace {
     function get_post_meta(int $id, string $k, bool $single = false) { return $GLOBALS['wp']['meta'][$id][$k] ?? ''; }
     function update_post_meta(int $id, string $k, $v): bool { $GLOBALS['wp']['meta'][$id][$k] = $v; return true; }
     function delete_post_meta(int $id, string $k): bool { unset($GLOBALS['wp']['meta'][$id][$k]); return true; }
-    // Published posts of one type, by one meta value LIKE another: all the plugin asks for.
+    // Published posts: those of post__in (as in WordPress, an empty one is every post), and those with a meta value LIKE another.
     function get_posts(array $args): array
     {
-        [$q] = $args['meta_query'];
-        return array_values(array_filter($GLOBALS['wp']['posts'], fn ($p) => $p->post_type === $args['post_type'] && $p->post_status === $args['post_status']
-            && str_contains(serialize(get_post_meta($p->ID, $q['key'], true)), $q['value'])));
+        $ids = ($args['post__in'] ?? []) ?: array_keys($GLOBALS['wp']['posts']);
+        $found = array_filter($ids, fn ($id) => ($p = get_post($id)) !== null && $p->post_status === $args['post_status'] && in_array($p->post_type, (array) $args['post_type'], true));
+        if ([$q] = $args['meta_query'] ?? [null]) {
+            $found = $q === null ? $found : array_filter($found, fn ($id) => str_contains(serialize(get_post_meta($id, $q['key'], true)), $q['value']));
+        }
+        $found = ($args['fields'] ?? '') === 'ids' ? $found : array_map('get_post', $found);
+
+        return array_slice(array_values($found), 0, $args['numberposts'] ?? null);
     }
     function get_permalink($post)
     {
@@ -131,7 +137,7 @@ namespace {
     function get_object_taxonomies(string $type): array { return ['post' => ['category', 'post_tag', 'post_format'], 'product' => ['product_cat'], 'portfolio' => ['genre']][$type] ?? []; }
     function get_taxonomy(string $t)
     {
-        return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true, 'publicly_queryable' => true]
+        return in_array($t, ['category', 'post_tag', 'product_cat'], true) ? (object) ['public' => true, 'publicly_queryable' => true, 'object_type' => [$t === 'product_cat' ? 'product' : 'post']]
             : ($t === 'post_format' ? (object) ['public' => false, 'publicly_queryable' => false]
             : ($t === 'genre' ? (object) ['public' => false, 'publicly_queryable' => true] : false));
     }
@@ -163,6 +169,8 @@ namespace {
         do_action('deleted_term_relationships', $id, $ids, $tax);
     }
     function is_object_in_taxonomy(string $type, string $tax): bool { return in_array($tax, get_object_taxonomies($type), true); }
+    function get_terms(array $args): array { return array_keys(array_filter($GLOBALS['wp']['terms'], fn ($t) => $t->parent === $args['parent'] && $t->taxonomy === $args['taxonomy'])); }
+    function _prime_post_caches(array $ids, bool $terms = true, bool $meta = true): void { $GLOBALS['wp']['loaded'] = [...($GLOBALS['wp']['loaded'] ?? []), ...$ids]; }
     function get_ancestors(int $id, string $tax, string $kind = ''): array
     {
         $out = [];
@@ -191,14 +199,16 @@ namespace {
     function get_day_link(int $y, int $m, int $d): string { return home_url(sprintf('/%d/%02d/%02d/', $y, $m, $d)); }
     function is_post_type_hierarchical(string $type): bool { return $type === 'page'; }
     function get_post_ancestors($post): array { return $post->post_parent ? [$post->post_parent] : []; }
+    function wc_get_permalink_structure(): array { return ['product_rewrite_slug' => $GLOBALS['wp']['product_base'] ?? '/product']; }
     function wc_get_page_id(string $p): int { return $p === 'shop' ? 50 : -1; }
     function apply_filters(string $hook, $value, ...$args) { foreach ($GLOBALS['wp']['filters'][$hook] ?? [] as $cb) { $value = $cb($value, ...$args); } return $value; }
     function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; $GLOBALS['wp']['filter_args'][$hook][] = $n; }
     function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; $GLOBALS['wp']['action_args'][$hook][] = $n; }
     function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
+    function doing_action(string $hook): bool { return ($GLOBALS['wp']['doing'] ?? '') === $hook; }
+    function get_term_meta(int $id, string $k, bool $single = false) { return $GLOBALS['wp']['term_meta'][$id][$k] ?? ''; }
     function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
     function wp_is_post_autosave($p): bool { return false; }
-    function _prime_post_caches(array $ids): void {}
     // The templates of the theme: its files, and those edited on the site.
     function get_block_templates(array $query = [], string $type = 'wp_template'): array { return array_map(fn (string $c) => (object) ['content' => $c], $GLOBALS['wp']['templates'][$type] ?? []); }
     // As the database answers Patterns: the published posts whose content matches.
@@ -973,6 +983,155 @@ namespace Cipi\Cache\Tests {
     do_action('pre_delete_term', 3, 'post_tag');
     do_action('shutdown');
     $ok(in_array('/tag/php/*', $ran[0], true) && $settings->log()[0]['reasons'] === [['term_deleted', 'post_tag', 'php']] && Reason::labels($settings->log()[0]['reasons']) === 'Deleted: Tag “php”', 'a term deleted: its pages, and the log says deleted — not edited');
+
+    // A category in the address of its posts: /news/tech/hello-world/.
+    $edit = function (int $id, string $taxonomy, callable $change) use (&$ran, &$w): array {
+        $ran = [];
+        do_action('edit_terms', $id, $taxonomy);
+        $change($w['terms'][$id]);
+        do_action('edited_term', $id, $id, $taxonomy);
+        do_action('shutdown');
+
+        return $ran[0];
+    };
+    $slug = fn (string $slug) => function (\WP_Term $t) use ($slug): void { $t->slug = $slug; };
+    $w['options']['permalink_structure'] = '/%category%/%postname%/';
+    $ok($has($edit(2, 'category', $slug('it')), ['/news/tech/*', '/news/it/*', '/category/news/*'], ['/news/*']), 'posts under their category, its slug changed: the posts at their old address, and at the new one');
+    $ok($has($edit(1, 'category', $slug('events')), ['/news/*', '/events/*'], []), '…a parent category: with the posts of the categories under it');
+    $ok($has($edit(2, 'category', function (\WP_Term $t): void { $t->parent = 0; }), ['/events/it/*', '/it/*'], ['/events/*']), '…moved under another parent, or under none');
+    $w['terms'][2]->parent = 1;
+    $w['terms'][2]->slug = 'tech';
+    $w['terms'][1]->slug = 'news';
+    $ok(! array_intersect(['/news/*', '/news/tech/*'], $edit(2, 'category', fn () => null)), '…only its name or description: not its posts');
+    $ran = [];
+    do_action('edited_term', 2, 2, 'category');
+    do_action('shutdown');
+    $ok(! in_array('/news/tech/*', $ran[0], true), '…edited, by code that does not say what it was before: not its posts');
+    $ran = [];
+    do_action('pre_delete_term', 2, 'category');
+    do_action('shutdown');
+    $ok($has($ran[0], ['/news/tech/*'], ['/news/*']), '…deleted: its posts, which move to another');
+    // Deleted, with a category under it and posts of its own: all have a new address, where a redirect may have been kept.
+    $delete = function (int $id, string $taxonomy, array $objects) use (&$ran, &$w): array {
+        $ran = [];
+        do_action('pre_delete_term', $id, $taxonomy);
+        $gone = $w['terms'][$id];
+        foreach ($w['terms'] as $t) {
+            $t->parent = $t->parent === $id ? $gone->parent : $t->parent;
+        }
+        unset($w['terms'][$id]);
+        do_action('delete_term', $id, $id, $taxonomy, $gone, $objects);
+        do_action('shutdown');
+        $w['terms'][$id] = $gone;
+        ksort($w['terms']);
+
+        return $ran[0];
+    };
+    $w['links'] = [10 => '/uncategorized/hello-world/', 12 => '/uncategorized/a-draft/'];
+    $w['posts'][12] = new \WP_Post(['ID' => 12, 'post_type' => 'post', 'post_name' => 'a-draft', 'post_status' => 'draft']);
+    $sent = $delete(1, 'category', ['10', '12', '999']);
+    $ok($has($sent, ['/news/*', '/tech/*'], []), '…a parent category deleted: the posts of the one under it too, at the address they have now');
+    $ok($has($sent, ['/uncategorized/hello-world/*'], ['/uncategorized/a-draft/*', '/uncategorized/*']), '…and its own posts that are published, one by one: not the others of the category they go to');
+    $w['terms'][2]->parent = 1;
+    $w['loaded'] = [];
+    $ok(! in_array('/uncategorized/hello-world/*', $delete(2, 'category', []), true) && $w['loaded'] === [], '…with no posts: no post');
+    $w['options']['permalink_structure'] = '/%postname%/';
+    $ok(! array_intersect(['/tech/*', '/uncategorized/hello-world/*'], $delete(1, 'category', ['10'])), '…with no category in the address of posts: not its posts, which stay where they are');
+    $w['terms'][2]->parent = 1;
+    $w['options']['permalink_structure'] = '/%category%/%postname%/';
+    unset($w['links'], $w['posts'][12]);
+    $ok(Rules::postsUnder($w['terms'][3]) === [], '…a tag is not in their address');
+    foreach (['/blog/%category%/%postname%/' => ['/blog/news/tech/*'], '/%category%/%postname%' => ['/news/tech/*'], '/%year%/%category%/%postname%/' => [], '/%postname%/' => [], '' => []] as $structure => $under) {
+        $w['options']['permalink_structure'] = $structure;
+        $ok(Rules::postsUnder($w['terms'][2]) === $under, '…permalinks ' . ($structure === '' ? 'plain' : $structure) . ': ' . ($under === [] ? 'no prefix' : $under[0]));
+    }
+    $w['options']['permalink_structure'] = '/blog/%category%/%postname%/';
+    $ok($has($edit(2, 'category', function (\WP_Term $t): void { $t->parent = 0; }), ['/blog/news/tech/*', '/blog/tech/*'], ['/blog/*']), '…its parent changed: its own posts, not those of every category');
+    $w['terms'][2]->parent = 1;
+    $w['options']['permalink_structure'] = '/%category%/%postname%/';
+    $w['multisite'] = true;
+    $w['home'] = 'https://example.com/team';
+    $ok(Rules::postsUnder($w['terms'][2]) === ['https://example.com/team/news/tech/*'], '…a site of a network in a folder: under its folder');
+    $w['home'] = 'https://blog.example.com';
+    $w['multisite'] = false;
+    unset($w['options']['permalink_structure']);
+    $ok($has($edit(4, 'product_cat', $slug('boots')), ['/product-category/shoes/*'], ['/shop/shoes/*']), 'products not under their category: its archive');
+    $w['product_base'] = '/shop/%product_cat%';
+    $ok($has($edit(4, 'product_cat', $slug('shoes')), ['/shop/boots/*', '/shop/shoes/*'], ['/shop/*']), 'products under their category (WooCommerce), its slug changed: the products too');
+    // Product 30 is in Shoes and in Sale > Summer, one deeper: its address is /shop/sale/summer/red-shoes/, until one of them moves.
+    $w['terms'][5] = new \WP_Term(['term_id' => 5, 'taxonomy' => 'product_cat', 'slug' => 'sale']);
+    $w['terms'][6] = new \WP_Term(['term_id' => 6, 'taxonomy' => 'product_cat', 'slug' => 'summer', 'name' => 'Summer', 'parent' => 5]);
+    $parent = fn (int $parent) => function (\WP_Term $t) use ($parent): void { $t->parent = $parent; };
+    $ok($has($edit(6, 'product_cat', $parent(0)), ['/shop/*'], []), '…its parent changed: every product, as one in two categories may now be under the other (/shop/shoes/)');
+    $w['terms'][6]->parent = 5;
+    $ok($has($edit(6, 'product_cat', $slug('winter')), ['/shop/sale/summer/*', '/shop/sale/winter/*'], ['/shop/*']), '…the slug alone, which moves no product to another category: not every product');
+    $ok(! preg_grep('~^/shop/.*\*$~', array_diff($edit(6, 'product_cat', fn () => null), ['/shop/page/*', '/shop/feed/*'])), '…its description: no product');
+    // Of two categories as deep, WooCommerce takes the first in their order, then by name.
+    $ok($has($edit(6, 'product_cat', function (\WP_Term $t): void { $t->name = 'Winter'; }), ['/shop/*'], []), '…its name: every product, as one in two categories as deep may now be under the other');
+    $ok($has($edit(6, 'product_cat', function (\WP_Term $t): void { $t->name = 'Autumn'; $t->slug = 'autumn'; }), ['/shop/*'], []), '…its name and its slug, a category renamed: every product');
+    $order = function (string $hook, int $id, string $key, $value) use (&$ran): array {
+        $ran = [];
+        do_action($hook, 1, $id, $key, $value);
+        do_action('shutdown');
+
+        return array_slice($ran[0] ?? [], 4);
+    };
+    $w['term_meta'] = [6 => ['order' => '3'], 5 => ['order' => '1']];
+    $ok($order('update_term_meta', 6, 'order', 4) === ['/shop/*'], '…moved in the order of the categories: every product');
+    $ok([...$order('update_term_meta', 6, 'order', 3), ...$order('update_term_meta', 6, 'order', '3')] === [], '…the order it has, written again: nothing');
+    $ok($order('added_term_meta', 6, 'order', 0) === ['/shop/*'] && $order('deleted_term_meta', 6, 'order', '3') === ['/shop/*'], '…its first order, 0 too, or its order removed: every product, as one with no order comes before them all');
+    $w['doing'] = 'create_term';
+    $ok($order('added_term_meta', 6, 'order', 0) === [], '…a new category, which WooCommerce gives the order 0: nothing, it has no products');
+    unset($w['doing']);
+    $notices = [];
+    set_error_handler(function (int $n, string $message) use (&$notices): bool { $notices[] = $message; return true; });
+    $ok([...$order('added_term_meta', 2, 'colours', new \stdClass()), ...$order('update_term_meta', 2, 'colours', new \stdClass()), ...$order('update_term_meta', 6, 'thumbnail_id', '9'), ...$order('added_term_meta', 6, 'thumbnail_id', '9'), ...$order('update_term_meta', 2, 'order', '9')] === [], '…another detail of a term, or the order of other terms: nothing');
+    $ok($order('update_term_meta', 6, 'order', new \stdClass()) === ['/shop/*'] && $order('update_term_meta', 6, 'order', ['3']) === ['/shop/*'] && $notices === [], '…an order that is not a number: no warning');
+    restore_error_handler();
+    $ran = [];
+    do_action('update_term_meta', 1, 5, 'order', 2);
+    do_action('update_term_meta', 2, 6, 'order', 1);
+    do_action('shutdown');
+    $ok($settings->log()[0]['reasons'] === [['term_order']] && Reason::labels($settings->log()[0]['reasons']) === 'The product categories were put in another order', '…several moved by one drag: one reason in the log, which names none');
+    $ran = [];
+    do_action('pre_delete_term', 6, 'product_cat');
+    do_action('deleted_term_meta', [1], 6, 'order', '3');
+    do_action('delete_term', 6, 6, 'product_cat', $w['terms'][6], []);
+    do_action('shutdown');
+    $ok($settings->log()[0]['reasons'] === [['term_deleted', 'product_cat', 'autumn']], '…deleted, its order with it: the log says deleted, not put in another order');
+    $w['loaded'] = [];
+    $ok($has($delete(6, 'product_cat', ['30']), ['/shop/*'], []) && $w['loaded'] === [], '…deleted: every product, and none is loaded to know its address');
+    $w['multisite'] = true;
+    $w['home'] = 'https://example.com/team';
+    $ok($has($edit(6, 'product_cat', $parent(0)), ['https://example.com/team/shop/*'], ['https://example.com/shop/*', 'https://example.com/team/*']), '…a site of a network in a folder: the products of that site');
+    $w['multisite'] = false;
+    $w['home'] = 'https://example.com/wp';
+    $ok(Rules::productsUnder($w['terms'][6]) === ['/wp/shop/*'], '…WordPress in a folder: under its folder');
+    $w['home'] = 'https://blog.example.com';
+    foreach (['/product' => [], '/%author%/%product_cat%' => [], '/%product_cat%' => [], 'store/%product_cat%/' => ['/store/*']] as $base => $under) {
+        $w['product_base'] = $base;
+        $ok(Rules::productsUnder($w['terms'][6]) === $under, '…products at ' . $base . ': ' . ($under === [] ? 'no prefix for them all' : $under[0]));
+    }
+    $w['product_base'] = '/product';
+    $w['terms'][6]->parent = 5;
+    $ok(! preg_grep('~^/(product|shop)/\*$~', [...$edit(6, 'product_cat', $parent(0)), ...$delete(6, 'product_cat', ['30']), ...$order('update_term_meta', 6, 'order', '4')]), '…no category in their address: a new parent, a deletion or a new order moves no product');
+    unset($w['product_base'], $w['term_meta'], $w['terms'][5], $w['terms'][6]);
+    // More posts than the plugin names in one request.
+    $w['options']['permalink_structure'] = '/%category%/%postname%/';
+    $many = range(5001, 5001 + Purger::CLEAR_ABOVE);
+    foreach ($many as $id) {
+        $w['posts'][$id] = new \WP_Post(['ID' => $id, 'post_type' => 'post', 'post_name' => "p$id", 'post_status' => 'publish']);
+    }
+    $w['loaded'] = [];
+    $ok(count($delete(2, 'category', $many)) === 4 && $w['loaded'] === [], 'a category of more posts than the plugin names, deleted: every page, and the posts are not loaded');
+    foreach ($many as $id) {
+        $w['posts'][$id]->post_status = $id > 5002 ? 'draft' : 'publish';
+    }
+    $ok($has($delete(2, 'category', $many), ['/news/tech/*', '/p5001/*', '/p5002/*'], ['/p5003/*']) && $w['loaded'] === [5001, 5002], '…most of them drafts: the two published, and only they are loaded');
+    foreach ($many as $id) {
+        unset($w['posts'][$id]);
+    }
+    unset($w['options']['permalink_structure'], $w['loaded']);
 
     echo "--- which types and taxonomies have pages\n";
     $w['terms'][7] = new \WP_Term(['term_id' => 7, 'taxonomy' => 'genre', 'slug' => 'jazz']);
