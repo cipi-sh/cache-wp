@@ -13,6 +13,8 @@
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
  * | Stock or price of a WooCommerce product       | the product, its categories, the shop         |
+ * | A synced pattern edited, trashed, deleted     | the posts it is in; every page, if a template |
+ * |                                               | or a widget has it, or the search fails       |
  * | A menu, a widget, the theme, the Customizer,  | every page (they are on every page)           |
  * | the site's title or permalinks, an update     |                                               |
  *
@@ -63,6 +65,9 @@ final class Hooks
         add_action('edit_terms', [$this, 'onTermEditing'], 10, 2);
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
+
+        add_action('wp_after_insert_post', [$this, 'onPattern'], 10, 4);
+        add_action('before_delete_post', [$this, 'onPatternGoing'], 10, 1);
 
         // What is on every page, with its group in the settings (Settings::SITE_WIDE): every page
         // goes, unless the site turned that group off.
@@ -202,6 +207,75 @@ final class Hooks
     public function onTermGoing(int $termId, string $taxonomy): void
     {
         $this->onTerm($termId, 0, $taxonomy, 'term_deleted');
+    }
+
+    /**
+     * A synced pattern saved. Only its content is on the pages, and only while
+     * it is published without a password: a draft, a new name, a category
+     * change nothing. Trashed, it is gone from them.
+     */
+    public function onPattern(int $postId, \WP_Post $post, bool $update, ?\WP_Post $before): void
+    {
+        if ($post->post_type !== 'wp_block') {
+            return;
+        }
+        $was = $before instanceof \WP_Post ? self::patternShown($before) : '';
+        if ($was !== self::patternShown($post)) {
+            $this->pattern($post, $post->post_status === 'trash' ? 'removed' : 'updated');
+        }
+    }
+
+    public function onPatternGoing(int $postId): void
+    {
+        $post = get_post($postId);
+        if ($post instanceof \WP_Post && $post->post_type === 'wp_block' && self::patternShown($post) !== '') {
+            $this->pattern($post, 'removed');
+        }
+    }
+
+    /** What a page that has this pattern shows of it. */
+    private static function patternShown(\WP_Post $pattern): string
+    {
+        return $pattern->post_status === 'publish' && $pattern->post_password === '' ? $pattern->post_content : '';
+    }
+
+    /**
+     * The posts a pattern is in, each as if it was edited: its content is also
+     * in its archives and its feeds. In a template or a widget it can be on
+     * every page, as a template part is — with their groups of the settings.
+     */
+    private function pattern(\WP_Post $pattern, string $why): void
+    {
+        // By its title, the name it has in the editor (its slug is seen nowhere): "Q&A", not the "Q&amp;A" in the database.
+        $title = html_entity_decode($pattern->post_title, ENT_QUOTES, 'UTF-8');
+        $name = $title !== '' ? $title : $pattern->post_name;
+        $reason = Reason::of("pattern_{$why}", $name);
+        $uses = Patterns::uses($pattern->ID);
+        if ($uses === null) {
+            // Any page can have it: with none purged, those that do would stay as they were, and nobody would know.
+            $this->purger->everything(Reason::of('pattern_not_searched', $name));
+
+            return;
+        }
+        foreach (['templates', 'widgets'] as $group) {
+            if ($uses[$group] && $this->settings->siteWide($group)) {
+                $this->everywhere($group, $reason);
+
+                return;
+            }
+        }
+        // Each post is a page at least: past that many the purge is of every page, without working them out.
+        if (count($uses['posts']) > Purger::CLEAR_ABOVE) {
+            $this->purger->everything($reason);
+
+            return;
+        }
+        _prime_post_caches($uses['posts']);
+        foreach (array_filter(array_map('get_post', $uses['posts'])) as $post) {
+            if (self::public($post)) {
+                $this->purger->addMany(Rules::forPost($post), $reason);
+            }
+        }
     }
 
     public function onOption(string $option): void
