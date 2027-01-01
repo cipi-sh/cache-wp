@@ -9,6 +9,7 @@ import {
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
+import CopyCommand from './CopyCommand';
 import { ago, bytes, pages } from './format';
 import PurgePath from './PurgePath';
 
@@ -21,9 +22,10 @@ import PurgePath from './PurgePath';
  * @param {'success'|'warning'|'error'|'neutral'} [props.tone]
  * @param {Element}                               props.value
  * @param {Element}                               [props.detail]
+ * @param {boolean}                               [props.long]     the line can be a long one: three lines at most
  * @param {Element}                               [props.children] under the line: a meter, a button
  */
-function Figure( { label, tone, value, detail, children } ) {
+function Figure( { label, tone, value, detail, long, children } ) {
 	return (
 		<div className="cipi-figure">
 			<span className="cipi-figure__label">{ label }</span>
@@ -32,7 +34,13 @@ function Figure( { label, tone, value, detail, children } ) {
 				{ value }
 			</span>
 			{ detail && (
-				<span className="cipi-figure__detail">{ detail }</span>
+				<span
+					className={ `cipi-figure__detail${
+						long ? ' is-long' : ''
+					}` }
+				>
+					{ detail }
+				</span>
 			) }
 			{ children }
 		</div>
@@ -49,6 +57,42 @@ const CACHE = {
 };
 
 /**
+ * What needs a look, in the notice: what it is, and the command that changes
+ * it, to copy from here. The other commands of the line, when there are more,
+ * are in the server's tab.
+ *
+ * @param {Object} props
+ * @param {Object} props.row a line of Status::rows()
+ */
+function Look( { row } ) {
+	return (
+		<div className="cipi-look__row">
+			{ row.notice ? (
+				<>
+					<p className="cipi-look__title">
+						<strong>{ row.notice.title }</strong>
+					</p>
+					<p>{ row.notice.text }</p>
+				</>
+			) : (
+				<p>
+					<strong>{ row.label }:</strong> { row.value }
+				</p>
+			) }
+			{ row.notice?.said && (
+				<p>
+					<code>{ row.notice.said }</code>
+				</p>
+			) }
+			{ row.hint && <p>{ row.hint }</p> }
+			{ row.commands.length > 0 && (
+				<CopyCommand command={ row.commands[ 0 ] } />
+			) }
+		</div>
+	);
+}
+
+/**
  * The first tab: how things stand, at a glance — the cache, the connection,
  * how full it is, the last purge —, what needs a look, a path to purge and
  * the last purges. The details are in the other tabs, a click away.
@@ -56,9 +100,9 @@ const CACHE = {
  * @param {Object}                             props
  * @param {Object}                             props.boot
  * @param {Object}                             props.summary    Status::summary()
- * @param {Object|null}                        props.connection the last check
+ * @param {Object}                             props.connection the last check
  * @param {boolean}                            props.checking
- * @param {() => void}                         props.onCheck
+ * @param {() => Promise<boolean>}             props.onCheck    whether there was an answer
  * @param {Object[]}                           props.log
  * @param {Object[]}                           props.cache      Status::rows()
  * @param {string|null}                        props.purging
@@ -84,10 +128,19 @@ export default function Overview( {
 		( row ) =>
 			row.attention && ! ( summary.nearlyFull && row.key === 'holds' )
 	);
+	const seeServer = {
+		label: 'See it in Server',
+		onClick: () => goTo( 'server' ),
+	};
+	// Cipi did not say: it is not reached.
+	const lost = summary.state === 'unknown';
+	const room = cache.find( ( row ) => row.key === 'holds' )?.commands || [];
 	const last = log[ 0 ];
-	const share = summary.max
-		? Math.min( 100, ( summary.used / summary.max ) * 100 )
-		: 0;
+	// Off, the size is the one it had: there is nothing to measure.
+	const off = summary.state === 'off';
+	const max = off ? 0 : summary.max;
+	const empty = off ? 'Nothing is kept' : undefined;
+	const share = max ? Math.min( 100, ( summary.used / max ) * 100 ) : 0;
 
 	// Check again was pressed: what it finds is said to a screen reader, the same answer too.
 	const [ asked, setAsked ] = useState( false );
@@ -107,22 +160,17 @@ export default function Overview( {
 			/>
 		);
 	} else {
-		const tone =
-			{ ok: 'success', off: 'warning' }[ connection?.state ] || 'error';
-		const word =
-			{
-				ok: 'Connected',
-				off: 'Connected',
-				error: 'Not reached',
-			}[ connection?.state ] || 'Not checked';
-		const detail =
-			connection?.state === 'ok'
-				? 'This site can purge its pages'
-				: connection?.text;
+		// With the page cache off too, Cipi answers: that it is off is said beside.
+		const reached = connection.state !== 'error';
+		const word = reached ? 'Connected' : 'Not reached';
+		let detail = 'This site can purge its pages';
+		if ( ! reached ) {
+			detail = lost ? 'See below how to fix it' : connection.text;
+		}
 		connectionFigure = (
 			<Figure
 				label="Connection"
-				tone={ connection ? tone : 'neutral' }
+				tone={ reached ? 'success' : 'error' }
 				value={ word }
 				detail={ detail }
 			>
@@ -132,7 +180,8 @@ export default function Overview( {
 					onClick={ () => {
 						if ( ! checking ) {
 							setAsked( true );
-							onCheck();
+							// No answer: an error says so, and there is nothing to say here.
+							onCheck().then( setAsked );
 						}
 					} }
 					aria-disabled={ checking }
@@ -165,16 +214,16 @@ export default function Overview( {
 					<Figure
 						label="Space used"
 						tone={ summary.nearlyFull ? 'warning' : undefined }
-						value={ summary.max ? bytes( summary.used ) : '—' }
+						value={ max ? bytes( summary.used ) : '—' }
 						detail={
-							summary.max
-								? `of ${ bytes( summary.max ) } · ${ pages(
+							max
+								? `of ${ bytes( max ) } · ${ pages(
 										summary.pages
 									) }`
-								: undefined
+								: empty
 						}
 					>
-						{ summary.max > 0 && (
+						{ max > 0 && (
 							<span
 								className={ `cipi-meter${
 									summary.nearlyFull ? ' is-warning' : ''
@@ -194,6 +243,7 @@ export default function Overview( {
 						tone={ last && ( last.ok ? 'success' : 'error' ) }
 						value={ last ? ago( last.time ) : 'Nothing yet' }
 						detail={ last ? last.why : 'No page purged so far' }
+						long
 					/>
 				</div>
 			</Card>
@@ -210,14 +260,7 @@ export default function Overview( {
 					className="cipi-look"
 					spokenMessage=""
 					actions={
-						summary.canGrow
-							? [
-									{
-										label: 'How to make room',
-										onClick: () => goTo( 'server' ),
-									},
-								]
-							: []
+						summary.canGrow && room.length > 1 ? [ seeServer ] : []
 					}
 				>
 					<p className="cipi-look__title">
@@ -229,29 +272,29 @@ export default function Overview( {
 						recently, and their next visitors wait for WordPress to
 						make them again.{ ' ' }
 						{ summary.canGrow
-							? 'A larger cache keeps them.'
+							? 'A larger cache keeps them. On the server:'
 							: 'It is already the largest cache Cipi takes: the pages visitors ask for most stay in it.' }
 					</p>
+					{ summary.canGrow && room.length > 0 && (
+						<CopyCommand command={ room[ 0 ] } />
+					) }
 				</Notice>
 			) }
 
 			{ look.length > 0 && (
 				<Notice
-					status="warning"
+					status={ lost ? 'error' : 'warning' }
 					isDismissible={ false }
 					className="cipi-look"
 					spokenMessage=""
-					actions={ [
-						{
-							label: 'How to change it',
-							onClick: () => goTo( 'server' ),
-						},
-					] }
+					actions={
+						look.some( ( row ) => row.commands.length > 1 )
+							? [ seeServer ]
+							: []
+					}
 				>
 					{ look.map( ( row ) => (
-						<p key={ row.key }>
-							<strong>{ row.label }:</strong> { row.value }
-						</p>
+						<Look key={ row.key } row={ row } />
 					) ) }
 				</Notice>
 			) }

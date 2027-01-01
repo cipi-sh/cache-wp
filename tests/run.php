@@ -2164,6 +2164,18 @@ namespace Cipi\Cache\Tests {
     $ok(! preg_grep('/[0-9]+\.[0-9]+/', array_merge(array_column($rows, 'value'), [$st->line()])), '…without naming a version to update to');
     $st = $cipi(1, 'sudo: a password is required')->status();
     $ok($st->state() === Status::FAILED && $st->rows('blog')[0]['attention'] && str_contains($st->rows('blog')[0]['value'], 'sudo: a password is required') && str_contains($st->line(), 'unknown'), 'Cipi not reached: what sudo said, and nothing made up');
+    $row = $st->rows('blog')[0];
+    $ok($row['commands'] === ['sudo cipi self-update'] && $row['notice']['title'] === 'This site cannot reach Cipi: sudo asks for a password' && str_ends_with($row['notice']['text'], 'On the server:') && $row['notice']['said'] === '', '…and the command that puts it right, with the words of the notice on the overview');
+    $row = $cipi(1, '')->status()->rows('blog')[0];
+    $ok($row['commands'] === ['sudo -n ' . Purger::HELPER . ' blog --status'] && str_starts_with($row['notice']['text'], 'The command failed, and the server said nothing.'), '…no answer at all: the command to run by hand, to see why');
+    $ok(str_starts_with($cipi(0, '')->status()->rows('blog')[0]['notice']['text'], 'The command went through, and'), '…one that did not fail is not said to have failed');
+    $row = $cipi(1, "sudo: cipi-cache-clear: command not found\n")->status()->rows('blog')[0];
+    $ok($row['commands'] === [] && $row['notice']['said'] === 'sudo: cipi-cache-clear: command not found', '…any other answer: as it is, and no command made up');
+    $ok((new Purger('www-data', fn (array $a): array => [0, '']))->status()->rows('www-data')[0]['commands'] === ["define('CIPI_CACHE_APP', 'blog');"], '…not an app name: the line for wp-config.php');
+    foreach (['{"enabled":false}', "The page cache of 'blog' is off — nothing to empty"] as $said) {
+        $row = $cipi(0, $said)->status()->rows('blog')[0];
+        $ok($row['notice']['title'] === 'The page cache is off' && $row['commands'] === ['sudo cipi cache blog on'], 'the page cache off: the notice, and the command that turns it on');
+    }
     $st = $cipi(0, '{"enabled":"yes"}')->status();
     $ok($st->state() === Status::FAILED, 'an answer that is not one: not read as a status');
     $st = $cipi(1, $answer)->status();
@@ -2266,7 +2278,7 @@ namespace Cipi\Cache\Tests {
     $own = substr($answer, 0, -1) . ',"cookies":["wmc_*"],"params":[]}';
     $ok(array_slice(array_column($cipi(0, $own)->status()->rows('blog', $objects), 'label'), -5) === ['Never cached', 'Cookies that skip it', 'Tracking parameters', 'Object cache', 'Cipi'], "…and after the site's own cookies and parameters");
     $ok(array_column($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects), 'label') === ['Page cache', 'Object cache'], '…and there when Cipi is not reached: WordPress says it');
-    $ok(array_merge(...array_column($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects), 'commands')) === [], '…without a command: a server Cipi does not answer on may not have one');
+    $ok($cipi(1, 'sudo: a password is required')->status()->rows('blog', $objects)[1]['commands'] === [], '…without a command: a server Cipi does not answer on may not have one');
     $GLOBALS['wp_object_cache'] = $redis(true);
     $site($cipiLines, $roc);
     $page = new Purger('blog', fn (array $argv) => [0, in_array('--status', $argv, true) ? $answer : 'purged'], fn () => null);
@@ -3096,7 +3108,7 @@ namespace Cipi\Cache\Tests {
     $r = $health('blog', [0, 'ok'], ['enabled' => false]);
     $ok($r['status'] === 'recommended' && str_contains($r['label'], 'does not purge'), 'purge on changes off: recommended');
     $r = $health('blog', [1, '']);
-    $ok($r['status'] === 'critical' && str_contains($r['description'], 'the server said nothing') && ! str_contains($r['description'], '<code>'), 'a failure with no answer at all: says so, no empty code');
+    $ok($r['status'] === 'critical' && str_contains($r['description'], 'the server said nothing') && str_contains($r['description'], '<code>sudo -n ' . Purger::HELPER . ' blog --status</code>'), 'a failure with no answer at all: says so, and the command that shows why');
     $r = $health('blog', [0, 'ok'], ['enabled' => false]);
     $ok(str_contains($r['description'], 'Purge when content changes is off'), '…named as the Cipi Cache page names the setting');
 

@@ -59,41 +59,14 @@ final class Health
     public function run(): array
     {
         $app = $this->purger->app();
-        if (! Purger::validApp($app)) {
-            return self::result('critical',
-                "Cipi Cache does not know the Cipi app of this site ({$app})",
-                'The plugin takes the app from the user PHP runs as, and this one is not the name of a Cipi app. Define it in wp-config.php:',
-                "define('CIPI_CACHE_APP', 'blog');",
-            );
-        }
-        if (! Purger::canRun()) {
-            return self::result('critical',
-                'This site cannot reach Cipi: PHP may not run commands',
-                'proc_open and exec are disabled for this site, so the plugin cannot ask Cipi to purge pages. On a Cipi app they are not.',
-            );
+        if (! Purger::validApp($app) || ! Purger::canRun()) {
+            return self::notReached('', $app);
         }
 
         $result = $this->purger->probe();
         $check = Admin::checked($result, $app);
         if ($check['state'] === 'error') {
-            if (str_contains($result['output'], 'password is required')) {
-                return self::result('critical',
-                    'This site cannot reach Cipi: sudo asks for a password',
-                    'Cipi Cache asks Cipi to purge pages with sudo, through a rule that lets the app do it without a password. This app has none: on a Cipi server, it was created before Cipi could purge by page, and updating Cipi adds the rule:',
-                    'sudo cipi self-update',
-                );
-            }
-
-            return $result['output'] === ''
-                ? self::result('critical',
-                    'This site cannot reach Cipi',
-                    'Cipi Cache asked Cipi, with sudo, to purge a page that does not exist: the command failed, and the server said nothing.',
-                )
-                : self::result('critical',
-                    'This site cannot reach Cipi',
-                    'Cipi Cache asked Cipi, with sudo, to purge a page that does not exist, and the server answered:',
-                    $result['output'],
-                );
+            return self::notReached($result['output'], $app);
         }
         if ($check['state'] === 'off') {
             return self::result('recommended',
@@ -113,6 +86,17 @@ final class Health
             'This site purges its pages on Cipi',
             'Cipi answers, the page cache of this app is on, and a change in WordPress purges its pages at once.',
         );
+    }
+
+    /**
+     * @param  string  $output  what the command printed
+     * @return array<string, mixed>
+     */
+    private static function notReached(string $output, string $app): array
+    {
+        $why = Status::unreachable($output, $app);
+
+        return self::result('critical', $why['title'], $why['text'], $why['command'] !== '' ? $why['command'] : $why['said']);
     }
 
     /**

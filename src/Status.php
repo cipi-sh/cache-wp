@@ -35,6 +35,9 @@ final class Status
     /** Cipi was not reached, or what it said is not an answer. */
     public const FAILED = 'failed';
 
+    /** It ran, and printed nothing. */
+    private const NOTHING = 'the server said nothing';
+
     /** The Cipi that warms after a purge from the site too, not only after a deploy or a purge on the server. */
     public const WARMS_FROM = '6.1.0';
 
@@ -65,7 +68,7 @@ final class Status
             return new self(self::OLDER, ['enabled' => false], $output);
         }
 
-        return new self(self::FAILED, [], $output !== '' ? $output : ($code === 0 ? 'the server said nothing' : Purger::NO_ANSWER));
+        return new self(self::FAILED, [], $output !== '' ? $output : ($code === 0 ? self::NOTHING : Purger::NO_ANSWER));
     }
 
     public function state(): string
@@ -95,11 +98,15 @@ final class Status
      * `attention` is for what the admin should look at; `hint`, the values a
      * command takes, or a word where there is no command.
      *
+     * The first line, when Cipi was not reached or the cache is off, has a
+     * `notice` too: the same in the words of the notice on the overview, which
+     * shows its command. `said` is what the server answered, as it is.
+     *
      * With $objects, the object cache's row too — WordPress says it, not
      * Cipi's answer, so it is there whatever Cipi said. Its commands are not:
      * a Cipi that answers knows them.
      *
-     * @return list<array{key: string, label: string, value: string, commands: list<string>, hint: string, attention: bool}>
+     * @return list<array{key: string, label: string, value: string, commands: list<string>, hint: string, attention: bool, notice?: array{title: string, text: string, said?: string}}>
      */
     public function rows(string $app, ?ObjectCache $objects = null): array
     {
@@ -120,12 +127,16 @@ final class Status
         $row = static fn (string $key, string $label, string $value, array $commands = [], bool $attention = false, string $hint = ''): array => ['key' => $key, 'label' => $label, 'value' => $value, 'commands' => $commands, 'hint' => $hint, 'attention' => $attention];
 
         if ($this->state === self::FAILED) {
-            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, [], true)];
+            $why = self::unreachable($this->output, $app);
+
+            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, $why['command'] !== '' ? [$why['command']] : [], true) + ['notice' => ['title' => $why['title'], 'text' => $why['text'], 'said' => $why['said']]]];
         }
         $d = $this->data;
+        $off = $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true)
+            + ['notice' => ['title' => 'The page cache is off', 'text' => 'PHP makes every page, and there is nothing to purge. To turn it on, on the server:']];
         if ($this->state === self::OLDER) {
             return [
-                $d['enabled'] ? $row('cache', 'Page cache', 'on', ["{$cipi} off"]) : $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true),
+                $d['enabled'] ? $row('cache', 'Page cache', 'on', ["{$cipi} off"]) : $off,
                 $row('settings', 'Its settings', 'Cipi on this server is too old to tell the site: update it', ['sudo cipi self-update'], true),
             ];
         }
@@ -134,7 +145,7 @@ final class Status
         if (! $d['supported']) {
             $rows[] = $row('cache', 'Page cache', 'not available for this kind of app', [], true);
         } elseif (! $d['enabled']) {
-            $rows[] = $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true);
+            $rows[] = $off;
         } elseif ($d['suspended']) {
             $rows[] = $row('cache', 'Page cache', 'on, but the app is suspended: no page is served', ["sudo cipi app unsuspend {$app}"], true);
         } elseif (! $d['active']) {
@@ -200,6 +211,45 @@ final class Status
         }
 
         return $rows;
+    }
+
+    /**
+     * Why Cipi is not reached, and what to do: for the overview and for Site
+     * Health, in the same words.
+     *
+     * `command` is what to run or to write, '' when there is nothing to offer;
+     * `said`, what the server answered, when that is all there is to go by.
+     *
+     * @param  string  $output  what the command printed
+     * @return array{title: string, text: string, command: string, said: string}
+     */
+    public static function unreachable(string $output, string $app): array
+    {
+        $why = static fn (string $title, string $text, string $command = '', string $said = ''): array => ['title' => $title, 'text' => $text, 'command' => $command, 'said' => $said];
+        $output = trim($output);
+
+        return match (true) {
+            ! Purger::validApp($app) => $why(
+                "Cipi Cache does not know the Cipi app of this site ({$app})",
+                'The plugin takes the app from the user PHP runs as, and this one is not the name of a Cipi app. Define it in wp-config.php:',
+                "define('CIPI_CACHE_APP', 'blog');",
+            ),
+            ! Purger::canRun() => $why(
+                'This site cannot reach Cipi: PHP may not run commands',
+                'proc_open and exec are disabled for this site, so the plugin cannot ask Cipi to purge pages. On a Cipi app they are not.',
+            ),
+            str_contains($output, 'password is required') => $why(
+                'This site cannot reach Cipi: sudo asks for a password',
+                'This app was created before Cipi could purge by page. Updating Cipi adds the rule it needs. On the server:',
+                'sudo cipi self-update',
+            ),
+            in_array($output, ['', Purger::NO_ANSWER, self::NOTHING], true) => $why(
+                'This site cannot reach Cipi',
+                ($output === self::NOTHING ? 'The command went through, and the server said nothing.' : 'The command failed, and the server said nothing.') . " To see why, run it on the server as the app's user:",
+                'sudo -n ' . Purger::HELPER . " {$app} --status",
+            ),
+            default => $why('This site cannot reach Cipi', 'The server answered:', '', $output),
+        };
     }
 
     /**

@@ -78,17 +78,26 @@ export default function App( { boot } ) {
 		}
 	}, [ jumps ] );
 
+	/**
+	 * Asks Cipi again.
+	 *
+	 * @return {Promise<boolean>} whether WordPress answered, and the page is up to date
+	 */
 	const check = () => {
+		clear();
 		setChecking( true );
-		apiFetch( { path: '/cipi-cache/v1/check', method: 'POST' } )
+		return apiFetch( { path: '/cipi-cache/v1/check', method: 'POST' } )
 			.then( ( res ) => {
 				setConnection( res );
 				setCache( res.cache );
 				setSummary( res.summary );
+				return true;
 			} )
-			.catch( ( err ) =>
-				setConnection( { state: 'error', text: err.message } )
-			)
+			.catch( ( err ) => {
+				// WordPress did not answer: of Cipi nothing new is known.
+				failed( err );
+				return false;
+			} )
 			.finally( () => setChecking( false ) );
 	};
 

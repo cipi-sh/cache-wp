@@ -427,12 +427,18 @@
 }
 
 .cipi-figure__detail {
-	overflow: hidden;
 	color: #50575e;
 	font-size: 13px;
 	line-height: 20px;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+}
+
+/* Why the last purge was: a title can be long. All of it is in the log. */
+.cipi-figure__detail.is-long {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
 }
 
 .cipi-figure .cipi-figure__action.components-button {
@@ -476,10 +482,31 @@
 
 .cipi-look p {
 	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 .cipi-look p + p {
 	margin-top: 4px;
+}
+
+.cipi-look__row + .cipi-look__row {
+	margin-top: 16px;
+}
+
+/* The command under its words: the chip starts where they do. */
+.cipi-look .cipi-command {
+	margin: 8px 0 0;
+}
+
+/* Darker than elsewhere: on the red of WordPress 6.6 it fell short of 4.5:1. */
+.cipi-look code {
+	margin-left: 0;
+	color: #1e1e1e;
+}
+
+/* On a phone it breaks between two words. */
+.cipi-look .cipi-command code {
+	white-space: normal;
 }
 
 .cipi-look__title {
@@ -874,10 +901,6 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 
 	.cipi-figure {
 		padding: 16px;
-	}
-
-	.cipi-figure__detail {
-		white-space: normal;
 	}
 
 	.cipi-figure:nth-child(3) {

@@ -111,6 +111,12 @@
 - **See the log** is on errors only. On a message that goes by, Enter closed the message instead of opening the log.
 - The message starts where the cards do, and stays above the bar of unsaved changes. In a window from 783 to 960 pixels wide, the bar is in the middle of the page again.
 
+**Cipi not reached, or the page cache off: the command is in the notice, to copy.** When sudo asked for a password, *How to change it* on **Overview** opened a table with no command in it; only Site Health had one. The notice now says what is wrong, and the command to run on the server is under it. So is the one for a cache that is nearly full, and for anything else that needs a look.
+
+- A command that failed without a word comes with the one to run by hand, to see why. Site Health says the same, in the same words.
+- **Connection** is green with the page cache off: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
+- *Check again*, when WordPress itself does not answer, shows an error, and no longer says that Cipi was not reached.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
