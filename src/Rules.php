@@ -116,6 +116,9 @@ final class Rules
             if ($shop > 0) {
                 $pages = array_merge($pages, self::archives([get_permalink($shop)], $own));
             }
+            foreach (self::groupsOf($post->ID) as $group) {
+                $pages = array_merge($pages, self::forPost($group));
+            }
         }
 
         $pages = apply_filters('cipi_cache_post_pages', $pages, $post);
@@ -161,6 +164,31 @@ final class Rules
         }
 
         return self::unique($pages);
+    }
+
+    /**
+     * The grouped products of WooCommerce a product is in: their page shows its
+     * name, price and stock, and the listings they are in, a price made from
+     * it. WooCommerce keeps the list on the group alone (_children).
+     *
+     * @return list<\WP_Post>
+     */
+    private static function groupsOf(int $productId): array
+    {
+        // A group is not looked for in other groups: two that name each other would never end.
+        if (get_post_meta($productId, '_children', true)) {
+            return [];
+        }
+        $groups = get_posts([
+            'post_type' => 'product',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+            'no_found_rows' => true,
+            // As WooCommerce stores it, serialized: a:1:{i:0;i:123;}. The key of an entry looks the same: checked below.
+            'meta_query' => [['key' => '_children', 'value' => "i:{$productId};", 'compare' => 'LIKE']],
+        ]);
+
+        return array_values(array_filter($groups, static fn ($group): bool => in_array($productId, array_map('intval', (array) get_post_meta($group->ID, '_children', true)), true)));
     }
 
     /** @return list<string> a term's own pages, its parents', and the listings */

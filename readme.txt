@@ -17,7 +17,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * a post: its page, its categories, tags and terms (those it had and those it has once saved), its author, its year, its type's archive, the home page, the blog page, the feeds, the sitemaps — and its old address after a change of slug;
 * a comment: its post and the comments feed;
 * a term: itself, its parents and the listings;
-* WooCommerce stock: the product, its categories, the shop;
+* WooCommerce stock: the product, its categories, the shop, the grouped products it is in;
 * a synced pattern: the posts and pages it is in, or every page when a template or a widget has it;
 * a menu, widgets, the theme, block templates, the site's settings and logo, an update, a plugin activated or deactivated: every page.
 * Elementor clearing its CSS files (Clear Files & Data, its Site Settings, `wp elementor flush-css`): every page, which links the files it deleted.

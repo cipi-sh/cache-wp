@@ -89,6 +89,8 @@
 
 **A comment visitors never saw no longer purges its post.** One that is spam or waiting for moderation purged its post and the comments feed when it was edited, trashed or deleted: emptying the spam folder purged every post in it. So did the block editor's notes, which WordPress keeps out of the site. They purge nothing now, the pages of *Also purge, every time* included. An approved comment that is edited, trashed, marked as spam or deleted purges its post as before. So does a comment deleted for good that has approved replies: they were hidden with it in the trash or in the spam, and WordPress puts them back on the page.
 
+**A grouped product kept the old price of the products in it.** WooCommerce's grouped product shows the name, the price and the stock of each of its products, and stayed in the cache when one of them changed. Every change of a product now purges the grouped products it is in too: their page and the archives they are in. Not covered: a product shown as an upsell on another product's page.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

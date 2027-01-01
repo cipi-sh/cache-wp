@@ -81,6 +81,13 @@ namespace {
     function get_post_meta(int $id, string $k, bool $single = false) { return $GLOBALS['wp']['meta'][$id][$k] ?? ''; }
     function update_post_meta(int $id, string $k, $v): bool { $GLOBALS['wp']['meta'][$id][$k] = $v; return true; }
     function delete_post_meta(int $id, string $k): bool { unset($GLOBALS['wp']['meta'][$id][$k]); return true; }
+    // Published posts of one type, by one meta value LIKE another: all the plugin asks for.
+    function get_posts(array $args): array
+    {
+        [$q] = $args['meta_query'];
+        return array_values(array_filter($GLOBALS['wp']['posts'], fn ($p) => $p->post_type === $args['post_type'] && $p->post_status === $args['post_status']
+            && str_contains(serialize(get_post_meta($p->ID, $q['key'], true)), $q['value'])));
+    }
     function get_permalink($post)
     {
         $p = get_post($post);
@@ -366,6 +373,22 @@ namespace Cipi\Cache\Tests {
 
     $prod = Rules::forPost($w['posts'][30]);
     $ok($prod[0] === '/product/red-shoes/*' && in_array('/shop/*', $prod, true) && in_array('/product-category/shoes/*', $prod, true), 'a product: its page, its category, the shop');
+
+    // WooCommerce's grouped products show the price and the stock of the ones in them.
+    $w['posts'][32] = new \WP_Post(['ID' => 32, 'post_type' => 'product', 'post_name' => 'shoe-set']);
+    $w['posts'][33] = new \WP_Post(['ID' => 33, 'post_type' => 'product', 'post_name' => 'draft-set', 'post_status' => 'draft']);
+    $w['posts'][1] = new \WP_Post(['ID' => 1, 'post_type' => 'product', 'post_name' => 'laces']);
+    $w['terms'][8] = new \WP_Term(['term_id' => 8, 'taxonomy' => 'product_cat', 'slug' => 'sets']);
+    $w['post_terms'][32] = ['product_cat' => [$w['terms'][8]]];
+    $w['meta'][32]['_children'] = [30, 31];
+    $w['meta'][33]['_children'] = [30];
+    $prod = Rules::forPost($w['posts'][30]);
+    $ok($prod[0] === '/product/red-shoes/*' && in_array('/product/shoe-set/*', $prod, true) && in_array('/product-category/sets/*', $prod, true), 'a product in a grouped product: the group\'s page and its categories too');
+    $ok(! in_array('/product/draft-set/*', $prod, true), '…not a group that is not published');
+    $ok(! in_array('/product/shoe-set/*', Rules::forPost($w['posts'][1]), true), '…nor a group whose list only has that number as a position (i:1;)');
+    $w['meta'][30]['_children'] = [32];
+    $ok(! in_array('/product/red-shoes/*', Rules::forPost($w['posts'][32]), true) && ! in_array('/product/shoe-set/*', Rules::forPost($w['posts'][30]), true), '…two groups that name each other: each its own pages, and it ends');
+    unset($w['posts'][32], $w['posts'][33], $w['posts'][1], $w['terms'][8], $w['post_terms'][32], $w['meta'][30], $w['meta'][32], $w['meta'][33]);
 
     $w['options'] = ['show_on_front' => 'page', 'page_for_posts' => 20];
     $ok(in_array('/about/*', Rules::listings(), true), 'a static front page: the blog page is a listing too');
