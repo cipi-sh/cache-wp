@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**A grouped product kept the old price of the products in it.** WooCommerce's grouped product shows the name, the price and the stock of each of its products, and stayed in the cache when one of them changed. Every change of a product now purges the grouped products it is in too: their page and the archives they are in. Not covered: a product shown as an upsell on another product's page.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
