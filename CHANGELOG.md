@@ -122,7 +122,7 @@
 - **Page cache** is yellow when it is off, as in the notice and in the log: red is for what does not work. **Connection** is green then: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
 - *Check again*, when WordPress itself does not answer, shows an error, and no longer says that Cipi was not reached.
 
-**The log says what came of each purge**, in words: *24 copies purged*, *Not in the cache*, *The page cache was off*, or *Failed:* and why. It repeated Cipi's answer, and the dot was green even when nothing had been purged. Green is now for pages that left the cache, grey for none in it, yellow for a page cache that was off, red for a failure. **Overview** has the same dots, and writes *Failed.* or *Nothing purged.* before the reason: *Nothing purged. By hand: /menu/*. Until now only the colour said it.
+**The log says what came of each purge**, in words: *24 copies purged*, *Not in the cache*, *The page cache was off*, or *Failed:* and why. It repeated Cipi's answer, and the dot was green even when nothing had been purged. Green is now for pages that left the cache, grey for none in it, yellow for a page cache that was off, red for a failure. **Overview** has the same dots, shows all the words on a phone, and writes *Failed.* or *Nothing purged.* before the reason: *Nothing purged. By hand: /menu/*. Until now only the colour said it.
 
 - An address in another alphabet is in letters (`/привет-мир/`), not in codes (`/%d0%bf%d1%80…`). On a multisite, a page of the site is its path, without the address in front. Only what you read changes, not what the log keeps nor what Cipi is sent.
 - The date is in the site's format; the seconds are in its tooltip. The search finds a date too, as the line has it: *january 1*, *8:16*.
@@ -142,7 +142,7 @@
 **Overview answers the first question: is a page cached?** The card was in **Server**, under a table of twelve lines. It is on **Overview** now, beside *Last purges*, which shows eight instead of four, and the page still fits a laptop's screen.
 
 - It starts with a field and a button. The command for a terminal comes with the answer, and the answer scrolls into view.
-- **Purge this page** is in the answer for a cached page, for who still sees an old version of it, and for a copy that has expired.
+- **Purge this page** is in the answer for a cached page, for who still sees an old version of it, and for a copy that has expired. Once purged, the card no longer says *Cached*, but what came of it.
 - A screen reader hears that the check is under way, has the name and the value of each figure together, and is told which field was wrong.
 
 **The commands on the Cipi Cache page, and how they are copied.** A command with something to write at its end, such as `exclude add <path>`, was copied whole, and the shell answered with a syntax error. It is copied up to there now, ready to be completed.

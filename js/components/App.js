@@ -171,7 +171,7 @@ export default function App( { boot } ) {
 	 * Purges every page, or one path.
 	 *
 	 * @param {string} [path] a path, a prefix (/x/*) or a URL of this site
-	 * @return {Promise<{purged: boolean, refused: boolean}>} whether Cipi purged it; whether it is no path of this site
+	 * @return {Promise<{purged: boolean, refused: boolean, row?: Object}>} whether Cipi purged it; whether it is no path of this site; its line of the log
 	 */
 	const purge = ( path ) => {
 		// One purge at a time: the other button waits for its answer.
@@ -211,7 +211,7 @@ export default function App( { boot } ) {
 									},
 								],
 				} );
-				return { purged: res.ok, refused: false };
+				return { purged: res.ok, refused: false, row: res.log[ 0 ] };
 			} )
 			.catch( ( err ) => {
 				failed( err );

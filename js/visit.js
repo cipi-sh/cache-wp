@@ -292,6 +292,48 @@ function silent( answer, state ) {
 	];
 }
 
+/**
+ * The answer on the card once its page was purged. "Cached" is no longer true
+ * then: it says what came of the purge. One that failed changed nothing, and
+ * nor does one for a page that is not the one on the card any more.
+ *
+ * @param {Object|null}                     now    the answer on the card
+ * @param {string}                          page   the page that was purged
+ * @param {{purged: boolean, row?: Object}} result `row`: its line of the log (Admin::logRows())
+ * @return {Object|null} the answer to show; `purged` when it is about the purge
+ */
+export function answerAfterPurge( now, page, { purged, row } ) {
+	if ( ! purged || now?.purge !== page ) {
+		return now;
+	}
+	const { pathname } = new URL( page );
+	const say = ( status, title, why ) => ( {
+		status,
+		title,
+		why,
+		purged: true,
+	} );
+	if ( row?.nothing ) {
+		return say(
+			'info',
+			'Nothing to purge',
+			`${ pathname } was no longer in the cache. The next visitor gets a new copy.`
+		);
+	}
+	if ( row?.tone !== 'success' ) {
+		return say(
+			'info',
+			'Cipi did not say what it purged',
+			`It answered without an error. To see how ${ pathname } stands, check it again.`
+		);
+	}
+	return say(
+		'success',
+		'Purged',
+		`The next visitor of ${ pathname } gets a new copy.`
+	);
+}
+
 // An address as the card names it: the path, on the site it asked.
 function named( address, asked ) {
 	const { origin, pathname, search, href } = new URL( address );

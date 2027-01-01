@@ -15,7 +15,13 @@ import {
 	useState,
 } from '@wordpress/element';
 
-import { addressOf, ask, commandFor, explain } from '../visit';
+import {
+	addressOf,
+	answerAfterPurge,
+	ask,
+	commandFor,
+	explain,
+} from '../visit';
 import CopyCommand from './CopyCommand';
 
 // The path of a URL, as a person types it.
@@ -47,12 +53,18 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 	const count = useRef( 0 );
 	const card = useRef();
 	const box = useRef();
+	const button = useRef();
 	const readable = new URL( home ).origin === window.location.origin;
 
 	// Asked with Enter from the bottom of the window, the answer came below it.
 	useEffect( () => {
 		if ( answer ) {
 			box.current?.scrollIntoView( { block: 'nearest' } );
+		}
+		// Purge this page went away with the answer it was in: to Check, which asks again.
+		const { activeElement, body } = card.current.ownerDocument;
+		if ( answer?.purged && ( ! activeElement || activeElement === body ) ) {
+			button.current.focus();
 		}
 	}, [ answer ] );
 
@@ -97,6 +109,19 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 		} );
 	};
 
+	// The command and its limits are about an answer of nginx, not about a purge.
+	const told = answer && ! answer.purged;
+
+	const purge = () => {
+		if ( purging ) {
+			return;
+		}
+		const page = answer.purge;
+		onPurge( pathOf( page ) ).then( ( result ) =>
+			setAnswer( ( now ) => answerAfterPurge( now, page, result ) )
+		);
+	};
+
 	return (
 		<Card ref={ card } className="cipi-card cipi-check">
 			<CardHeader>
@@ -127,6 +152,7 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 								aria-describedby="cipi-check-help"
 							/>
 							<Button
+								ref={ button }
 								__next40pxDefaultSize
 								type="submit"
 								variant="secondary"
@@ -155,11 +181,16 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 							status={ answer.status }
 							isDismissible={ false }
 							politeness="polite"
+							// What came of a purge is said already, by its message.
 							spokenMessage={ [
-								answer.title,
-								answer.why,
-								answer.moved,
-								answer.todo,
+								...( answer.purged
+									? []
+									: [
+											answer.title,
+											answer.why,
+											answer.moved,
+											answer.todo,
+										] ),
 							]
 								.filter( Boolean )
 								.map( ( text ) =>
@@ -184,10 +215,7 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 									className="cipi-check__purge"
 									isBusy={ purging === 'path' }
 									aria-disabled={ Boolean( purging ) }
-									onClick={ () =>
-										! purging &&
-										onPurge( pathOf( answer.purge ) )
-									}
+									onClick={ purge }
 								>
 									Purge this page
 								</Button>
@@ -207,13 +235,13 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 						</Notice>
 					) }
 				</div>
-				{ readable && answer && asked && (
+				{ readable && told && asked && (
 					<p className="cipi-check__more">
 						The same question from a terminal, with every header of
 						the answer:
 					</p>
 				) }
-				{ asked && ( answer || ! readable ) && (
+				{ asked && ( told || ! readable ) && (
 					<>
 						<CopyCommand command={ commandFor( asked ) } />
 						<p className="cipi-check__limits">

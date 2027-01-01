@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { addressOf, ask, commandFor, explain } from '../js/visit.js';
+import { addressOf, answerAfterPurge, ask, commandFor, explain } from '../js/visit.js';
 
 const HOME = 'https://example.com/';
 const PAGE = 'https://example.com/hello-world/';
@@ -321,6 +321,31 @@ test( 'STALE: an old copy; and once only, a page made again', async () => {
 	assert.equal( it.title, 'Cached' );
 	assert.match( it.why, /had expired/ );
 	assert.equal( it.purge, undefined );
+} );
+
+test( 'after Purge this page the card says what came of it, not "Cached"', async () => {
+	const cached = await said( [ answer( status( 'HIT' ) ) ] );
+	const after = ( row, now = cached, purged = true ) =>
+		answerAfterPurge( now, PAGE, { purged, row } );
+	const done = after( { tone: 'success', nothing: false } );
+	assert.equal( done.title, 'Purged' );
+	assert.match( done.why, /next visitor of \/hello-world\/ gets a new copy/ );
+	assert.equal( done.purge, undefined );
+	assert.ok( done.purged );
+	assert.equal(
+		after( { tone: 'neutral', nothing: true } ).title,
+		'Nothing to purge'
+	);
+	assert.match(
+		after( { tone: 'neutral', nothing: false } ).title,
+		/did not say/
+	);
+	const failed = { tone: 'error', nothing: false };
+	assert.equal( after( failed, cached, false ), cached, 'it failed' );
+	const other = { ...cached, purge: 'https://blog.example.com/other/' };
+	const gone = { tone: 'success', nothing: false };
+	assert.equal( after( gone, other ), other, 'another page is there now' );
+	assert.equal( after( gone, null ), null, 'another one is being asked for' );
 } );
 
 test( 'a redirect: which page answered', async () => {

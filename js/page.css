@@ -1228,6 +1228,21 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 		flex-basis: 100%;
 		max-width: none;
 	}
+
+	/* The last purges: all the words, the dot and the time on their first line. */
+	.cipi-recent__list li {
+		align-items: flex-start;
+		line-height: 20px;
+	}
+
+	.cipi-recent__list .cipi-dot {
+		margin-top: 6px;
+	}
+
+	.cipi-recent__why {
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
 }
 
 /*
