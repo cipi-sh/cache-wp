@@ -11,6 +11,7 @@
  *
  * The lists are filterable: `cipi_cache_post_pages` (for a post),
  * `cipi_cache_term_pages` (for a term), `cipi_cache_pages` (everything, last).
+ * On a multisite, a path added there is this site's; a URL may be of any site.
  * Which post types and taxonomies have pages: `cipi_cache_post_type_public`,
  * `cipi_cache_taxonomy_public`.
  */
@@ -119,7 +120,7 @@ final class Rules
 
         $pages = apply_filters('cipi_cache_post_pages', $pages, $post);
 
-        return self::unique($pages);
+        return self::unique(self::ofThisSite($pages, 'cipi_cache_post_pages'));
     }
 
     /**
@@ -176,7 +177,7 @@ final class Rules
         $pages = array_merge($pages, self::listings(true));
         $pages = apply_filters('cipi_cache_term_pages', $pages, $term);
 
-        return self::unique($pages);
+        return self::unique(self::ofThisSite($pages, 'cipi_cache_term_pages'));
     }
 
     /**
@@ -328,6 +329,37 @@ final class Rules
         }
 
         return $pages;
+    }
+
+    /**
+     * What a filter gave back. On a multisite the plugin's own pages are URLs
+     * (see path()), and so may a filter's be, of any site: they stay as they
+     * are. A bare path (/calendar/*) would be that path on every site: it is
+     * this site's, or left out when it is not under this site's folder.
+     *
+     * @param  array<mixed>  $pages
+     * @return array<mixed>
+     */
+    private static function ofThisSite(array $pages, string $filter): array
+    {
+        if (! is_multisite()) {
+            return $pages;
+        }
+        $out = [];
+        foreach ($pages as $page) {
+            $path = is_string($page) ? Purger::normalize($page) : null;
+            if ($path !== null && $path[0] === '/') {
+                $typed = $page;
+                $page = Api::onThisSite($path);
+                if ($page === null) {
+                    Api::leftOut($typed, "The filter {$filter} added it, and it was left out: add home_url('/…'), or the URL of a page of another site.");
+                    continue;
+                }
+            }
+            $out[] = $page;
+        }
+
+        return $out;
     }
 
     /**

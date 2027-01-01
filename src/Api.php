@@ -151,6 +151,21 @@ final class Api
     }
 
     /**
+     * Says, with WP_DEBUG on, that code named a page of another site and it was
+     * left out. Once in a request for the same page, site and place: an import
+     * can name it at every post.
+     */
+    public static function leftOut(string $typed, string $what, string $function = ''): void
+    {
+        static $said = [];
+        $message = self::notThisSite($typed) . ' ' . $what;
+        if (! isset($said[$function][$message])) {
+            $said[$function][$message] = true;
+            wp_trigger_error($function, $message);
+        }
+    }
+
+    /**
      * Whether Cipi answers, and how it caches the site now.
      *
      * @return array{ok: bool, state: string, text: string, cache: list<array<string, mixed>>, summary: array<string, mixed>}

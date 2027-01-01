@@ -174,8 +174,11 @@ wp cipi-cache purge /hello-world/ '/category/news/*'
 wp cipi-cache purge --post=123          # the pages that post is on
 wp cipi-cache purge --all               # every page of the site
 wp cipi-cache purge --network           # a multisite: every page of every site
+wp cipi-cache purge /x/ --network       # a multisite: that path on every domain
 wp cipi-cache status                    # the app, whether Cipi answers, how the cache is set up, the last purges
 ```
+
+On a multisite the command is on one site: the one `--url=https://shop.example.com` names, the main one without it. The paths and `--all` are that site's; a page of another site is an error, and nothing is purged.
 
 ```
 $ wp cipi-cache status
@@ -195,17 +198,22 @@ Warmed:   after a purge or a deploy, Cipi asks for the pages again in the backgr
 ```php
 cipi_cache_purge(['/landing/', '/events/*']);   // purged with the rest, at the end of the request
 cipi_cache_purge(true);                          // every page (of this site, on a multisite)
+cipi_cache_purge_network(['/landing/']);         // a multisite: that path on every domain (true: every page of every site)
 
 // More pages for a post: a custom listing that shows it
 add_filter('cipi_cache_post_pages', function (array $pages, WP_Post $post) {
     if ($post->post_type === 'event') {
-        $pages[] = '/calendar/*';
+        $pages[] = '/calendar/*';   // in a network in sub-folders: home_url('/calendar/*')
     }
     return $pages;
 }, 10, 2);
 ```
 
+On a multisite, `cipi_cache_purge()` is for the site WordPress is on when it is called — after `switch_to_blog()`, that one ([Multisite](#multisite)). A page of another site is left out; with `WP_DEBUG` on, a notice says which.
+
 Filters: `cipi_cache_post_pages` (`$pages, $post`), `cipi_cache_term_pages` (`$pages, $term`), `cipi_cache_app` (the app's name), `cipi_cache_donotcachepage` (`false`: cache a page even when it defines `DONOTCACHEPAGE`), `cipi_cache_post_type_public` and `cipi_cache_taxonomy_public` (`$public, $name`: whether a post type's or a taxonomy's changes purge its pages; by default, when it is public or publicly queryable — never for WordPress's own blocks, templates and menus).
+
+On a multisite, a path that `cipi_cache_post_pages` or `cipi_cache_term_pages` adds is this site's, like the plugin's own pages. In a network in sub-folders it has to be under the site's folder, as `home_url('/calendar/*')` gives it: one that is not is left out, with the same notice. A whole URL goes as it is, also one of another site.
 
 After Cipi purged, the action `cipi_cache_purged` runs once for each purge, after Cipi answered without an error: at the end of the request, from *Purge every page*, *Purge a path*, the toolbar, the row action in the lists of posts and `wp cipi-cache purge`. Use it to purge a CDN in front of the site, or to load the pages again.
 
@@ -222,7 +230,7 @@ add_action('cipi_cache_purged', function (array $pages, array $result) {
 }, 10, 2);
 ```
 
-`$pages` are the pages as Cipi got them: paths, prefixes ending in `*`, and on a multisite URLs of the site (`https://shop.example.com/x/`, `https://shop.example.com/*` for every page of it). When every page of the app went, `$pages` is `['/*']` and `$result['everything']` is true: on a multisite, that is every site. `$result` is what the log keeps: `everything`, `sites`, `pages`, `reasons`, `output` (what Cipi said). A page ending in `*` is a prefix: your CDN call has to take it as one, or purge without the `*`. On a multisite, a path without a host, given to `cipi_cache_purge()` or `wp cipi-cache purge` or added by a filter, reaches the action as it is: Cipi purged it on every site, and the example sends it to this site's host only. In a network on sub-domains, send it to each site's host if the CDN caches them apart. What wp-admin sends (*Also purge, every time*, *Purge a path*) is always a URL of the site.
+`$pages` are the pages as Cipi got them: paths, prefixes ending in `*`, and on a multisite URLs of the site (`https://shop.example.com/x/`, `https://shop.example.com/*` for every page of it). When every page of the app went, `$pages` is `['/*']` and `$result['everything']` is true: on a multisite, that is every site. `$result` is what the log keeps: `everything`, `sites`, `pages`, `reasons`, `output` (what Cipi said). A page ending in `*` is a prefix: your CDN call has to take it as one, or purge without the `*`. On a multisite, a bare path (from `cipi_cache_purge_network()` or `wp cipi-cache purge <page> --network`) is purged by Cipi on every domain of the network; the example sends it to this site's host only. In a network on sub-domains, send it to each site's host if the CDN caches them apart. What wp-admin sends (*Also purge, every time*, *Purge a path*) is always a URL of the site.
 
 It runs only when Cipi purged everything it was asked. It does not run when there was nothing to purge, or when Cipi could not be asked or answered a call with an error: old pages are then still in its cache, and a CDN would fetch them again from there. Nor for *Check the connection*, `wp cipi-cache status` or Site Health: they purge nothing. Do not call `cipi_cache_purge()` from this action: pages queued here at the end of the request are not sent. With the page cache off on the server it does run: Cipi answers that there is nothing to empty, and a CDN may still hold the pages. If a callback throws, the purge still counts and the log shows what it threw, but the callbacks after it do not run: catch your own errors. Keep tokens out of what you throw: the site's administrators see it. The log is written after the callbacks: give a call to a CDN a short timeout, and do not `exit`.
 
@@ -232,7 +240,9 @@ The sites of a network are one Cipi app, with one cache. Each site's pages are s
 
 The same for **Purge a path**, and for the toolbar's **Purge this page**: a path is this site's (`/hello-world/` is `https://shop.example.com/hello-world/`, `/*` every page of this site), and a URL of another site of the network is refused. In a network in sub-folders, a site's paths are under its folder (`/shop/…`); the main site's are every path, its children's folders too.
 
-Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`.
+And for `cipi_cache_purge()` and `wp cipi-cache purge <page>`: a page of another site is left out by the function and an error in the shell. On a site in a folder, name the page with the folder (`/shop/landing/`), or as `home_url('/landing/')`, which is right on every site.
+
+Every site is purged by what changes them all: an update of WordPress, of a plugin or of a theme, a plugin activated or deactivated for the network, `wp cipi-cache purge --network`, `cipi_cache_purge_network(true)`. With pages, those two purge the pages alone (`--network` with `--all` or `--post`: still every page of every site): a path on every domain of the network (`/landing/`; in a network in sub-folders that is the main site's, and another site's is `/shop/landing/`), or a URL of any site.
 
 Every site's domain has to be a domain or an alias of the same Cipi app. In a network in sub-folders the main site's pages are a prefix of the others' (`https://example.com/*`): its *every page* takes theirs along.
 

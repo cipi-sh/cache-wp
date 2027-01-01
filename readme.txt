@@ -23,7 +23,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 
 A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`).
 
-On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network.
+On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network. A path purged by hand, from code (`cipi_cache_purge()`) or with `wp cipi-cache purge` is that site's too; so is a path that a `cipi_cache_post_pages` or `cipi_cache_term_pages` filter adds. `--network` and `cipi_cache_purge_network()` are for the whole network.
 
 Everything a request changes is sent to Cipi once, at its end. Cipi Cache has its own menu, a page of four tabs: Overview (whether the cache is on, the connection, how full it is, the last purge, a path to purge), Settings, Log (the last purges), and Server (how Cipi caches the site — on or off, how long a page is kept, the size, on disk or in memory, the paths never cached, the site's own cookies and tracking parameters — each with the `cipi cache` command that changes it on the server; whether a page of the site is cached, and if not, why; and what Cipi never caches on any site); the toolbar leads there from every page, with Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
 

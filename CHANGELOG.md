@@ -56,6 +56,19 @@
 - What is changed while the settings are being saved stays, to be saved next. In *Also purge, every time* and in the list of what purges every page, it was lost.
 - On a phone, the message at the bottom (*Settings saved.*) no longer goes past the side of the screen, and the last row of the tables in **Server** and **Log** no longer has a line on the edge of the card.
 
+**Multisite: a path purged from code or with `wp cipi-cache purge` is the current site's.** The sites of a network are one Cipi app with one cache, and `cipi_cache_purge()`, the filters `cipi_cache_post_pages` and `cipi_cache_term_pages` and the command sent a path bare: `/hello-world/` was that path on every domain of the network, and `/*` emptied the cache of every site. `/hello-world/` is now `https://shop.example.com/hello-world/`, and `/*` every page of that site, as in *Purge a path*. In a network in sub-folders a site's paths are under its folder (`/shop/…`), and the main site's `/*` still takes the others along.
+
+- **In code**, the site is the one WordPress is on when `cipi_cache_purge()` is called: after `switch_to_blog()`, that one. A page of another site is left out; with `WP_DEBUG` on, a notice says which.
+- **In the two filters**, a path that is not under the site's folder is left out, with the same notice. A whole URL goes as it did, also one of another site. In a network in sub-folders, `home_url('/calendar/*')` names it with the folder.
+- **In the shell**, it is the site `--url` names, the main one without it. A page of another site is an error, and nothing is purged.
+- **For the network**: `cipi_cache_purge_network()`, new, and `wp cipi-cache purge /hello-world/ --network` purge a path on every domain, or a URL of any site.
+- **What to change on a network.** Code that calls `cipi_cache_purge()` for a path on every site, a URL of another site or, from a site in a folder, a page of the main one: call `cipi_cache_purge_network()`. A script that does the same: add `--network`. A filter that adds a page of another site: add its URL; for a path on every domain, call `cipi_cache_purge_network()` in it.
+- **`--network` with a page purges that page alone** on a multisite. It emptied the cache of every site. A script that wants that: `wp cipi-cache purge --network`, with no page. With `--all` or `--post` it still empties them all.
+
+**`wp cipi-cache purge` checks every page it is given before it purges any**, on a single site too. When one of them was not a page, or `--post` named no post, the command ended with an error and still purged what it had read so far: with `--all` or `--network`, every page. Now nothing is purged.
+
+**`--no-network` and `--no-all` are no longer `--network` and `--all`**, on a single site too: they purged every page. Nothing else changes on a single site.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
