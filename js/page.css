@@ -862,7 +862,8 @@ body:has(> .cipi-unsaved) #wpwrap {
 		outline: 1px solid CanvasText;
 	}
 
-	.cipi-meter span {
+	.cipi-meter span,
+	.cipi-meter.is-warning span {
 		background: CanvasText;
 	}
 
