@@ -353,7 +353,7 @@ npm ci
 npm start                          # builds again on every change
 npm run build                      # js/ → assets/
 npm run lint:js && npm run lint:css
-npm run test:js                    # what the Server tab says of a page it asked for
+npm run test:js                    # what the page says of a page it asked for, and the settings it sends
 ```
 
 `assets/` is committed, built: a Composer install, and the release zip, take it as it is. CI checks that it is what `js/` builds to.

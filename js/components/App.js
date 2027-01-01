@@ -9,6 +9,8 @@ import Notices, { useMessage } from './Notices';
 import Overview from './Overview';
 import Server from './Server';
 import Settings from './Settings';
+import UnsavedBar from './UnsavedBar';
+import useSettings from './useSettings';
 
 const TABS = [
 	{ name: 'overview', title: 'Overview' },
@@ -21,8 +23,10 @@ const TABS = [
  * The Cipi Cache page, one tab at a time: the overview (how things stand, at
  * a glance, and a path to purge), the settings, the log, and the server (how
  * Cipi caches the site, with its commands). The tab is in the address
- * (?tab=), so a reload or a link opens the same one. Check and purge go
- * through cipi-cache/v1 and answer in place.
+ * (?tab=), so a reload or a link opens the same one, and Back goes to the one
+ * before. What is changed in the settings and not saved yet stays whichever tab
+ * is open, with the bar that saves it. Check and purge go through cipi-cache/v1
+ * and answer in place.
  *
  * @param {Object} props
  * @param {Object} props.boot what the page opened with (window.cipiCache)
@@ -31,8 +35,6 @@ export default function App( { boot } ) {
 	const [ tab, setTab ] = useState( boot.tab );
 	// Changed only when the page itself moves to a tab: TabPanel starts again on it.
 	const [ jumps, setJumps ] = useState( 0 );
-	const [ saved, setSaved ] = useState( boot.settings );
-	const [ neverPurged, setNeverPurged ] = useState( boot.neverPurged );
 	const [ log, setLog ] = useState( boot.log );
 	const [ cache, setCache ] = useState( boot.cache );
 	const [ summary, setSummary ] = useState( boot.summary );
@@ -45,7 +47,13 @@ export default function App( { boot } ) {
 	const failed = ( err ) =>
 		say( 'error', err.message || 'The request failed.' );
 
+	// The tab shown now: an answer can come when it is no longer the one it was asked from.
+	const shown = useRef( boot.tab );
+
 	const select = ( name ) => {
+		// Going to another tab is a step to come back from; opening the page on its own is not.
+		const step = name !== shown.current ? 'pushState' : 'replaceState';
+		shown.current = name;
 		setTab( name );
 		// WordPress's menu marks the entry of the tab: ?tab=, none for the overview.
 		document
@@ -55,9 +63,14 @@ export default function App( { boot } ) {
 					( new URL( link.href ).searchParams.get( 'tab' ) ||
 						'overview' ) === name;
 				link.classList.toggle( 'current', current );
+				if ( current ) {
+					link.setAttribute( 'aria-current', 'page' );
+				} else {
+					link.removeAttribute( 'aria-current' );
+				}
 				link.parentElement.classList.toggle( 'current', current );
 			} );
-		window.history.replaceState(
+		window.history[ step ](
 			null,
 			'',
 			name === 'overview'
@@ -71,12 +84,56 @@ export default function App( { boot } ) {
 		setJumps( ( n ) => n + 1 );
 	};
 
+	// Back and Forward: the address has changed already, the page follows it.
+	useEffect( () => {
+		const follow = () => {
+			const name =
+				new URL( window.location.href ).searchParams.get( 'tab' ) ||
+				'overview';
+			// Not for a link inside the page (#…), which comes here too.
+			if (
+				name !== shown.current &&
+				TABS.some( ( one ) => one.name === name )
+			) {
+				shown.current = name;
+				setTab( name );
+				setJumps( ( n ) => n + 1 );
+			}
+		};
+		window.addEventListener( 'popstate', follow );
+		return () => window.removeEventListener( 'popstate', follow );
+	}, [] );
+
 	// After the page moved to a tab, the focus goes to it, as if it had been clicked.
 	useEffect( () => {
 		if ( jumps > 0 ) {
 			tabs.current?.querySelector( '[aria-selected="true"]' )?.focus();
 		}
 	}, [ jumps ] );
+
+	const settings = useSettings(
+		boot,
+		() => shown.current === 'settings',
+		() => goTo( 'settings' )
+	);
+
+	// The bar goes away with the button that was pressed. In Settings the focus
+	// goes back to the setting; in another tab, to the tab, if nothing has it.
+	const wasUnsaved = useRef( false );
+	const { unsaved, byPointer } = settings;
+	useEffect( () => {
+		const doc = tabs.current.ownerDocument;
+		if (
+			wasUnsaved.current &&
+			! unsaved &&
+			( ! doc.activeElement || doc.activeElement === doc.body )
+		) {
+			tabs.current
+				.querySelector( '[aria-selected="true"]' )
+				?.focus( { preventScroll: byPointer.current } );
+		}
+		wasUnsaved.current = unsaved;
+	}, [ unsaved, byPointer ] );
 
 	/**
 	 * Asks Cipi again.
@@ -152,15 +209,7 @@ export default function App( { boot } ) {
 		switch ( name ) {
 			case 'settings':
 				return (
-					<Settings
-						saved={ saved }
-						neverPurged={ neverPurged }
-						groups={ boot.siteWide }
-						onSaved={ ( settings, never ) => {
-							setSaved( settings );
-							setNeverPurged( never );
-						} }
-					/>
+					<Settings settings={ settings } groups={ boot.siteWide } />
 				);
 			case 'log':
 				return <Log rows={ log } />;
@@ -202,6 +251,10 @@ export default function App( { boot } ) {
 			<VisuallyHidden role="status">
 				{ purging && 'Purging…' }
 			</VisuallyHidden>
+			<VisuallyHidden role="status">
+				{ unsaved &&
+					'Unsaved changes. Undo and Save changes are at the end of the page.' }
+			</VisuallyHidden>
 			<TabPanel
 				key={ jumps }
 				className="cipi-tabs"
@@ -216,6 +269,13 @@ export default function App( { boot } ) {
 					</div>
 				) }
 			</TabPanel>
+			{ unsaved && (
+				<UnsavedBar
+					saving={ settings.saving }
+					onUndo={ settings.undo }
+					onSave={ settings.save }
+				/>
+			) }
 		</div>
 	);
 }

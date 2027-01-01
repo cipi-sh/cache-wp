@@ -233,6 +233,11 @@
 	margin-top: 24px;
 }
 
+/* With the focus, a setting stops clear of the toolbar and of the bar. */
+.cipi-settings :is(input, textarea) {
+	scroll-margin-block: 64px 136px;
+}
+
 .cipi-always textarea {
 	font-family: Menlo, Consolas, monaco, monospace;
 }
@@ -263,13 +268,25 @@
 }
 
 .cipi-always-notices li {
-	margin: 4px 0 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	align-items: center;
+	margin: 8px 0 0;
 	overflow-wrap: anywhere;
 }
 
-/* The chip of a line starts where the heading does. */
+/* The chip of a line starts where the heading does, as the reason below. */
 .cipi-always-notices li code {
-	margin-left: 0;
+	margin: 0;
+}
+
+.cipi-always-notices li span {
+	flex-basis: 100%;
+}
+
+.cipi-always-notices li span::first-letter {
+	text-transform: uppercase;
 }
 
 /* What is on every page, one checkbox for each group. */
@@ -337,6 +354,13 @@
 .cipi-unsaved__actions {
 	display: flex;
 	gap: 8px;
+}
+
+/* The colour of the theme is too dark to be seen around a button here. */
+.cipi-unsaved .components-button:focus {
+	outline: 2px solid #fff;
+	outline-offset: 2px;
+	box-shadow: none;
 }
 
 .cipi-unsaved .cipi-unsaved__undo.components-button {

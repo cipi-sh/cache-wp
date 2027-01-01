@@ -125,6 +125,13 @@
 - With nothing purged yet, the page says what to expect.
 - In the REST API, each line of `log` also has `date`, `tone` and `result`. `output` is Cipi's answer, as before. WP-CLI prints what it printed.
 
+**Settings: what you change stays when you look at another tab.** A change not saved yet was lost, without a question, as soon as **Log** or **Overview** was opened. It stays now, and the bar with **Undo** and **Save changes** is on every tab, as is the question before you leave the page.
+
+- **Back** and **Forward** in the browser go from tab to tab. Back left the page.
+- The lines of *Also purge, every time* that are not saved are grouped by reason, five at a time with a button for the rest: thirty lines pasted in one go took 770 pixels, and two screens on a phone. Saved from another tab, a notice leads to them.
+- Shorter words: what the pages a change touches are is under *What to purge*, and *Block themes: templates, styles and navigation* fits on one line. What each setting does has not changed.
+- In a small or enlarged window, the setting that has the focus is no longer under the bar of unsaved changes, and the focus on its two buttons is easy to see. For a screen reader, the menu of WordPress marks the tab that is open, not the one the page opened with.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

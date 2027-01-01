@@ -1,6 +1,12 @@
-import { Notice } from '@wordpress/components';
+import { Button, Notice } from '@wordpress/components';
+import { useState } from '@wordpress/element';
+
+import { byReason } from '../settings';
 
 const FIELD = '“Also purge, every time”';
+
+// As many lines as are read at a glance, of those with one reason.
+const FEW = 5;
 
 const linesOf = ( { length } ) =>
 	`${ length } ${ length === 1 ? 'line' : 'lines' } of ${ FIELD }`;
@@ -14,9 +20,43 @@ export const idleTitle = ( lines ) =>
 	} saved, but never purged on this site`;
 
 export const spoken = ( title, lines ) =>
-	`${ title }. ${ lines
-		.map( ( { line, why } ) => `${ line }: ${ why }.` )
+	`${ title }. ${ byReason( lines )
+		.map( ( { why, lines: all } ) => {
+			const more = all.length - FEW;
+			return `${ all.slice( 0, FEW ).join( ', ' ) }${
+				more > 0 ? ` and ${ more } more` : ''
+			}: ${ why }.`;
+		} )
 		.join( ' ' ) }`;
+
+/**
+ * The lines with one reason, then the reason. Of many, the first: one button
+ * shows the rest and takes them away, so it keeps the focus.
+ *
+ * @param {Object}   props
+ * @param {string}   props.why
+ * @param {string[]} props.lines
+ */
+function Group( { why, lines } ) {
+	const [ all, setAll ] = useState( false );
+	return (
+		<li>
+			{ ( all ? lines : lines.slice( 0, FEW ) ).map( ( line ) => (
+				<code key={ line }>{ line }</code>
+			) ) }
+			{ lines.length > FEW && (
+				<Button
+					variant="link"
+					aria-expanded={ all }
+					onClick={ () => setAll( ! all ) }
+				>
+					{ all ? 'Show fewer' : `Show all ${ lines.length }` }
+				</Button>
+			) }
+			<span>{ why }</span>
+		</li>
+	);
+}
 
 function Lines( { title, lines } ) {
 	return (
@@ -25,10 +65,8 @@ function Lines( { title, lines } ) {
 				<strong>{ title }</strong>
 			</p>
 			<ul>
-				{ lines.map( ( { line, why } ) => (
-					<li key={ line }>
-						<code>{ line }</code> — { why }
-					</li>
+				{ byReason( lines ).map( ( group ) => (
+					<Group key={ group.why } { ...group } />
 				) ) }
 			</ul>
 		</>
