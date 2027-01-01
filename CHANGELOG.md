@@ -122,7 +122,8 @@
 - An address in another alphabet is in letters (`/привет-мир/`), not in codes (`/%d0%bf%d1%80…`). On a multisite, a page of the site is its path, without the address in front. Only what you read changes, not what the log keeps nor what Cipi is sent.
 - The date is in the site's format; the seconds are in its tooltip.
 - On a phone a purge takes 117 pixels instead of 192, nothing goes past the side of the card, and the search is as wide as the card. A screen reader reads each value under its own heading, and hears how many purges a search leaves.
-- With nothing purged yet, the page says what to expect.
+- With nothing purged yet, the page says what to expect, also when *Purge when content changes* is off.
+- The search and *Failed only* stay as they are after a look at another tab.
 - In the REST API, each line of `log` also has `date`, `tone` and `result`. `output` is Cipi's answer, as before. WP-CLI prints what it printed.
 
 **Settings: what you change stays when you look at another tab.** A change not saved yet was lost, without a question, as soon as **Log** or **Overview** was opened. It stays now, and the bar with **Undo** and **Save changes** is on every tab, as is the question before you leave the page.
@@ -148,7 +149,7 @@
 - In the toolbar, **Purge this page** is the second entry and **Purge every page** the last: they were one under the other, and the second asks nothing. **Overview** is in the menu too: with the keyboard, *Cipi Cache* opens the menu and not the page.
 - On a phone, Cipi's mark in the toolbar is in line with the other icons.
 - A screen reader says of which post each **Purge from cache** is.
-- On a multisite, **Purge every page** asks about *every page of this site*, which is what it purges. On a site with others in folders under it, it says that they may go along, with a Cipi that cannot leave them out.
+- On a multisite, **Purge every page** asks about *every page of this site*, which is what it purges. On a site with others in folders under it, it says whether they keep theirs: that depends on the server's Cipi and on `cipi_cache_sites_kept`.
 
 **The Cipi Cache page, in line and easier to read.**
 

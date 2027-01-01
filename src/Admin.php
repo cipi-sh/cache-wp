@@ -206,7 +206,7 @@ final class Admin
             'neverPurged' => Settings::neverPurged($this->settings->alwaysPurge()),
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
-            // Whose pages the Server tab can check. As stored: home_url() is a language's
+            // Whose pages Is a page cached? can check, on the overview. As stored: home_url() is a language's
             // home page (/en/, ?lang=en) with some plugins, and the pages of the others are the site's too.
             'home' => set_url_scheme(rtrim((string) get_option('home'), '/') . '/'),
             'connection' => self::answered($status, $app),
@@ -215,18 +215,30 @@ final class Admin
             'tab' => self::currentTab(),
             'pageUrl' => self::pageUrl(),
             'multisite' => is_multisite(),
-            'sitesUnder' => self::hasSitesUnder(),
+            'sitesUnder' => self::sitesUnder(),
         ] + self::standing($status, $app);
     }
 
     /**
-     * Whether *Purge every page* may take other sites of the network along: those in folders under this one. They
-     * stay with a Cipi that takes exceptions, up to a number, and unless the filter cipi_cache_sites_kept says no.
+     * The other sites in folders under this one, which *Purge every page* leaves out with a Cipi that takes
+     * exceptions (Status::summary()): none (''), 'kept', or only 'some' of them or none at all ('dropped'), for
+     * the filter cipi_cache_sites_kept or for how many one call can name.
      */
-    private static function hasSitesUnder(): bool
+    private static function sitesUnder(): string
     {
-        return is_multisite() && (has_filter('cipi_cache_sites_kept')
-            || Rules::sitesUnder(Rules::path(home_url('/')) . '*', get_current_blog_id(), Purger::MAX_PER_CALL - 1) !== []);
+        $scope = is_multisite() ? Rules::path(home_url('/')) . '*' : '';
+        // One more than a call can name: with that many, not all of them are kept.
+        $all = Rules::allUnder($scope, get_current_blog_id(), Purger::MAX_PER_CALL);
+        if ($all === []) {
+            return '';
+        }
+        $kept = Rules::sitesUnder($scope, get_current_blog_id(), Purger::MAX_PER_CALL - 1);
+
+        return match (count($kept)) {
+            0 => 'dropped',
+            count($all) => 'kept',
+            default => 'some',
+        };
     }
 
     /**

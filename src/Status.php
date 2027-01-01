@@ -260,8 +260,9 @@ final class Status
      * `state`: on, off, suspended, inactive (nginx not caching), unsupported,
      * unknown (Cipi did not say). `used` and `max` are bytes, 0 when not known.
      * `canGrow`: Cipi takes a larger size than this one (not at 100g already).
+     * `takesExceptions`: it can leave other sites of a network out of a purge.
      *
-     * @return array{state: string, ttl: string, used: int, max: int, pages: int, nearlyFull: bool, canGrow: bool}
+     * @return array{state: string, ttl: string, used: int, max: int, pages: int, nearlyFull: bool, canGrow: bool, takesExceptions: bool}
      */
     public function summary(): array
     {
@@ -283,6 +284,7 @@ final class Status
             'pages' => (int) ($d['files'] ?? 0),
             'nearlyFull' => $this->state === self::OK && self::nearlyFull($d),
             'canGrow' => self::larger($d['size'] ?? '') !== '',
+            'takesExceptions' => ! empty($d['purge_except']),
         ];
     }
 
@@ -419,6 +421,8 @@ final class Status
             'files' => $count('files'),
             'bytes' => $count('bytes'),
             'cipi' => $text('cipi', '/^[0-9]+(\.[0-9]+){1,3}$/'),
+            // Not there: a Cipi that does not take --except= when it purges.
+            'purge_except' => ($json['purge_except'] ?? null) === true,
         ];
     }
 }

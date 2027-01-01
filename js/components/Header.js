@@ -6,20 +6,27 @@ import Logo from './Logo';
 /**
  * Which pages go, in the words of the question. On a multisite, those of this
  * site; the sites in folders under it stay only with a Cipi that can leave
- * them out, and this page does not know which one the server has.
+ * them out.
  *
- * @param {Object}  boot
- * @param {boolean} boot.multisite
- * @param {boolean} boot.sitesUnder
+ * @param {Object}                     boot
+ * @param {boolean}                    boot.multisite
+ * @param {''|'kept'|'some'|'dropped'} boot.sitesUnder Admin::sitesUnder()
+ * @param {boolean}                    takesExceptions Status::summary()
  * @return {string} a sentence or two
  */
-function whatGoes( { multisite, sitesUnder } ) {
+function whatGoes( { multisite, sitesUnder }, takesExceptions ) {
 	if ( ! multisite ) {
 		return 'Every page leaves the cache.';
 	}
-	return sitesUnder
-		? 'Every page of this site leaves the cache. The sites in folders under it may lose theirs too: only a recent Cipi leaves them out.'
-		: 'Every page of this site leaves the cache. The other sites of the network keep theirs.';
+	if ( ! sitesUnder ) {
+		return 'Every page of this site leaves the cache. The other sites of the network keep theirs.';
+	}
+	if ( ! takesExceptions || sitesUnder === 'dropped' ) {
+		return 'Every page of this site leaves the cache. The sites in folders under it lose theirs too.';
+	}
+	return sitesUnder === 'some'
+		? 'Every page of this site leaves the cache. Some of the sites in folders under it lose theirs too.'
+		: 'Every page of this site leaves the cache. The sites in folders under it keep theirs.';
 }
 
 /**
@@ -28,21 +35,27 @@ function whatGoes( { multisite, sitesUnder } ) {
  * While it purges, the button is aria-disabled: a disabled one loses the focus.
  *
  * @param {Object}     props
- * @param {string}     props.version
- * @param {boolean}    props.purging  every page is being purged
- * @param {boolean}    props.canPurge nothing is being purged
+ * @param {Object}     props.boot            what the page opened with
+ * @param {boolean}    props.takesExceptions Cipi can leave other sites out of a purge
+ * @param {boolean}    props.purging         every page is being purged
+ * @param {boolean}    props.canPurge        nothing is being purged
  * @param {() => void} props.onPurge
  */
-export default function Header( { version, purging, canPurge, onPurge } ) {
+export default function Header( {
+	boot,
+	takesExceptions,
+	purging,
+	canPurge,
+	onPurge,
+} ) {
 	const [ asking, setAsking ] = useState( false );
-	const boot = window.cipiCache;
 
 	return (
 		<div className="cipi-header">
 			<div className="cipi-header__title">
 				<Logo />
 				<h2>Cipi Cache</h2>
-				<span className="cipi-header__version">{ version }</span>
+				<span className="cipi-header__version">{ boot.version }</span>
 			</div>
 			<div className="cipi-header__actions">
 				<Button
@@ -66,9 +79,10 @@ export default function Header( { version, purging, canPurge, onPurge } ) {
 					onRequestClose={ () => setAsking( false ) }
 				>
 					<p className="cipi-modal__text" lang="en">
-						{ whatGoes( boot ) } Visitors get each one again as soon
-						as WordPress makes it, so for a few minutes the site is
-						slower. To refresh one page, purge its path instead.
+						{ whatGoes( boot, takesExceptions ) } Visitors get each
+						one again as soon as WordPress makes it, so for a few
+						minutes the site is slower. To refresh one page, purge
+						its path instead.
 					</p>
 					<Flex justify="flex-end" gap={ 2 } lang="en">
 						<Button

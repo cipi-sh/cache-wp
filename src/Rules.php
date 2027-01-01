@@ -561,6 +561,23 @@ final class Rules
      */
     public static function sitesUnder(string $scope, int $site, int $max): array
     {
+        $under = self::allUnder($scope, $site, $max);
+        if ($under === []) {
+            return [];
+        }
+        $kept = apply_filters('cipi_cache_sites_kept', $under, $scope);
+
+        // Only a site of the list can be kept, and an answer that is not a list keeps none: better purged than stale.
+        return is_array($kept) ? array_values(array_intersect($under, array_filter($kept, 'is_string'))) : [];
+    }
+
+    /**
+     * The same, before the filter.
+     *
+     * @return list<string>
+     */
+    public static function allUnder(string $scope, int $site, int $max): array
+    {
         if (! preg_match('#^(https?://)([^/]+)(/.*)\*$#', $scope, $m)) {
             return [];
         }
@@ -585,11 +602,7 @@ final class Rules
             }
         }
 
-        $under = array_slice(array_values(array_unique($under)), 0, $max);
-        $kept = apply_filters('cipi_cache_sites_kept', $under, $scope);
-
-        // Only a site of the list can be kept, and an answer that is not a list keeps none: better purged than stale.
-        return is_array($kept) ? array_values(array_intersect($under, array_filter($kept, 'is_string'))) : [];
+        return array_slice(array_values(array_unique($under)), 0, $max);
     }
 
     /**

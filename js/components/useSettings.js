@@ -118,6 +118,8 @@ export default function useSettings( boot, isOpen, open ) {
 			setFields( ( now ) => ( { ...now, ...changed } ) ),
 		saving,
 		unsaved,
+		// As saved, which is what WordPress goes by: not what is typed.
+		enabled: saved.enabled,
 		undo,
 		save,
 		notSaved,

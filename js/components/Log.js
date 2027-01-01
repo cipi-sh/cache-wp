@@ -6,27 +6,44 @@ import {
 	ToggleControl,
 	VisuallyHidden,
 } from '@wordpress/components';
-import { useState } from '@wordpress/element';
 
-export const NOTHING_YET =
-	'Nothing purged yet. Publish or edit something, and its pages show up here.';
+/**
+ * With no purge in the log.
+ *
+ * @param {boolean} enabled Purge when content changes is on
+ * @return {string} what to expect
+ */
+export const nothingYet = ( enabled ) =>
+	enabled
+		? 'Nothing purged yet. Publish or edit something, and its pages show up here.'
+		: 'Nothing purged yet. “Purge when content changes” is off in Settings.';
 
 /**
  * The last purges, put into words by the server: when, what came of it, why,
  * and which pages. A search over them, and the failed ones alone. On a phone
  * each row reads as a list (see page.css).
  *
- * @param {Object}   props
- * @param {Object[]} props.rows
+ * @param {Object}                 props
+ * @param {Object[]}               props.rows
+ * @param {boolean}                props.enabled      Purge when content changes is on
+ * @param {string}                 props.search
+ * @param {(text: string) => void} props.onSearch
+ * @param {boolean}                props.onlyFailed
+ * @param {(on: boolean) => void}  props.onOnlyFailed
  */
-export default function Log( { rows } ) {
+export default function Log( {
+	rows,
+	enabled,
+	search,
+	onSearch,
+	onlyFailed,
+	onOnlyFailed,
+} ) {
 	const when = 'When';
 	const result = 'Result';
 	const why = 'Why';
 	// What Cipi was asked for: whether it was in the cache is in the result.
 	const pages = 'Pages';
-	const [ search, setSearch ] = useState( '' );
-	const [ onlyFailed, setOnlyFailed ] = useState( false );
 	const needle = search.trim().toLowerCase();
 	const shown = rows.filter(
 		( row ) =>
@@ -53,13 +70,13 @@ export default function Log( { rows } ) {
 						label="Search the log"
 						placeholder="A page, a reason…"
 						value={ search }
-						onChange={ setSearch }
+						onChange={ onSearch }
 					/>
 					<ToggleControl
 						__nextHasNoMarginBottom
 						label={ `Failed only (${ failures })` }
 						checked={ onlyFailed }
-						onChange={ setOnlyFailed }
+						onChange={ onOnlyFailed }
 						disabled={ failures === 0 && ! onlyFailed }
 					/>
 					<VisuallyHidden role="status">
@@ -72,7 +89,7 @@ export default function Log( { rows } ) {
 				<CardBody>
 					<p className="cipi-empty">
 						{ rows.length === 0
-							? NOTHING_YET
+							? nothingYet( enabled )
 							: 'No purge matches.' }
 					</p>
 				</CardBody>

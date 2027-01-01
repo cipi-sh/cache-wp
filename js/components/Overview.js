@@ -12,7 +12,7 @@ import { useState } from '@wordpress/element';
 import CheckPage from './CheckPage';
 import CopyCommand from './CopyCommand';
 import { ago, bytes, copies } from './format';
-import { NOTHING_YET } from './Log';
+import { nothingYet } from './Log';
 import PurgePath from './PurgePath';
 
 /**
@@ -69,6 +69,12 @@ function Why( { row } ) {
 		</>
 	);
 }
+
+// No purge yet, by Purge when content changes.
+const NEVER = {
+	on: 'It starts with the next change',
+	off: '“Purge when content changes” is off in Settings',
+};
 
 const CACHE = {
 	on: [ 'success', 'On' ],
@@ -127,6 +133,7 @@ function Look( { row } ) {
  * @param {boolean}                           props.checking
  * @param {() => Promise<boolean>}            props.onCheck    whether there was an answer
  * @param {Object[]}                          props.log
+ * @param {boolean}                           props.enabled    Purge when content changes is on
  * @param {Object[]}                          props.cache      Status::rows()
  * @param {string|null}                       props.purging
  * @param {(path: string) => Promise<Object>} props.onPurge
@@ -139,6 +146,7 @@ export default function Overview( {
 	checking,
 	onCheck,
 	log,
+	enabled,
 	cache,
 	purging,
 	onPurge,
@@ -274,7 +282,7 @@ export default function Overview( {
 							last ? (
 								<Why row={ last } />
 							) : (
-								'It starts with the next change'
+								NEVER[ enabled ? 'on' : 'off' ]
 							)
 						}
 						long
@@ -356,7 +364,9 @@ export default function Overview( {
 					</CardHeader>
 					{ log.length === 0 ? (
 						<CardBody>
-							<p className="cipi-empty">{ NOTHING_YET }</p>
+							<p className="cipi-empty">
+								{ nothingYet( enabled ) }
+							</p>
 						</CardBody>
 					) : (
 						<ul className="cipi-recent__list">

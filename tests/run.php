@@ -311,7 +311,6 @@ namespace {
     function wp_add_inline_style(string $handle, string $css): bool { $GLOBALS['wp']['css'] = ($GLOBALS['wp']['css'] ?? '') . $css; return true; }
     function wp_add_inline_script(string $handle, string $js): bool { $GLOBALS['wp']['js'][$handle] = $js; return ! ($GLOBALS['wp']['no_script'] ?? false); }
     function wp_json_encode($value, int $flags = 0) { return json_encode($value, $flags); }
-    function has_filter(string $hook): bool { return ! empty($GLOBALS['wp']['filters'][$hook]); }
     function wp_get_referer() { return false; }
     // As wp-admin gives it: escaped, or in words when there is none.
     function _draft_or_post_title($post): string { return $post->post_title === '' ? '(no title)' : esc_html($post->post_title); }
@@ -2079,7 +2078,7 @@ namespace Cipi\Cache\Tests {
 
     $st = $cipi(0, $answer)->status();
     $ok($asked === [['sudo', '-n', '/usr/local/bin/cipi-cache-clear', 'blog', '--status']], 'one call: sudo -n cipi-cache-clear <app> --status, and nothing else');
-    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'warm' => null, 'exclude' => ['/cart*', '/feed'], 'cookies' => null, 'params' => null, 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1'], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
+    $ok($st->state() === Status::OK && $st->data() === ['enabled' => true, 'active' => true, 'supported' => true, 'suspended' => false, 'ttl' => '10m', 'size' => '256m', 'storage' => 'disk', 'in_memory' => false, 'clear_on_deploy' => true, 'warm' => null, 'exclude' => ['/cart*', '/feed'], 'cookies' => null, 'params' => null, 'files' => 412, 'bytes' => 9175040, 'cipi' => '5.20.1', 'purge_except' => false], 'the answer of Cipi is read: on, the time, the size, on disk, its paths, the pages it holds');
     $rows = $st->rows('blog');
     $ok(array_column($rows, 'label') === ['Page cache', 'A page is kept', 'Size', 'Where', 'It holds', 'After a deploy', 'Never cached', 'Cipi'], 'shown: on or off, the time, the size, where, what it holds, after a deploy, what is never cached, Cipi');
     $ok(array_column($rows, 'key') === ['cache', 'ttl', 'size', 'where', 'holds', 'deploy', 'exclude', 'cipi'], '…each line with a key that does not change with its words');
@@ -2161,6 +2160,11 @@ namespace Cipi\Cache\Tests {
     $ok(array_column($st->rows('blog'), 'label') === ['Page cache', 'Where', 'It holds', 'After a deploy', 'Never cached'], '…and so is its line');
     $st = $cipi(0, "sudo: unable to resolve host box\n{$answer}")->status();
     $ok($st->state() === Status::OK && $st->data()['files'] === 412, 'a warning of sudo next to the answer does not hide it');
+    $json = '{"enabled":true,"active":true,"size":"256m","cipi":"9.9.9"%s}';
+    $plain = Status::fromAnswer(0, sprintf($json, ''));
+    $takes = Status::fromAnswer(0, sprintf($json, ',"purge_except":true'));
+    $ok($takes->summary()['takesExceptions'] === true && $plain->summary()['takesExceptions'] === false && Status::fromAnswer(0, sprintf($json, ',"purge_except":"yes"'))->summary()['takesExceptions'] === false && Status::fromAnswer(1, '')->summary()['takesExceptions'] === false, 'whether Cipi can leave other sites out of a purge, for the question before it');
+    $ok($takes->rows('blog') === $plain->rows('blog') && $takes->line() === $plain->line(), '…no other line changes: the table, WP-CLI, Site Health');
 
     // A Cipi from before --status: a page it does not know, or nothing to empty.
     $st = $cipi(2, "cipi-cache-clear: not a page of 'blog': --status")->status();
@@ -2883,15 +2887,26 @@ namespace Cipi\Cache\Tests {
     $w['blog_id'] = 1;
     $w['home'] = 'https://blog.example.com';
     $asks = fn (): array => array_intersect_key((new Admin(new Purger('blog', $runner), $settings))->boot(), ['multisite' => 1, 'sitesUnder' => 1]);
-    $ok($asks() === ['multisite' => true, 'sitesUnder' => true], 'the question before Purge every page, on the main site of a network in sub-folders: others can go along');
+    $ok($asks() === ['multisite' => true, 'sitesUnder' => 'kept'], 'the question before Purge every page, on the main site of a network in sub-folders: the others stay, where Cipi can leave them out');
     $w['filters']['cipi_cache_sites_kept'] = [fn (): array => []];
-    $ok($asks()['sitesUnder'] === true, '…also where a filter has them all go');
+    $ok($asks()['sitesUnder'] === 'dropped', '…where a filter has them all go: none stays');
+    $w['sites'][] = (object) ['blog_id' => 3, 'domain' => 'blog.example.com', 'path' => '/three/', 'archived' => 0, 'deleted' => 0, 'spam' => 0];
+    $w['filters']['cipi_cache_sites_kept'] = [fn (array $sites): array => array_slice($sites, 1)];
+    $ok($asks()['sitesUnder'] === 'some', '…where it has one of them go: some stay');
+    array_pop($w['sites']);
     unset($w['filters']['cipi_cache_sites_kept']);
     $w['blog_id'] = 2;
     $w['home'] = 'https://blog.example.com/two';
-    $ok($asks() === ['multisite' => true, 'sitesUnder' => false], '…on a site in a folder: the others keep their pages');
+    $ok($asks() === ['multisite' => true, 'sitesUnder' => ''], '…on a site in a folder: the others keep their pages');
     $w['multisite'] = false;
-    $ok($asks() === ['multisite' => false, 'sitesUnder' => false], '…on a single site: as before');
+    $ok($asks() === ['multisite' => false, 'sitesUnder' => ''], '…on a single site: as before');
+    $w['multisite'] = true;
+    $w['home'] = 'https://blog.example.com';
+    $w['blog_id'] = 1;
+    $w['sites'] = array_map(fn (int $id): object => (object) ['blog_id' => $id, 'domain' => 'blog.example.com', 'path' => "/s{$id}/", 'archived' => 0, 'deleted' => 0, 'spam' => 0], range(2, 501));
+    $ok($asks()['sitesUnder'] === 'some', '…500 sites under it, one more than a call can name: not all of them stay');
+    array_pop($w['sites']);
+    $ok($asks()['sitesUnder'] === 'kept', '…499: they do');
     $w['multisite'] = true;
     $w['home'] = 'https://blog.example.com';
     $w['blog_id'] = 1;

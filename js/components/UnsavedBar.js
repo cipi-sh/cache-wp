@@ -6,7 +6,8 @@ import { createPortal, useEffect } from '@wordpress/element';
  * and the two ways out. While it is there, leaving the page asks first.
  * While it saves, the buttons are aria-disabled, not disabled: a disabled one
  * loses the focus, and the next Tab starts from the top of the page. What they
- * call does nothing then.
+ * call does nothing then. It is out of the page's own element, whose language
+ * it does not take: it says its own.
  *
  * @param {Object}                      props
  * @param {boolean}                     props.saving
@@ -27,6 +28,7 @@ export default function UnsavedBar( { saving, onUndo, onSave } ) {
 	return createPortal(
 		<div
 			className="cipi-unsaved"
+			lang="en"
 			role="region"
 			aria-label={ 'Unsaved changes' }
 		>

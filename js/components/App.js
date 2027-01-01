@@ -42,6 +42,9 @@ export default function App( { boot } ) {
 	const [ checking, setChecking ] = useState( false );
 	// What is being purged: 'all', 'path', or nothing.
 	const [ purging, setPurging ] = useState( null );
+	// What the log is searched for: it stays after a look at another tab.
+	const [ search, setSearch ] = useState( '' );
+	const [ onlyFailed, setOnlyFailed ] = useState( false );
 	const tabs = useRef();
 	const { say, clear } = useMessage();
 	const failed = ( err ) =>
@@ -192,7 +195,12 @@ export default function App( { boot } ) {
 							: [
 									{
 										label: 'See the log',
-										onClick: () => goTo( 'log' ),
+										onClick: () => {
+											// An old search could hide the purge this is about.
+											setSearch( '' );
+											setOnlyFailed( false );
+											goTo( 'log' );
+										},
 									},
 								],
 				} );
@@ -212,7 +220,16 @@ export default function App( { boot } ) {
 					<Settings settings={ settings } groups={ boot.siteWide } />
 				);
 			case 'log':
-				return <Log rows={ log } />;
+				return (
+					<Log
+						rows={ log }
+						enabled={ settings.enabled }
+						search={ search }
+						onSearch={ setSearch }
+						onlyFailed={ onlyFailed }
+						onOnlyFailed={ setOnlyFailed }
+					/>
+				);
 			case 'server':
 				return <Server boot={ boot } rows={ cache } />;
 			default:
@@ -224,6 +241,7 @@ export default function App( { boot } ) {
 						checking={ checking }
 						onCheck={ check }
 						log={ log }
+						enabled={ settings.enabled }
 						cache={ cache }
 						purging={ purging }
 						onPurge={ purge }
@@ -236,7 +254,8 @@ export default function App( { boot } ) {
 	return (
 		<div className="cipi-app" ref={ tabs }>
 			<Header
-				version={ boot.version }
+				boot={ boot }
+				takesExceptions={ summary.takesExceptions }
 				purging={ purging === 'all' }
 				canPurge={ ! purging }
 				onPurge={ () => purge() }
