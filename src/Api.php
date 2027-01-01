@@ -109,7 +109,11 @@ final class Api
         // As the notices of wp-admin: the page cache off is not an error, and nothing was purged.
         $tone = $result['ok'] ? (Purger::found($result['output'])['off'] ? 'warning' : 'success') : 'error';
 
-        return ['ok' => $result['ok'], 'tone' => $tone, 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings), 'connection' => Admin::answered($status, $this->purger->app())] + Admin::standing($status, $this->purger->app());
+        // A URL Cipi refused for its domain: only Cipi knows the aliases of the app, so it was asked.
+        $host = $result['ok'] ? '' : Admin::foreignHost($result['output']);
+        $text = $host !== '' ? "Not a page of this site: {$result['pages'][0]}. Its pages are under " . home_url('/') . ", and {$host} is not a domain of the app." : Admin::purged($result);
+
+        return ['ok' => $result['ok'], 'tone' => $tone, 'text' => $text, 'log' => Admin::logRows($this->settings), 'connection' => Admin::answered($status, $this->purger->app())] + Admin::standing($status, $this->purger->app());
     }
 
     /**

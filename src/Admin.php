@@ -529,6 +529,20 @@ final class Admin
     }
 
     /**
+     * The domain of a URL that Cipi refused because the app does not have it, neither as its own nor as an alias;
+     * '' for any other answer. Cipi says only "not a page of": of a path, or of a URL on the site's own domain, that
+     * is something else, and its words stay.
+     */
+    public static function foreignHost(string $output): string
+    {
+        if (! preg_match("#^cipi-cache-clear: not a page of '[^']*': https?://([^/:\s]+)\S*$#D", self::besides($output), $url)) {
+            return '';
+        }
+
+        return $url[1] === strtolower((string) parse_url(home_url('/'), PHP_URL_HOST)) ? '' : $url[1];
+    }
+
+    /**
      * What a purge in the log came to, in a few words, and the colour of its dot. Green is for copies that left
      * the cache: with none in it, or the page cache off, nothing was purged, and that is not an error.
      *
@@ -544,6 +558,9 @@ final class Admin
         ['off' => $off, 'files' => $files] = Purger::found($output);
         $rest = self::besides($output);
         if (! $row['ok']) {
+            $host = self::foreignHost($output);
+            $rest = $host !== '' ? "{$host} is not a domain of the app" : $rest;
+
             // A failure logged before the plugin had words for one with no answer.
             return ['tone' => 'error', 'result' => ($files !== null ? 'only some of the pages were purged. ' : '') . ($rest ?: Purger::NO_ANSWER), 'nothing' => false];
         }

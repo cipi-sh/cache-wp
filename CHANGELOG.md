@@ -123,6 +123,8 @@
 - **Page cache** is yellow when it is off, as in the notice and in the log: red is for what does not work. **Connection** is green then: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
 - *Check again*, when WordPress itself does not answer, shows an error, and no longer says that Cipi was not reached.
 
+**Purge a path: the URL of another site, in clear words.** On a single site it showed Cipi's own error, *cipi-cache-clear: not a page of 'blog'*. It says now that it is not a page of this site, where the site's pages are, and which domain the app does not have; the log says the last too. Cipi is asked as before, because only Cipi knows the aliases of the app: a URL on one of them is purged.
+
 **The log says what came of each purge**, in words: *24 copies purged*, *Not in the cache*, *The page cache was off*, or *Failed:* and why. It repeated Cipi's answer, and the dot was green even when nothing had been purged. Green is now for pages that left the cache, grey for none in it, yellow for a page cache that was off, red for a failure. **Overview** has the same dots, shows all the words on a phone, and writes *Failed.* or *Nothing purged.* before the reason: *Nothing purged. By hand: /menu/*. Until now only the colour said it.
 
 - An address in another alphabet is in letters (`/привет-мир/`), not in codes (`/%d0%bf%d1%80…`). On a multisite, a page of the site is its path, without the address in front. Only what you read changes, not what the log keeps nor what Cipi is sent.

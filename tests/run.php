@@ -2692,6 +2692,27 @@ namespace Cipi\Cache\Tests {
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => 'https://blog.example.com/hello-world/']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/hello-world/'], 'a URL of the site: that host, as Cipi takes it');
+    // The app has an alias: only Cipi knows it, and refuses the other domains.
+    $hosts = new Purger('blog', function (array $argv) use (&$ran): array {
+        $ran[] = $argv;
+        $page = $argv[4] ?? '';
+        if (preg_match('#^https?://([^/:]+)#', $page, $url) && ! in_array($url[1], ['blog.example.com', 'alias.example.org'], true)) {
+            return [2, "cipi-cache-clear: not a page of 'blog': {$page}\n"];
+        }
+
+        return [0, "Page cache of 'blog': 1 file(s) purged for 1 page(s)"];
+    });
+    $byHost = new Api($hosts, $settings);
+    $ran = [];
+    $r = $byHost->purge(new \WP_REST_Request(['path' => 'https://alias.example.org/x/']));
+    $ok($r['ok'] && array_slice($ran[0], 4) === ['https://alias.example.org/x/'] && $r['text'] === '1 page purged from the cache.', 'a URL on an alias of the app: Cipi is asked, and purges it');
+    $r = $byHost->purge(new \WP_REST_Request(['path' => 'https://shop.example.com/x/?a=1']));
+    $ok(! $r['ok'] && $r['tone'] === 'error' && $r['text'] === 'Not a page of this site: https://shop.example.com/x/. Its pages are under https://blog.example.com/, and shop.example.com is not a domain of the app.', '…on a domain that Cipi says the app does not have: it says so, and where the pages are');
+    $ok(! $r['log'][0]['ok'] && $r['log'][0]['result'] === 'shop.example.com is not a domain of the app' && $r['log'][0]['output'] === "cipi-cache-clear: not a page of 'blog': https://shop.example.com/x/" && $settings->log()[0]['output'] === $r['log'][0]['output'], '…in the log too, which keeps what Cipi answered');
+    foreach (['sudo: a password is required', "cipi-cache-clear: not a page of 'blog': /x/", "cipi-cache-clear: not a page of 'blog': https://blog.example.com/x/", "cipi-cache-clear: could not purge the pages of 'blog'", "cipi-cache-clear: not a page of 'blog': https://shop.example.com/x/\nsudo: a password is required"] as $said) {
+        $r = (new Api(new Purger('blog', static fn (array $argv): array => [2, $said]), $settings))->purge(new \WP_REST_Request(['path' => 'https://blog.example.com/x/']));
+        $ok($r['text'] === "The cache could not be purged: {$said}" && $r['log'][0]['result'] === $said, '…any other failure, in the words of the server: ' . json_encode($said));
+    }
     $ran = [];
     $before = count($settings->log());
     $r = $api->purge(new \WP_REST_Request(['path' => 'hello world']));
