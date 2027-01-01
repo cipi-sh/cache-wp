@@ -87,6 +87,8 @@
 
 **WP-CLI run as root said *Success* and purged nothing.** The app is the user PHP runs as, and `wp cipi-cache purge --all --allow-root` asked Cipi for an app called `root`: its cache is off, Cipi answered, and that was taken for a purge. Posts saved that way purged nothing either. As root, the app is now the user WordPress's folder belongs to. When that is root as well, the command fails and says what to do: run it as the app's user, or define `CIPI_CACHE_APP`. A user that cannot be an app (`www-data`) gets that advice too.
 
+**A comment visitors never saw no longer purges its post.** One that is spam or waiting for moderation purged its post and the comments feed when it was edited, trashed or deleted: emptying the spam folder purged every post in it. So did the block editor's notes, which WordPress keeps out of the site. They purge nothing now, the pages of *Also purge, every time* included. An approved comment that is edited, trashed, marked as spam or deleted purges its post as before. So does a comment deleted for good that has approved replies: they were hidden with it in the trash or in the spam, and WordPress puts them back on the page.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

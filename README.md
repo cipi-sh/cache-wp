@@ -39,6 +39,7 @@ Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-
 | A menu, widgets, the theme, the Customizer, additional CSS, block templates or global styles (saved, reset or deleted), the site's title, tagline, logo, language, permalinks or reading settings, an update of WordPress, a plugin, a theme or translations, a plugin activated or deactivated | Every page — they are on every page (each group can be turned off in the [settings](#settings)) |
 | Elementor clearing its CSS files: *Clear Files & Data* in its Tools, its Site Settings (each save, and each autosave while they are being edited), its global variables, its global classes when they are published, a setting of how it prints CSS, `wp elementor flush-css` | Every page — they link the files it deleted (in the group of the templates and global styles, in the [settings](#settings)) |
 | A draft, a revision, an autosave, a new name for a synced pattern, a pattern that is not synced (WordPress copies it where it is inserted), a type with no pages on the site (neither public nor publicly queryable: WooCommerce's orders, coupons and variations) | Nothing |
+| A comment that is spam or waiting for moderation: written, edited, trashed, deleted (with approved replies, deleted for good: the post and the comments feed, for the replies are on the page again). A note of the block editor | Nothing |
 
 Every change of a request is gathered and sent to Cipi **once, at its end**: saving a post with ten categories is one call.
 
