@@ -65,7 +65,7 @@ final class Status
             return new self(self::OLDER, ['enabled' => false], $output);
         }
 
-        return new self(self::FAILED, [], $output !== '' ? $output : "exit code {$code}");
+        return new self(self::FAILED, [], $output !== '' ? $output : ($code === 0 ? 'the server said nothing' : Purger::NO_ANSWER));
     }
 
     public function state(): string

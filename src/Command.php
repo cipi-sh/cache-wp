@@ -67,12 +67,12 @@ final class Command
         $result = $this->purger->flush();
         $this->settings->record($result);
         if (! $result['ok']) {
-            \WP_CLI::error($result['output']);
+            \WP_CLI::error(Admin::purged($result));
         }
         foreach ($result['everything'] ? [] : $pages as $p) {
             \WP_CLI::line("  {$p}");
         }
-        \WP_CLI::success($result['output'] !== '' ? $result['output'] : 'Purged');
+        \WP_CLI::success($result['output'] !== '' ? $result['output'] : Admin::purged($result));
     }
 
     /**
@@ -103,7 +103,7 @@ final class Command
             }
         }
         foreach (array_slice($this->settings->log(), 0, 5) as $row) {
-            \WP_CLI::line(sprintf('  %s  %s  %s', wp_date('Y-m-d H:i', (int) $row['time']), $row['everything'] ? 'every page' : $row['count'] . ' page(s)', Reason::labels((array) $row['reasons'])));
+            \WP_CLI::line(sprintf('  %s  %s  %s%s', wp_date('Y-m-d H:i', (int) $row['time']), $row['everything'] ? 'every page' : $row['count'] . ' page(s)', Reason::labels((array) $row['reasons']), $row['ok'] ? '' : ' (failed)'));
         }
     }
 }

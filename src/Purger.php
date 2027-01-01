@@ -32,6 +32,9 @@ final class Purger
     /** Past this, one clear of everything is cheaper and as correct. */
     public const CLEAR_ABOVE = 1500;
 
+    /** What stands for Cipi's answer when the command failed and printed nothing. */
+    public const NO_ANSWER = 'the command failed, and the server said nothing';
+
     /** @var array<string, true> */
     private array $pages = [];
 
@@ -247,7 +250,8 @@ final class Purger
         $calls = $everything ? [[]] : array_chunk($pages, self::MAX_PER_CALL);
         foreach ($calls as $chunk) {
             [$code, $out] = ($this->runner)(array_merge(['sudo', '-n', self::HELPER, $this->app], $chunk));
-            $outputs[] = trim($out);
+            $out = trim($out);
+            $outputs[] = $out === '' && $code !== 0 ? self::NO_ANSWER : $out;
             $ok = $ok && $code === 0;
         }
 
@@ -293,6 +297,31 @@ final class Purger
         }
 
         return $result;
+    }
+
+    /**
+     * What a purge found, from what Cipi answered (one line for each call):
+     *
+     *   The page cache of 'blog' is off — nothing to empty (cipi cache blog on)
+     *   Page cache of 'blog': 7 file(s) purged for 2 page(s)
+     *   Page cache of 'blog' emptied — 412 page(s)
+     *
+     * `off`: the page cache is off, and Cipi purged nothing. `files`: how many
+     * files left the cache, or null when the answer does not say. A page can
+     * be more than one file: one for each domain, for http and https, and one
+     * more for its links with tracking (?utm_…), whatever their values.
+     *
+     * @return array{off: bool, files: int|null}
+     */
+    public static function found(string $output): array
+    {
+        // At the start of a line: a warning of sudo's may come with the answer.
+        $counted = preg_match_all("/^Page cache of '[^']*'(?:: ([0-9]+) file\\(s\\) purged| emptied\\D+([0-9]+) page)/m", $output, $m);
+
+        return [
+            'off' => preg_match("/^The page cache of '[^']*' is off/m", $output) === 1,
+            'files' => $counted ? array_sum(array_map('intval', array_merge($m[1], $m[2]))) : null,
+        ];
     }
 
     /**

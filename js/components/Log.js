@@ -8,8 +8,8 @@ import {
 import { useState } from '@wordpress/element';
 
 /**
- * The last purges, put into words by the server: when, why, what, and what
- * Cipi answered. A search over why and what, and the failed ones alone. On a
+ * The last purges, put into words by the server: when, why, which pages, and
+ * what Cipi answered. A search over why and what, and the failed ones alone. On a
  * phone each row reads as a list (see page.css).
  *
  * @param {Object}   props
@@ -18,7 +18,8 @@ import { useState } from '@wordpress/element';
 export default function Log( { rows } ) {
 	const when = 'When';
 	const why = 'Why';
-	const purged = 'Purged';
+	// What Cipi was asked for: whether it was in the cache is in its answer.
+	const pages = 'Pages';
 	const said = 'Cipi said';
 	const failed = 'failed:';
 	const [ search, setSearch ] = useState( '' );
@@ -76,7 +77,7 @@ export default function Log( { rows } ) {
 								<th scope="col" aria-hidden="true"></th>
 								<th scope="col">{ when }</th>
 								<th scope="col">{ why }</th>
-								<th scope="col">{ purged }</th>
+								<th scope="col">{ pages }</th>
 								<th scope="col">{ said }</th>
 							</tr>
 						</thead>
@@ -98,7 +99,7 @@ export default function Log( { rows } ) {
 									<td data-label={ why }>{ row.why }</td>
 									<td
 										className="cipi-table__pages"
-										data-label={ purged }
+										data-label={ pages }
 									>
 										{ row.purged }
 									</td>

@@ -181,14 +181,23 @@ final class Admin
             'settings' => $this->settings->all(),
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
-            'cache' => $status->rows($app, ObjectCache::now()),
-            'summary' => $status->summary(),
             'connection' => self::answered($status, $app),
             'log' => self::logRows($this->settings),
             'version' => CIPI_CACHE_VERSION,
             'tab' => self::currentTab(),
             'pageUrl' => self::pageUrl(),
-        ];
+        ] + self::standing($status, $app);
+    }
+
+    /**
+     * How the cache stands: as the page opens, and again after a purge or a
+     * check of the connection.
+     *
+     * @return array{cache: list<array<string, mixed>>, summary: array<string, mixed>}
+     */
+    public static function standing(Status $status, string $app): array
+    {
+        return ['cache' => $status->rows($app, ObjectCache::now()), 'summary' => $status->summary()];
     }
 
     public function page(): void
@@ -266,13 +275,21 @@ final class Admin
                 break;
             case 'post':
                 $post = get_post((int) $target);
-                if ($post instanceof \WP_Post) {
-                    $this->purger->addMany(Rules::forPost($post), Reason::of('by_hand_post', $post->post_name));
+                if (! $post instanceof \WP_Post) {
+                    // Deleted for good since the list was opened.
+                    $notice = ['ok' => false, 'text' => 'That post is no longer there. Nothing was purged.'];
+                    break;
                 }
+                $this->purger->addMany(Rules::forPost($post), Reason::of('by_hand_post', $post->post_name));
                 break;
             case 'page':
+                if (trim($target) === '') {
+                    $notice = ['ok' => false, 'text' => 'The link does not say what to purge. Nothing was purged.'];
+                    break;
+                }
                 $page = Purger::normalize($target);
                 if ($page === null) {
+                    $notice = ['ok' => false, 'text' => "Not a path to purge: {$target}. Nothing was purged."];
                     break;
                 }
                 // On a multisite, a page of this site only, as on the Cipi Cache page: the sites
@@ -284,6 +301,12 @@ final class Admin
                 }
                 $this->purger->add($page, Reason::of('by_hand_page', $page));
                 break;
+            default:
+                $notice = ['ok' => false, 'text' => 'The link does not say what to purge. Nothing was purged.'];
+        }
+        if ($notice === null && ! $this->purger->pending()) {
+            // The filter cipi_cache_post_pages left none: Cipi has nothing to be asked.
+            $notice = ['ok' => false, 'text' => 'This post has no page to purge. Nothing was purged.'];
         }
         if ($notice === null) {
             $notice = $this->purger->flush();
@@ -302,29 +325,56 @@ final class Admin
             return;
         }
         delete_transient($key);
-        $class = $result['ok'] ? 'notice-success' : 'notice-error';
+        $off = $result['ok'] && Purger::found((string) ($result['output'] ?? ''))['off'];
+        $class = $off ? 'notice-warning' : ($result['ok'] ? 'notice-success' : 'notice-error');
         // A purge's result, or what was refused before anything ran (`text`).
         $text = isset($result['text']) ? (string) $result['text'] : self::purged($result);
         echo '<div class="notice ' . esc_attr($class) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html($text) . '</p></div>';
     }
 
     /**
-     * What a purge did, in a sentence.
+     * What a purge did, in a sentence, from what Cipi answered: with the page
+     * cache off, or the pages not in it, nothing was purged, and that is not
+     * an error.
+     *
+     * Cipi counts files, and a page can be more than one (see Purger::found()):
+     * a number is of copies, unless it can only be one page.
      *
      * @param  array{ok: bool, everything: bool, pages: list<string>, output: string, sites?: list<string>}  $result
      */
     public static function purged(array $result): string
     {
         if (! $result['ok']) {
-            return 'The cache could not be purged: ' . $result['output'];
+            // More than one call, and one of them went through: why is what the others said.
+            $some = Purger::found($result['output'])['files'] !== null;
+            // Each reason once: the calls of one purge mostly fail alike.
+            $why = trim((string) preg_replace("/^Page cache of '.*$/m", '', $result['output']));
+            $why = trim(implode("\n", array_unique(explode("\n", $why)))) ?: Purger::NO_ANSWER;
+
+            return ($some ? 'Some pages could not be purged: ' : 'The cache could not be purged: ') . $why . (str_ends_with($why, Purger::NO_ANSWER) ? '.' : '');
+        }
+        ['off' => $off, 'files' => $files] = Purger::found($result['output']);
+        if ($off) {
+            return 'The page cache is off on the server: there was nothing to purge.';
+        }
+        if ($files === null) {
+            return 'Cipi answered without an error, and did not say what it purged.';
         }
         if ($result['everything']) {
-            return 'Every cached page was purged.';
+            return $files > 0 ? 'Every cached page was purged.' : 'The cache was already empty: there was nothing to purge.';
+        }
+        $asked = count($result['pages']);
+        if (($result['sites'] ?? []) !== [] && $asked === count($result['sites'])) {
+            return $files > 0 ? 'Every cached page of this site was purged.' : 'No page of this site was in the cache: there was nothing to purge.';
+        }
+        $one = $asked === 1 && ! str_ends_with($result['pages'][0], '*');
+        if ($files === 0) {
+            return $one
+                ? 'That page was not in the cache: there was nothing to purge.'
+                : 'Nothing to purge: none of the pages asked for was in the cache.';
         }
 
-        return ($result['sites'] ?? []) !== [] && count($result['pages']) === count($result['sites'])
-            ? 'Every cached page of this site was purged.'
-            : self::pages(count($result['pages'])) . ' purged from the cache.';
+        return $one || $files === 1 ? '1 page purged from the cache.' : "{$files} cached copies purged: a page can have more than one.";
     }
 
     /**
@@ -370,7 +420,8 @@ final class Admin
     }
 
     /**
-     * The log, put into words for the reader.
+     * The log, put into words for the reader. `purged` is what Cipi was asked
+     * for; `output`, what it answered: how many files went, or why none did.
      *
      * @return list<array{time: int, when: string, why: string, purged: string, ok: bool, output: string}>
      */
@@ -384,7 +435,8 @@ final class Admin
                 'why' => Reason::labels((array) $row['reasons']),
                 'purged' => $row['everything'] ? 'every page' : (! empty($row['sites']) && (int) $row['sites'] === (int) $row['count'] ? 'every page of this site' : self::loggedPages($row)),
                 'ok' => (bool) $row['ok'],
-                'output' => (string) $row['output'],
+                // A failure logged before the plugin had words for one with no answer.
+                'output' => ! $row['ok'] && (string) $row['output'] === '' ? Purger::NO_ANSWER : (string) $row['output'],
             ];
         }
 

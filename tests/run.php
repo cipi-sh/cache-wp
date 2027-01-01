@@ -194,6 +194,7 @@ namespace {
     {
         public function __construct(private array $params = []) {}
         public function get_param(string $key) { return $this->params[$key] ?? null; }
+        public function has_param(string $key): bool { return array_key_exists($key, $this->params); }
     }
     function wp_generate_password(int $length = 12, bool $special = true): string { return substr(str_repeat('abcdefgh', 4), 0, $length); }
     function esc_html(string $t): string { return htmlspecialchars($t, ENT_QUOTES); }
@@ -388,7 +389,7 @@ namespace Cipi\Cache\Tests {
 
     echo "--- one call to Cipi, at the end of the request\n";
     $ran = [];
-    $runner = function (array $argv) use (&$ran): array { $ran[] = $argv; return [0, "Page cache of 'blog': 7 file(s) purged for " . (count($argv) - 4) . ' page(s)']; };
+    $runner = function (array $argv) use (&$ran): array { $ran[] = $argv; return [0, count($argv) === 4 ? "Page cache of 'blog' emptied — 7 page(s)" : "Page cache of 'blog': 7 file(s) purged for " . (count($argv) - 4) . ' page(s)']; };
     $purger = new Purger('blog', $runner);
     $settings = new Settings();
     $w['actions'] = [];
@@ -1398,6 +1399,8 @@ namespace Cipi\Cache\Tests {
     $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), 'the page shows it when it opens');
     $shown = array_column((new Api($page, $settings))->check()['cache'], 'value', 'label')['Object cache'] ?? '';
     $ok(str_starts_with($shown, 'on — Redis Object Cache, connected'), '…and Check the connection reads it again');
+    $shown = array_column((new Api($page, $settings))->purge()['cache'], 'value', 'label')['Object cache'] ?? '';
+    $ok($shown !== '', '…and the answer to a purge keeps the line on the page');
     unset($GLOBALS['wp_object_cache']);
 
     echo "--- the object cache on Bedrock and Radicle: the .env\n";
@@ -1613,8 +1616,58 @@ namespace Cipi\Cache\Tests {
     (new \Cipi\Cache\Command(new Purger('blog', fn (array $argv): array => [1, '']), $settings))->status([], []);
     $ok($cipiLine() === 'Cipi:     not reached — the command failed, and the server said nothing', 'wp cipi-cache status, no answer at all: says so, not a line cut short');
     $ran = [];
-    $ok(Admin::purged(['ok' => true, 'everything' => false, 'pages' => ['/a/', '/b/'], 'output' => '']) === '2 pages purged from the cache.' && Admin::purged(['ok' => true, 'everything' => true, 'pages' => [], 'output' => '']) === 'Every cached page was purged.', 'a purge in a sentence: how many pages, or every page');
-    $ok(Admin::purged(['ok' => true, 'everything' => false, 'sites' => ['https://shop.example.com/*'], 'pages' => ['https://shop.example.com/*'], 'output' => '']) === 'Every cached page of this site was purged.', '…or every page of this site, on a multisite');
+    // What a purge did, from Cipi's own answers (cipi-cache-clear).
+    $purged = fn (string $output, array $pages = [], array $sites = [], bool $ok = true): string => Admin::purged(['ok' => $ok, 'everything' => $pages === [], 'sites' => $sites, 'pages' => $pages, 'output' => $output]);
+    $files = fn (int $n, int $pages = 1): string => "Page cache of 'blog': {$n} file(s) purged for {$pages} page(s)";
+    $isOff = "The page cache of 'blog' is off — nothing to empty (cipi cache blog on)";
+    $shop = ['https://shop.example.com/*'];
+    $ok($purged("Page cache of 'blog' emptied — 412 page(s)") === 'Every cached page was purged.' && $purged($files(9), $shop, $shop) === 'Every cached page of this site was purged.', 'a purge in a sentence: every page, or every page of this site on a multisite');
+    $ok($purged($files(1), ['/a/']) === '1 page purged from the cache.' && $purged($files(4), ['/a/']) === '1 page purged from the cache.', '…one page named is one page, however many files it is (http and https, each domain, ?utm_…)');
+    // One page in two copies and one not in the cache, or two pages: Cipi's answer is the same.
+    $ok($purged($files(2, 2), ['/a/', '/b/']) === '2 cached copies purged: a page can have more than one.' && $purged($files(4), ['/hello/*']) === '4 cached copies purged: a page can have more than one.', '…more pages, or a prefix: the copies Cipi counted, not called pages');
+    $ok($purged($files(1, 2), ['/a/', '/b/']) === '1 page purged from the cache.' && $purged($files(1), ['/blog/*']) === '1 page purged from the cache.', '…one copy can only be one page');
+    $ok($purged($isOff) === 'The page cache is off on the server: there was nothing to purge.' && $purged($isOff, ['/a/']) === $purged($isOff) && $purged($isOff, $shop, $shop) === $purged($isOff), '…the page cache off: nothing was purged, and it says so');
+    $ok($purged("Page cache of 'blog' emptied — 0 page(s)") === 'The cache was already empty: there was nothing to purge.'
+        && $purged($files(0), ['/a/']) === 'That page was not in the cache: there was nothing to purge.'
+        && $purged($files(0), ['/blog/*']) === 'Nothing to purge: none of the pages asked for was in the cache.'
+        && $purged($files(0, 2), ['/a/', '/b/']) === 'Nothing to purge: none of the pages asked for was in the cache.'
+        && $purged($files(0), $shop, $shop) === 'No page of this site was in the cache: there was nothing to purge.', '…pages not in the cache: said in words, and not an error');
+    $ok($purged($files(500, 500) . "\n" . $files(0, 20), array_fill(0, 520, '/x/*')) === '500 cached copies purged: a page can have more than one.' && $purged("sudo: unable to resolve host x\n" . $files(2), ['/x/*']) === '2 cached copies purged: a page can have more than one.' && $purged("sudo: unable to resolve host x\n" . $isOff) === $purged($isOff), '…the answers of more than one call are added up; a warning of sudo\'s is not an answer');
+    $ok($purged('', ['/a/']) === 'Cipi answered without an error, and did not say what it purged.' && $purged('Done.') === $purged('', ['/a/']), '…an answer it does not know: no number of its own');
+    $ok($purged('', ['/a/'], [], false) === 'The cache could not be purged: the command failed, and the server said nothing.' && $purged('sudo: a password is required', ['/a/'], [], false) === 'The cache could not be purged: sudo: a password is required', '…a failure: what the server said, or that it said nothing');
+    $ok($purged($files(3, 500) . "\n" . Purger::NO_ANSWER, ['/a/*'], [], false) === 'Some pages could not be purged: the command failed, and the server said nothing.', '…one call of two failed: some pages, and why');
+
+    $ok($purged(Purger::NO_ANSWER . "\n" . Purger::NO_ANSWER, ['/a/'], [], false) === $purged('', ['/a/'], [], false) && $purged("sudo: a\nsudo: b\nsudo: a\nsudo: b", ['/a/'], [], false) === "The cache could not be purged: sudo: a\nsudo: b", '…calls that failed alike: why, once');
+    $ok($purged(Purger::NO_ANSWER . "\n" . $files(3, 500) . "\n" . Purger::NO_ANSWER, ['/a/*'], [], false) === 'Some pages could not be purged: the command failed, and the server said nothing.', '…and a call that went through between them leaves no line break at the end');
+
+    // The command failed and printed nothing: every surface says it, in the same words.
+    $mute = new Purger('blog', fn (array $argv): array => [1, '']);
+    $mute->add('/a/');
+    $ok($mute->flush()['output'] === Purger::NO_ANSWER, 'no answer at all: the purge has words for it, for whoever reads its output');
+    $ok(Status::fromAnswer(1, '')->output() === Purger::NO_ANSWER && Status::fromAnswer(0, " \n")->output() === 'the server said nothing', '…and so has --status, which did not fail when it exited with 0');
+    $w['options'][Settings::LOG_OPTION] = [['time' => 1, 'ok' => false, 'everything' => true, 'pages' => [], 'count' => 0, 'output' => '', 'reasons' => []]];
+    $r = (new Api($mute, $settings))->purge();
+    $ok(! $r['ok'] && $r['text'] === 'The cache could not be purged: the command failed, and the server said nothing.' && $r['connection'] === ['state' => 'error', 'text' => 'Cipi could not be reached: ' . Purger::NO_ANSWER] && $r['cache'][0]['value'] === 'Cipi did not say: ' . Purger::NO_ANSWER, '…the page says so, and that Cipi is not reached');
+    $ok($r['log'][0]['output'] === Purger::NO_ANSWER && $r['log'][1]['output'] === Purger::NO_ANSWER, '…and the log, for a failure it kept without a word too');
+    $cli = function (Purger $p, array $args, array $assoc = []) use ($settings): array {
+        \WP_CLI::$lines = [];
+        try {
+            (new \Cipi\Cache\Command($p, $settings))->purge($args, $assoc);
+        } catch (\RuntimeException $e) {
+            return ['Error: ' . $e->getMessage()];
+        }
+
+        return \WP_CLI::$lines;
+    };
+    $ok($cli($mute, ['/a/']) === ['Error: The cache could not be purged: the command failed, and the server said nothing.'], '…and wp cipi-cache purge');
+    \WP_CLI::$lines = [];
+    (new \Cipi\Cache\Command($mute, $settings))->status([], []);
+    $ok(count(preg_grep('/^  1970-01-01 00:00  every page   \(failed\)$/', \WP_CLI::$lines)) === 1, 'wp cipi-cache status: a purge that failed is not listed as one that went');
+    $says = fn (string $output): Purger => new Purger('blog', fn (array $argv): array => [0, $output]);
+    $ok($cli($says($files(3)), ['/a/']) === ['  /a/', 'Success: ' . $files(3)], 'wp cipi-cache purge: the pages, and what Cipi answered, as before');
+    $ok($cli($says($files(0)), ['/a/']) === ['  /a/', 'Success: ' . $files(0)], '…a page not in the cache too: still a success');
+    $ok($cli($says($isOff), [], ['all' => true]) === ['Success: ' . $isOff], '…the page cache off: Cipi says it, once');
+    $ok($cli($says(''), ['/a/']) === ['  /a/', 'Success: Cipi answered without an error, and did not say what it purged.'], '…an exit code of 0 and no answer: not "Purged"');
 
     $ran = [];
     $w['options'][Settings::LOG_OPTION] = [];
@@ -1631,10 +1684,22 @@ namespace Cipi\Cache\Tests {
     $ok((new Purger('www-data', $runner))->probe() === ['ok' => false, 'output' => "Not an app name: 'www-data'"] && $ran === [], 'a check with no app name runs nothing');
     $ran = [];
     $r = $api->purge();
-    $ok($r['ok'] && count($ran) === 1 && count($ran[0]) === 4 && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
+    $ok($r['ok'] && count($ran) === 2 && count($ran[0]) === 4 && $r['text'] === 'Every cached page was purged.' && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
+    // The cache as Cipi keeps it: what it holds is asked after the purge, not before.
+    $held = 412;
+    $counting = new Purger('blog', function (array $argv) use (&$held): array {
+        if (($argv[4] ?? '') === '--status') {
+            return [0, json_encode(['enabled' => true, 'active' => true, 'size' => '256m', 'files' => $held, 'bytes' => $held * 1000])];
+        }
+        $held -= 12;
+
+        return [0, "Page cache of 'blog': 12 file(s) purged for 1 page(s)"];
+    });
+    $r = (new Api($counting, $settings))->purge(new \WP_REST_Request(['path' => '/blog/*']));
+    $ok($r['summary']['pages'] === 400 && $r['connection']['state'] === 'ok' && str_starts_with(array_column($r['cache'], 'value', 'key')['holds'], '400 pages'), '…and how many pages the cache holds now, for the overview and the server tab');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => ' /hello-world/?utm_source=x ']));
-    $ok($r['ok'] && count($ran) === 1 && array_slice($ran[0], 4) === ['/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $r['text'] === '1 page purged from the cache.', 'one path by hand: that page only, cleaned, and the log says which');
+    $ok($r['ok'] && count($ran) === 2 && array_slice($ran[0], 4) === ['/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $r['text'] === '1 page purged from the cache.', 'one path by hand: that page only, cleaned, and the log says which');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '/blog/*']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['/blog/*'], 'every page under one: the prefix as it is');
@@ -1646,8 +1711,13 @@ namespace Cipi\Cache\Tests {
     $r = $api->purge(new \WP_REST_Request(['path' => 'hello world']));
     $ok($r instanceof \WP_Error && $r->code === 'cipi_cache_not_a_path' && $r->data['status'] === 400 && str_contains($r->message, 'hello world') && $ran === [] && count($settings->log()) === $before, 'not a path: a 400 that says why; nothing runs, nothing is logged');
     $ran = [];
-    $r = $api->purge(new \WP_REST_Request(['path' => '   ']));
-    $ok($r['ok'] && count($ran[0]) === 4, 'an empty path: every page, as the button without one');
+    $before = $settings->log();
+    foreach ([['path' => ''], ['path' => '   '], ['path' => null], ['page' => ''], ['page' => ['/x/']], ['path' => '', 'page' => '/x/']] as $sent) {
+        $r = $api->purge(new \WP_REST_Request($sent));
+        $ok($r instanceof \WP_Error && $r->code === 'cipi_cache_empty_path' && $r->data['status'] === 400 && $ran === [] && $settings->log() === $before, 'a path that is there and empty, ' . json_encode($sent) . ': a 400; never every page');
+    }
+    $r = $api->purge(new \WP_REST_Request());
+    $ok($r['ok'] && count($ran[0]) === 4, 'no path at all: every page, as the button sends it');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['page' => '/hello-world/']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['/hello-world/'], '`page`, as 1.1.2 called it: still that path, not every page');
@@ -1677,7 +1747,7 @@ namespace Cipi\Cache\Tests {
     // with the page in `target`. The notice is shown on the next page of wp-admin, as a purge's result is.
     $w['caps'] = ['manage_options'];
     $admin = new Admin(new Purger('blog', $runner), $settings);
-    $click = function (string $what, string $target) use ($admin): array {
+    $click = function (string $what, string $target) use (&$admin): array {
         $_GET = ['action' => 'cipi_cache_purge', 'what' => $what, 'target' => $target, '_wpnonce' => 'x'];
         try {
             $admin->handlePurge();
@@ -1699,6 +1769,30 @@ namespace Cipi\Cache\Tests {
     $ran = [];
     $click('post', '10');
     $ok(count($ran) === 1 && $ran[0][4] === '/' && in_array('/hello-world/*', $ran[0], true), 'Purge from cache, in the list of posts: the pages of the post');
+
+    $ok(str_contains($c = $click('post', '10')['notice'], 'notice-success') && str_contains($c, '7 cached copies purged: a page can have more than one.'), '…and the notice counts what was in the cache, not the pages asked for');
+    $ran = [];
+    $before = $settings->log();
+    foreach (['post' => ['999', 'That post is no longer there.'], 'page' => ['nope', 'Not a path to purge: nope.'], 'x' => ['', 'The link does not say what to purge.']] as $what => [$target, $why]) {
+        $c = $click($what, $target);
+        $ok($ran === [] && $settings->log() === $before && str_contains($c['notice'], 'notice-error') && str_contains($c['notice'], "{$why} Nothing was purged."), "a link with nothing to purge ({$what}): an error that says why, not \"0 pages purged\"; nothing is logged");
+    }
+    foreach (['', '  '] as $target) {
+        $c = $click('page', $target);
+        $ok($ran === [] && $settings->log() === $before && str_contains($c['notice'], 'The link does not say what to purge. Nothing was purged.'), 'Purge this page, on a link with an empty page: it does not name an empty path');
+    }
+    $filters = $w['filters'];
+    $w['filters']['cipi_cache_post_pages'] = [fn (): array => []];
+    $c = $click('post', '10');
+    $w['filters'] = $filters;
+    $ok($ran === [] && $settings->log() === $before && str_contains($c['notice'], 'notice-error') && str_contains($c['notice'], 'This post has no page to purge. Nothing was purged.'), 'a post a filter leaves no page of: Cipi is not asked, and not said to have answered; nothing is logged');
+    $here = $admin;
+    foreach ([[0, $isOff, 'notice-warning', 'The page cache is off on the server: there was nothing to purge.'], [0, $files(0), 'notice-success', 'That page was not in the cache: there was nothing to purge.'], [1, '', 'notice-error', 'the command failed, and the server said nothing.']] as [$code, $output, $class, $text]) {
+        $admin = new Admin(new Purger('blog', fn (array $argv): array => [$code, $output]), $settings);
+        $c = $click('page', '/hello-world/');
+        $ok(str_contains($c['notice'], $class) && str_contains($c['notice'], $text), "Purge this page: {$text}");
+    }
+    $admin = $here;
 
     $w['multisite'] = true;
     $ran = [];
