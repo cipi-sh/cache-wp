@@ -52,8 +52,9 @@ function Figure( { label, tone, value, detail, long, children } ) {
 }
 
 /**
- * Why a purge was made. That it failed is written before it, and what came
- * of the others is for a screen reader: the dot says it with a colour alone.
+ * Why a purge was made. Before it, in words and not with the dot alone, that
+ * it failed or that nothing left the cache. A screen reader hears the rest of
+ * what came of it too; to the eye, it is in the log.
  *
  * @param {Object} props
  * @param {Object} props.row a line of the log
@@ -61,7 +62,8 @@ function Figure( { label, tone, value, detail, long, children } ) {
 function Why( { row } ) {
 	return (
 		<>
-			{ ! row.ok && <strong>Failed: </strong> }
+			{ ! row.ok && <strong>Failed. </strong> }
+			{ row.nothing && 'Nothing purged. ' }
 			{ row.why }
 			{ row.ok && (
 				<VisuallyHidden as="span">. { row.result }.</VisuallyHidden>
@@ -78,7 +80,7 @@ const NEVER = {
 
 const CACHE = {
 	on: [ 'success', 'On' ],
-	off: [ 'error', 'Off', 'PHP makes every page' ],
+	off: [ 'warning', 'Off', 'PHP makes every page' ],
 	suspended: [ 'warning', 'Suspended', 'The app serves no page' ],
 	inactive: [ 'warning', 'Not caching', 'On in Cipi, not in nginx' ],
 	unsupported: [ 'neutral', 'Not available', 'Not for this kind of app' ],

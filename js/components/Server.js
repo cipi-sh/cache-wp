@@ -28,7 +28,7 @@ export default function Server( { boot, rows } ) {
 		],
 		[ 'Command', <code key="command">{ boot.command }</code> ],
 		[
-			'PHP may run it',
+			'PHP may run commands',
 			boot.canRun ? (
 				<Badge tone="success">yes</Badge>
 			) : (

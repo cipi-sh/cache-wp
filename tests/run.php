@@ -2669,7 +2669,7 @@ namespace Cipi\Cache\Tests {
     $ok($r['ok'] === false && str_starts_with($r['output'], "Not an app name: 'www-data'. ") && $ran === [], 'a check with no app name runs nothing');
     $ran = [];
     $r = $api->purge();
-    $ok($r['ok'] && count($ran) === 2 && count($ran[0]) === 4 && $r['text'] === 'Every cached page was purged.' && $r['log'][0]['why'] === 'Purged by hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
+    $ok($r['ok'] && count($ran) === 2 && count($ran[0]) === 4 && $r['text'] === 'Every cached page was purged.' && $r['log'][0]['why'] === 'By hand' && $r['log'][0]['purged'] === 'every page', 'the page purges every page, logs it, and gets the log back in words');
     // The cache as Cipi keeps it: what it holds is asked after the purge, not before.
     $held = 412;
     $counting = new Purger('blog', function (array $argv) use (&$held): array {
@@ -2684,7 +2684,7 @@ namespace Cipi\Cache\Tests {
     $ok($r['summary']['pages'] === 400 && $r['connection']['state'] === 'ok' && str_starts_with(array_column($r['cache'], 'value', 'key')['holds'], '400 copies'), '…and how many pages the cache holds now, for the overview and the server tab');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => ' /hello-world/?utm_source=x ']));
-    $ok($r['ok'] && count($ran) === 2 && array_slice($ran[0], 4) === ['/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $r['text'] === '1 page purged from the cache.', 'one path by hand: that page only, cleaned, and the log says which');
+    $ok($r['ok'] && count($ran) === 2 && array_slice($ran[0], 4) === ['/hello-world/'] && $r['log'][0]['why'] === 'By hand: /hello-world/' && $r['text'] === '1 page purged from the cache.', 'one path by hand: that page only, cleaned, and the log says which');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '/blog/*']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['/blog/*'], 'every page under one: the prefix as it is');
@@ -2711,7 +2711,7 @@ namespace Cipi\Cache\Tests {
     $w['multisite'] = true;
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '/hello-world/']));
-    $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/hello-world/'] && $r['log'][0]['why'] === 'Purged by hand: /hello-world/' && $settings->log()[0]['reasons'] === [['by_hand_page', 'https://blog.example.com/hello-world/']], 'multisite: a path is this site\'s, on its host — not that path on every site');
+    $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/hello-world/'] && $r['log'][0]['why'] === 'By hand: /hello-world/' && $settings->log()[0]['reasons'] === [['by_hand_page', 'https://blog.example.com/hello-world/']], 'multisite: a path is this site\'s, on its host — not that path on every site');
     $ran = [];
     $r = $api->purge(new \WP_REST_Request(['path' => '/*']));
     $ok($r['ok'] && array_slice($ran[0], 4) === ['https://blog.example.com/*'], 'multisite: /* is every page of this site, not of the network');
@@ -3152,6 +3152,9 @@ namespace Cipi\Cache\Tests {
     $ok($came('Done.') === ['tone' => 'neutral', 'result' => 'Done.'] && $came('') === ['tone' => 'neutral', 'result' => 'Cipi did not say what it purged'], '…an answer it does not know: as Cipi gave it, and no claim of its own');
     $ok($came($files(1) . "\nAfter the purge, a cipi_cache_purged callback failed: Exception: no") === ['tone' => 'success', 'result' => '1 copy purged. After the purge, a cipi_cache_purged callback failed: Exception: no'], '…a callback of cipi_cache_purged that threw is still in the log');
     $ok($shown(['output' => $files(1)])['output'] === $files(1), '…and what Cipi answered is there too, for who reads it from the REST API');
+    $nothing = fn (string $output, array $row = []): bool => $shown(['output' => $output] + $row)['nothing'];
+    $ok($nothing($isOff) && $nothing($files(0)) && ! $nothing($files(1)) && ! $nothing('Done.') && ! $nothing('') && ! $nothing('', ['ok' => false]), '…that nothing was purged is said only when Cipi said so: not of an answer that does not say, grey too');
+    $ok($shown([])['why'] === 'By hand' && $shown(['reasons' => [['by_hand_post', 'news'], ['menu_updated']]])['why'] === 'By hand: “news”; A menu was saved' && Reason::labels([['by_hand'], ['by_hand_post', 'news']]) === 'Purged by hand; Purged by hand: “news”', '…by hand, not "purged by hand": it can follow "Nothing purged."; WP-CLI keeps its words');
     // The same log, in the script of the page: <!--<script> would keep the browser in the script past its end.
     $w['options'][Settings::LOG_OPTION][0]['reasons'] = [['comment', '<!--<script></script>']];
     $w['js'] = [];
@@ -3165,14 +3168,14 @@ namespace Cipi\Cache\Tests {
 
     $mir = '%d0%bc%d0%b8%d1%80';
     $r = $shown(['pages' => ["/{$mir}/*", '/caf%C3%A9/'], 'count' => 2, 'reasons' => [['post_published', 'post', $mir], ['by_hand_page', "/{$mir}/"]]]);
-    $ok($r['why'] === 'Published: Post “мир”; Purged by hand: /мир/' && $r['purged'] === '2 pages: /мир/* /café/', 'the log: a slug in another alphabet, and an address with accents, in letters');
+    $ok($r['why'] === 'Published: Post “мир”; By hand: /мир/' && $r['purged'] === '2 pages: /мир/* /café/', 'the log: a slug in another alphabet, and an address with accents, in letters');
     $kept = $w['options'][Settings::LOG_OPTION][0];
     $ok($kept['pages'][0] === "/{$mir}/*" && $kept['reasons'][0][2] === $mir && Reason::labels($kept['reasons']) === "Published: Post “{$mir}”; Purged by hand: /{$mir}/", '…only there: the log keeps them encoded, and WP-CLI prints them as before');
     $odd = ['/%ff%fe/', '/a%2Fb%20c%0A/', '/%e2%80%ae/', '/%c2%85/', '/100%/', '/%d0/'];
     $ok($shown(['pages' => $odd, 'count' => 6])['purged'] === '6 pages: ' . implode(' ', $odd), '…what is not UTF-8, a slash, a space, a line break, a mark that turns the text around: as it is');
     $ok($shown(['reasons' => ["wp cipi-cache purge {$mir}"]])['why'] === "wp cipi-cache purge {$mir}", '…and so is a reason in plain words');
     $r = $shown(['pages' => ['https://blog.example.com/x/', 'https://shop.example.com/x/', 'https://blog.example.com.evil.test/'], 'count' => 3, 'reasons' => [['by_hand_page', 'https://blog.example.com/x/']]]);
-    $ok($r['why'] === 'Purged by hand: /x/' && $r['purged'] === '3 pages: /x/ https://shop.example.com/x/ https://blog.example.com.evil.test/', 'the log of a multisite: a page of this site is its path, one of another keeps its address');
+    $ok($r['why'] === 'By hand: /x/' && $r['purged'] === '3 pages: /x/ https://shop.example.com/x/ https://blog.example.com.evil.test/', 'the log of a multisite: a page of this site is its path, one of another keeps its address');
     $w['options'][Settings::LOG_OPTION] = $logged;
 
     $p = new Purger('blog', fn (array $a) => [0, '']);

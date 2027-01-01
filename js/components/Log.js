@@ -49,7 +49,7 @@ export default function Log( {
 		( row ) =>
 			( ! onlyFailed || ! row.ok ) &&
 			( needle === '' ||
-				`${ row.why } ${ row.purged } ${ row.result }`
+				`${ row.date } ${ row.why } ${ row.purged } ${ row.result }`
 					.toLowerCase()
 					.includes( needle ) )
 	);
@@ -68,7 +68,7 @@ export default function Log( {
 					<SearchControl
 						__nextHasNoMarginBottom
 						label="Search the log"
-						placeholder="A page, a reason…"
+						placeholder="A page, a reason, a date…"
 						value={ search }
 						onChange={ onSearch }
 					/>

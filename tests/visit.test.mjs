@@ -174,6 +174,8 @@ test( 'HIT: cached, and asked once', async () => {
 	assert.equal( it.title, 'Cached' );
 	assert.equal( it.times, 1 );
 	assert.equal( it.said, '/hello-world/ · X-Cache-Status: HIT · HTTP 200' );
+	assert.match( it.todo, /old version, purge it/ );
+	assert.equal( it.purge, PAGE );
 } );
 
 test( 'MISS, then HIT: cached, and the first MISS is normal', async () => {
@@ -187,11 +189,13 @@ test( 'MISS, then HIT: cached, and the first MISS is normal', async () => {
 		it.said,
 		'/hello-world/ · X-Cache-Status: MISS, then HIT · HTTP 200'
 	);
+	assert.equal( it.purge, undefined, 'made a moment ago: nothing to purge' );
 } );
 
 test( 'HIT on a page that does not exist', async () => {
 	const it = await said( [ answer( status( 'HIT' ), 404 ) ] );
 	assert.equal( it.status, 'warning' );
+	assert.equal( it.purge, undefined );
 	assert.match( it.title, /404/ );
 } );
 

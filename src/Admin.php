@@ -533,7 +533,10 @@ final class Admin
      * the cache: with none in it, or the page cache off, nothing was purged, and that is not an error.
      *
      * @param  array<string, mixed>  $row
-     * @return array{tone: 'success'|'neutral'|'warning'|'error', result: string}
+     * `nothing`: Cipi said that no copy left the cache. The overview writes it, and does not take it from the colour:
+     * grey is also for an answer that does not say.
+     *
+     * @return array{tone: 'success'|'neutral'|'warning'|'error', result: string, nothing: bool}
      */
     private static function outcome(array $row): array
     {
@@ -542,7 +545,7 @@ final class Admin
         $rest = self::besides($output);
         if (! $row['ok']) {
             // A failure logged before the plugin had words for one with no answer.
-            return ['tone' => 'error', 'result' => ($files !== null ? 'only some of the pages were purged. ' : '') . ($rest ?: Purger::NO_ANSWER)];
+            return ['tone' => 'error', 'result' => ($files !== null ? 'only some of the pages were purged. ' : '') . ($rest ?: Purger::NO_ANSWER), 'nothing' => false];
         }
         [$tone, $words] = match (true) {
             $off => ['warning', 'The page cache was off'],
@@ -552,7 +555,7 @@ final class Admin
             default => ['success', $files === 1 ? '1 copy purged' : number_format($files) . ' copies purged'],
         };
 
-        return ['tone' => $tone, 'result' => $words . ($words !== '' && $rest !== '' ? '. ' : '') . $rest];
+        return ['tone' => $tone, 'result' => $words . ($words !== '' && $rest !== '' ? '. ' : '') . $rest, 'nothing' => $off || $files === 0];
     }
 
     /**
@@ -602,7 +605,7 @@ final class Admin
      * for; `result`, what came of it, and `output`, what Cipi answered, as it
      * is. `when` is to the second; `date`, as the site writes dates.
      *
-     * @return list<array{time: int, when: string, date: string, why: string, purged: string, ok: bool, tone: string, result: string, output: string}>
+     * @return list<array{time: int, when: string, date: string, why: string, purged: string, ok: bool, tone: string, result: string, nothing: bool, output: string}>
      */
     public static function logRows(Settings $settings): array
     {
@@ -615,7 +618,7 @@ final class Admin
                 'time' => (int) $row['time'],
                 'when' => wp_date('Y-m-d H:i:s', (int) $row['time']),
                 'date' => wp_date($format, (int) $row['time']),
-                'why' => Reason::labels($reasons),
+                'why' => Reason::labels(array_map([self::class, 'byHand'], $reasons)),
                 'purged' => $row['everything'] ? 'every page' : (! empty($row['sites']) && (int) $row['sites'] === (int) $row['count'] ? 'every page of this site' : self::loggedPages($row)),
                 'ok' => (bool) $row['ok'],
                 // A failure logged before the plugin had words for one with no answer.
@@ -624,6 +627,20 @@ final class Admin
         }
 
         return $rows;
+    }
+
+    /**
+     * "By hand: /x/" on the page, where "Failed." or "Nothing purged." can be right before it. In WP-CLI it is
+     * still "Purged by hand: /x/", as Reason has it.
+     *
+     * @param  mixed  $reason  a reason from the log
+     * @return mixed
+     */
+    private static function byHand($reason)
+    {
+        return is_array($reason) && str_starts_with((string) ($reason[0] ?? ''), 'by_hand')
+            ? ucfirst(substr(Reason::label($reason), strlen('Purged ')))
+            : $reason;
     }
 
     /**

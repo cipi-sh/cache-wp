@@ -399,7 +399,15 @@ export function explain( { answers, failed }, { url, app, state } ) {
 					rest
 				);
 			}
-			return say( 'success', [ 'Cached', why ], rest );
+			if ( answers.length > 1 ) {
+				// Made a moment ago, by this check: there is no old version to purge.
+				return say( 'success', [ 'Cached', why ], rest );
+			}
+			return say(
+				'success',
+				[ 'Cached', why, 'If visitors see an old version, purge it.' ],
+				{ ...rest, purge: last.url }
+			);
 		}
 		case 'BYPASS': {
 			const known = skipped( app );
