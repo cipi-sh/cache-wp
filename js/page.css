@@ -183,7 +183,7 @@
 
 .cipi-facts__row {
 	display: grid;
-	grid-template-columns: 140px 1fr;
+	grid-template-columns: 160px 1fr;
 	gap: 16px;
 	align-items: baseline;
 	padding: 10px 0;
@@ -1052,6 +1052,11 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 	/* The names start where the titles of the cards do. */
 	.cipi-figure {
 		padding: 16px 16px 16px 24px;
+	}
+
+	/* As much room as before for the large words: "6 minutes ago" on a line. */
+	.cipi-figure__value {
+		margin-right: -12px;
 	}
 
 	.cipi-recent__list li {
