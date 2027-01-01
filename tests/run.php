@@ -150,7 +150,13 @@ namespace {
     function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
     function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
     function wp_is_post_autosave($p): bool { return false; }
-    function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => '1']; }
+    function get_comment(int $id) { return (object) ['comment_post_ID' => 10, 'comment_approved' => $GLOBALS['wp']['comments'][$id] ?? '1', 'comment_type' => $GLOBALS['wp']['comment_types'][$id] ?? 'comment']; }
+    // How many approved replies a comment has: all the plugin asks for.
+    function get_comments(array $args): int
+    {
+        return $args === ['parent' => $args['parent'], 'status' => 'approve', 'count' => true]
+            ? count(array_filter($GLOBALS['wp']['replies'][$args['parent']] ?? [], fn (string $approved) => $approved === '1')) : -1;
+    }
     function wp_date(string $f, int $t): string { return gmdate($f, $t); }
     class WP_Error
     {
@@ -440,6 +446,71 @@ namespace Cipi\Cache\Tests {
     do_action('wp_insert_comment', 6, (object) ['comment_post_ID' => 10, 'comment_approved' => '0']);
     do_action('shutdown');
     $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['/comments/feed/*', '/hello-world/*'], 'an approved comment: the post and the comments feed only; one waiting for moderation, nothing');
+
+    // WordPress fires these with the comment as it was before (deleted) or as it is now (edited, trashed).
+    foreach (['spam' => 'spam', '0' => 'waiting for moderation', 'trash' => 'in the trash', 'post-trashed' => 'of a post in the trash'] as $state => $what) {
+        $state = (string) $state;
+        $w['comments'][7] = $state;
+        $ran = [];
+        foreach (['edit_comment', 'trashed_comment', 'deleted_comment'] as $hook) {
+            do_action($hook, 7);
+        }
+        do_action('transition_comment_status', 'delete', $state === '0' ? 'unapproved' : $state, (object) ['comment_post_ID' => 10]);
+        do_action('shutdown');
+        $ok($ran === [], "a comment {$what}, edited, trashed or deleted: nothing");
+    }
+    $w['comments'][7] = '1';
+    foreach (['edit_comment' => 'edited', 'deleted_comment' => 'deleted'] as $hook => $what) {
+        $ran = [];
+        do_action($hook, 7);
+        do_action('shutdown');
+        $ok(in_array('/hello-world/*', $ran[0] ?? [], true), "an approved comment {$what}: its post");
+    }
+    // Deleted for good, with replies: WordPress moves them up a level, and the approved ones are on the page again.
+    $deleted = function ($id, string $state) use (&$ran, &$w): array {
+        $w['comments'][7] = $state;
+        $ran = [];
+        do_action('delete_comment', $id, get_comment(7));
+        do_action('deleted_comment', 7, get_comment(7));
+        do_action('transition_comment_status', 'delete', $state === '1' ? 'approved' : $state, get_comment(7));
+        do_action('shutdown');
+
+        return array_slice($ran[0] ?? [], 4);
+    };
+    foreach (['trash' => 'in the trash', 'spam' => 'that is spam', '0' => 'waiting for moderation'] as $state => $what) {
+        $w['replies'][7] = ['1', '0'];
+        $ok(in_array('/hello-world/*', $deleted('7', (string) $state), true), "a comment {$what}, deleted for good, with an approved reply: its post, for the reply is on the page again");
+        $w['replies'][7] = ['0', 'spam', 'trash'];
+        $ok($deleted('7', (string) $state) === [], '…with replies nobody sees: nothing');
+    }
+    $ok(in_array('/hello-world/*', $deleted('7', '1'), true), '…an approved one: its post, as before');
+    $w['replies'][7] = ['1'];
+    $ok($deleted(['7', '8'], 'spam') === [], '…deleted by a plugin that fires delete_comment with a list: no error');
+    unset($w['replies']);
+
+    // The block editor's notes, and the reactions to them, are approved comments no visitor sees.
+    foreach (['note', 'reaction'] as $type) {
+        $w['comments'][7] = '1';
+        $w['comment_types'][7] = $type;
+        $ran = [];
+        foreach (['wp_insert_comment', 'edit_comment', 'delete_comment', 'deleted_comment', 'trashed_comment'] as $hook) {
+            do_action($hook, 7, get_comment(7));
+        }
+        do_action('transition_comment_status', 'approved', 'unapproved', get_comment(7));
+        do_action('transition_comment_status', 'trash', 'approved', get_comment(7));
+        do_action('shutdown');
+        $ok($ran === [], "a {$type} of the block editor, written, edited, resolved, trashed, deleted: nothing");
+    }
+    unset($w['comment_types']);
+
+    foreach (['trash', 'spam', 'delete', 'unapproved'] as $to) {
+        $w['comments'][7] = $to;
+        $ran = [];
+        do_action('transition_comment_status', $to, 'approved', (object) ['comment_post_ID' => 10]);
+        do_action('shutdown');
+        $ok(in_array('/hello-world/*', $ran[0] ?? [], true), "an approved comment that leaves the page ({$to}): its post");
+    }
+    unset($w['comments']);
 
     $ran = [];
     do_action('edited_term', 2, 2, 'category');

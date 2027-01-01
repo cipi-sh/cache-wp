@@ -17,7 +17,7 @@
  * | the site's title or permalinks, an update     |                                               |
  *
  * Drafts, revisions, autosaves and private content are never public pages:
- * changing them purges nothing.
+ * changing them purges nothing. Nor does a comment visitors do not see.
  */
 
 namespace Cipi\Cache;
@@ -57,6 +57,7 @@ final class Hooks
         add_action('wp_insert_comment', [$this, 'onComment'], 10, 2);
         add_action('edit_comment', [$this, 'onCommentId'], 10, 1);
         add_action('transition_comment_status', [$this, 'onCommentStatus'], 10, 3);
+        add_action('delete_comment', [$this, 'onCommentDeleting'], 10, 1);
         add_action('deleted_comment', [$this, 'onCommentId'], 10, 1);
         add_action('trashed_comment', [$this, 'onCommentId'], 10, 1);
 
@@ -162,22 +163,43 @@ final class Hooks
 
     public function onComment(int $id, $comment): void
     {
-        if (is_object($comment) && (string) ($comment->comment_approved ?? '') === '1') {
+        if (self::onThePage($comment)) {
             $this->commentPost((int) $comment->comment_post_ID);
         }
     }
 
+    /**
+     * A comment edited, trashed or deleted: only one visitors see changes a page.
+     * Emptying the spam purged the post of each comment in it. One that was
+     * approved and leaves (trash, spam, deleted) is also onCommentStatus's.
+     */
     public function onCommentId(int $id): void
     {
         $comment = get_comment($id);
-        if ($comment) {
+        if (self::onThePage($comment)) {
+            $this->commentPost((int) $comment->comment_post_ID);
+        }
+    }
+
+    /**
+     * Before a comment is deleted for good: WordPress moves its replies up a
+     * level. An approved reply to one in the trash or in the spam was hidden
+     * with it, and is on the page again. Replies to a reply follow their own.
+     *
+     * @param  mixed  $id  untyped: plugins that delete comments themselves fire this too, some with a list
+     */
+    public function onCommentDeleting($id): void
+    {
+        $comment = is_numeric($id) ? get_comment((int) $id) : null;
+        // One that is on the page itself: onCommentId and onCommentStatus.
+        if (is_object($comment) && ! self::onThePage($comment) && (int) get_comments(['parent' => (int) $id, 'status' => 'approve', 'count' => true]) > 0) {
             $this->commentPost((int) $comment->comment_post_ID);
         }
     }
 
     public function onCommentStatus(string $new, string $old, $comment): void
     {
-        if (is_object($comment) && ($new === 'approved' || $old === 'approved')) {
+        if (is_object($comment) && ! self::isNote($comment) && ($new === 'approved' || $old === 'approved')) {
             $this->commentPost((int) $comment->comment_post_ID);
         }
     }
@@ -311,6 +333,18 @@ final class Hooks
     private function post(\WP_Post $post, string $why): void
     {
         $this->purger->addMany(Rules::forPost($post), Reason::of("post_{$why}", $post->post_type, $post->post_name));
+    }
+
+    /** @param  mixed  $comment */
+    private static function onThePage($comment): bool
+    {
+        return is_object($comment) && (string) ($comment->comment_approved ?? '') === '1' && ! self::isNote($comment);
+    }
+
+    /** The block editor's notes, and the reactions to them, are approved comments that WordPress keeps out of every page and feed. */
+    private static function isNote(object $comment): bool
+    {
+        return in_array($comment->comment_type ?? '', ['note', 'reaction'], true);
     }
 
     private function commentPost(int $postId): void
