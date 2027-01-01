@@ -56,7 +56,7 @@
 - What is changed while the settings are being saved stays, to be saved next. In *Also purge, every time* and in the list of what purges every page, it was lost.
 - On a phone, the message at the bottom (*Settings saved.*) no longer goes past the side of the screen, and the last row of the tables in **Server** and **Log** no longer has a line on the edge of the card.
 
-**Multisite: a path purged from code or with `wp cipi-cache purge` is the current site's.** The sites of a network are one Cipi app with one cache, and `cipi_cache_purge()`, the filters `cipi_cache_post_pages` and `cipi_cache_term_pages` and the command sent a path bare: `/hello-world/` was that path on every domain of the network, and `/*` emptied the cache of every site. `/hello-world/` is now `https://shop.example.com/hello-world/`, and `/*` every page of that site, as in *Purge a path*. In a network in sub-folders a site's paths are under its folder (`/shop/…`), and the main site's `/*` still takes the others along.
+**Multisite: a path purged from code or with `wp cipi-cache purge` is the current site's.** The sites of a network are one Cipi app with one cache, and `cipi_cache_purge()`, the filters `cipi_cache_post_pages` and `cipi_cache_term_pages` and the command sent a path bare: `/hello-world/` was that path on every domain of the network, and `/*` emptied the cache of every site. `/hello-world/` is now `https://shop.example.com/hello-world/`, and `/*` every page of that site, as in *Purge a path*. In a network in sub-folders a site's paths are under its folder (`/shop/…`), and the main site's `/*` leaves the others cached (below, *Multisite in sub-folders*).
 
 - **In code**, the site is the one WordPress is on when `cipi_cache_purge()` is called: after `switch_to_blog()`, that one. A page of another site is left out; with `WP_DEBUG` on, a notice says which.
 - **In the two filters**, a path that is not under the site's folder is left out, with the same notice. A whole URL goes as it did, also one of another site. In a network in sub-folders, `home_url('/calendar/*')` names it with the folder.
@@ -94,6 +94,13 @@
 **The posts of a category whose slug changed, where permalinks have the category.** With `/%category%/%postname%/`, a category's new slug, its new parent or its deletion purges its posts too, at the old address and at the new one: only its archive was purged. The same for WooCommerce's products with their category in their address; a product category renamed, moved under another or deleted purges them all (`/shop/*`). Not covered: permalinks with another part before the category (`/%year%/%category%/`).
 
 **A WooCommerce product's page stayed old after a save, where its category is in its address.** With `/shop/%product_cat%/`, a product can be in two categories as deep as each other, and has one of them in its address. When the categories had been dragged into an order that is not by name, a save purged `/shop/boots/tie/` while the page was `/shop/accessories/tie/`. Both are purged now, when the product is saved, when its price or stock changes, and when a review of it changes.
+
+**Multisite in sub-folders: every page of the main site is no longer every page of the network** (cipi-sh/cipi#675). The main site's pages were purged as `https://example.com/*`, and that is `https://example.com/shop/` and the other sites too: a menu saved on the main site, its theme, *Purge every page* emptied the cache of them all. The plugin now tells Cipi which sites to leave where they are.
+
+- **It starts when the server gets a Cipi whose `cipi-cache-clear` takes `--except=`**, which may be some nights after the plugin is updated: `sudo /usr/local/bin/cipi-cache-clear <app> --status` then says `"purge_except": true`. Until then Cipi refuses the option and purges nothing; the plugin asks again without it, and the other sites go along as before.
+- **If the other sites show something of the main one**, such as its menu, a change there no longer empties their cache. To keep it as it was: `add_filter('cipi_cache_sites_kept', '__return_empty_array');`. The same filter can take only some sites out of those that stay.
+- An archived, deleted or spam site is not left out: what remains of it in the cache goes with the main site's pages. One purge takes 499 sites; in a larger network the others go along.
+- An update, a plugin activated for the network and `wp cipi-cache purge --network` purge every site, as before. Networks on sub-domains, sites on a domain of their own and single sites: nothing changes.
 
 ## [1.3.0] — 2026-12-23
 
