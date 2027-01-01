@@ -249,7 +249,10 @@ export default function Overview( {
 					/>
 					{ connectionFigure }
 					<Figure
-						label="Space used"
+						// The sites of a network have one cache. Short: on a phone it stays on a line.
+						label={
+							boot.multisite ? 'Space, all sites' : 'Space used'
+						}
 						tone={ summary.nearlyFull ? 'warning' : undefined }
 						value={ max ? bytes( summary.used ) : '—' }
 						detail={
@@ -266,7 +269,11 @@ export default function Overview( {
 									summary.nearlyFull ? ' is-warning' : ''
 								}` }
 								role="meter"
-								aria-label="Space used"
+								aria-label={
+									boot.multisite
+										? 'Space used by all the sites'
+										: 'Space used'
+								}
 								aria-valuemin={ 0 }
 								aria-valuemax={ 100 }
 								aria-valuenow={ Math.round( share ) }

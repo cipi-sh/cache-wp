@@ -120,7 +120,7 @@
 
 - **Fixed: what to do when sudo asks for a password.** The plugin said to update Cipi, in Site Health too, and on a Cipi that is up to date that changes nothing. Turning the page cache off and on again adds the rule of sudo that is missing: the two commands are there, in order, with what happens meanwhile. The update comes last, for a Cipi older than 5.18.0.
 - A command that failed without a word comes with the one to run by hand, to see why. Site Health says the same, in the same words.
-- **Page cache** is yellow when it is off, as in the notice and in the log: red is for what does not work. **Connection** is green then: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
+- **Page cache** is yellow when it is off, as in the notice and in the log: red is for what does not work. **Connection** is green then: Cipi answers. **Space used** no longer shows *0 B of 256.0 MB* then. On a multisite it is **Space, all sites**: the sites share one cache, and the figure is of them all. The lines under the figures are no longer cut short; only the reason of the last purge stops, after three lines.
 - *Check again*, when WordPress itself does not answer, shows an error, and no longer says that Cipi was not reached.
 
 **Purge a path: the URL of another site, in clear words.** On a single site it showed Cipi's own error, *cipi-cache-clear: not a page of 'blog'*. It says now that it is not a page of this site, where the site's pages are, and which domain the app does not have; the log says the last too. Cipi is asked as before, because only Cipi knows the aliases of the app: a URL on one of them is purged.
