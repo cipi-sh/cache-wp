@@ -110,7 +110,7 @@ namespace {
         }
         return match ($p->post_type) {
             'page' => home_url('/' . ($p->post_parent ? get_post($p->post_parent)->post_name . '/' : '') . $p->post_name . '/'),
-            'product' => home_url('/product/' . $p->post_name . '/'),
+            'product' => home_url(product_path($p)),
             'portfolio' => home_url('/portfolio/' . $p->post_name . '/'),
             default => home_url('/' . $p->post_name . '/'),
         };
@@ -201,7 +201,26 @@ namespace {
     function get_post_ancestors($post): array { return $post->post_parent ? [$post->post_parent] : []; }
     function wc_get_permalink_structure(): array { return ['product_rewrite_slug' => $GLOBALS['wp']['product_base'] ?? '/product']; }
     function wc_get_page_id(string $p): int { return $p === 'shop' ? 50 : -1; }
+    /** As WooCommerce does: with /shop/%product_cat%, the deepest category of the product, the first it is given of two as deep, unless a filter takes another. */
+    function product_path($p): string
+    {
+        $base = $GLOBALS['wp']['product_base'] ?? '/product';
+        if (str_contains($base, '%product_cat%') && $p->post_status === 'publish') {
+            $terms = get_the_terms($p, 'product_cat') ?: [];
+            $up = fn ($term) => get_ancestors($term->term_id, 'product_cat');
+            $deepest = $terms[0] ?? null;
+            foreach ($terms as $term) {
+                $deepest = count($up($term)) > count($up($deepest)) ? $term : $deepest;
+            }
+            $term = $terms ? apply_filters('wc_product_post_type_link_product_cat', $deepest, $terms, $p) : null;
+            $slugs = $term ? array_map(fn ($id) => get_term($id)->slug, array_reverse([$term->term_id, ...$up($term)])) : ['uncategorized'];
+            $base = str_replace('%product_cat%', implode('/', $slugs), $base);
+        }
+
+        return $base . '/' . $p->post_name . '/';
+    }
     function apply_filters(string $hook, $value, ...$args) { foreach ($GLOBALS['wp']['filters'][$hook] ?? [] as $cb) { $value = $cb($value, ...$args); } return $value; }
+    function remove_filter(string $hook, $cb, int $p = 10): void { $GLOBALS['wp']['filters'][$hook] = array_values(array_filter($GLOBALS['wp']['filters'][$hook] ?? [], fn ($f) => $f !== $cb)); }
     function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; $GLOBALS['wp']['filter_args'][$hook][] = $n; }
     function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; $GLOBALS['wp']['action_args'][$hook][] = $n; }
     function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
@@ -419,6 +438,36 @@ namespace Cipi\Cache\Tests {
     $ok($has(Rules::forPost($w['posts'][10]), ['/2026/', '/2026/page/*', '/2026/11/*'], ['/2026/*']), 'permalinks by year: the year\'s own pages; its months have no post under them, and go whole');
     $w['links'] = [30 => '/shop/red-shoes/'];
     $ok($has(Rules::forPost($w['posts'][30]), ['/shop/red-shoes/*', '/shop/', '/shop/page/*', '/shop/feed/*', '/product-category/shoes/*'], ['/shop/*']), 'products under the shop: the shop\'s own pages, not the other products');
+    // /shop/%product_cat%/, a product in two categories: WordPress gives them by name to a page, WooCommerce in the order
+    // they were dragged in to a save. The address of the save is not the page's.
+    unset($w['links']);
+    $w['product_base'] = '/shop/%product_cat%';
+    $w['terms'][8] = new \WP_Term(['term_id' => 8, 'taxonomy' => 'product_cat', 'slug' => 'boots']);
+    $w['post_terms'][30]['product_cat'][] = $w['terms'][8];
+    $ok(get_permalink(30) === 'https://blog.example.com/shop/shoes/red-shoes/' && $has(Rules::forPost($w['posts'][30]), ['/shop/shoes/red-shoes/*', '/shop/boots/red-shoes/*', '/shop/'], ['/shop/*', '/shop/shoes/*', '/shop/boots/*']), 'a product in two categories, with its category in its address: its page under each, and not the other products');
+    $ok(get_permalink(30) === 'https://blog.example.com/shop/shoes/red-shoes/' && ($w['filters']['wc_product_post_type_link_product_cat'] ?? []) === [], '…its address is as before for the rest of the request');
+    $w['multisite'] = true;
+    $w['home'] = 'https://example.com/team';
+    $ok(Rules::pagesOf($w['posts'][30]) === ['https://example.com/team/shop/shoes/red-shoes/*', 'https://example.com/team/shop/boots/red-shoes/*'], '…a site of a network in a folder: under its folder');
+    $w['multisite'] = false;
+    $w['home'] = 'https://blog.example.com';
+    array_pop($w['post_terms'][30]['product_cat']);
+    $ok(Rules::pagesOf($w['posts'][30]) === ['/shop/shoes/red-shoes/*'], '…in one category: its page');
+    // In Shoes and in Shoes > Red shoes, a category with the product's own slug: under Shoes alone it would be that whole category.
+    $w['terms'][9] = new \WP_Term(['term_id' => 9, 'taxonomy' => 'product_cat', 'slug' => 'red-shoes', 'parent' => 4]);
+    $w['post_terms'][30]['product_cat'] = [$w['terms'][4], $w['terms'][9]];
+    $ok(Rules::pagesOf($w['posts'][30]) === ['/shop/shoes/red-shoes/red-shoes/*'], '…in a category and in the one above it: under the deepest alone, as WooCommerce has it, not every product of a category with its slug');
+    $w['terms'][10] = new \WP_Term(['term_id' => 10, 'taxonomy' => 'product_cat', 'slug' => 'sale', 'parent' => 8]);
+    $w['post_terms'][30]['product_cat'][] = $w['terms'][10];
+    $ok(Rules::pagesOf($w['posts'][30]) === ['/shop/shoes/red-shoes/red-shoes/*', '/shop/boots/sale/red-shoes/*'], '…and in another as deep: under both');
+    unset($w['terms'][9], $w['terms'][10]);
+    $w['post_terms'][30]['product_cat'] = [$w['terms'][4], $w['terms'][8]];
+    unset($w['product_base']);
+    $asked = 0;
+    $w['filters']['wc_product_post_type_link_product_cat'] = [function ($term) use (&$asked) { $asked++; return $term; }];
+    $ok(Rules::pagesOf($w['posts'][30]) === ['/product/red-shoes/*'] && Rules::pagesOf($w['posts'][10]) === ['/hello-world/*'] && $asked === 0, '…no category in the address, or a post: its page');
+    unset($w['filters']['wc_product_post_type_link_product_cat'], $w['terms'][8]);
+    array_pop($w['post_terms'][30]['product_cat']);
     $w['category_base'] = '/';
     $w['links'] = [10 => '/news/tech/hello-world/'];
     $w['terms'][6] = new \WP_Term(['term_id' => 6, 'taxonomy' => 'category', 'slug' => 'events']);
@@ -721,6 +770,21 @@ namespace Cipi\Cache\Tests {
     unset($w['category_base']);
     $w['links'][10] = '/hello-world/';
 
+    // A product in two categories: what it leaves is its page under each, not the one address this request gives it.
+    $w['product_base'] = '/shop/%product_cat%';
+    $w['terms'][9] = new \WP_Term(['term_id' => 9, 'taxonomy' => 'product_cat', 'slug' => 'boots']);
+    $w['post_terms'][30]['product_cat'] = [$w['terms'][4], $w['terms'][9]];
+    $all = $asked(fn () => wp_remove_object_terms(30, [9], 'product_cat'));
+    $ok(in_array('/shop/shoes/red-shoes/*', $all, true) && in_array('/shop/boots/red-shoes/*', $all, true), 'a product in two categories loses the one its address does not show here: its page under it too');
+    $w['post_terms'][30]['product_cat'] = [$w['terms'][4]];
+    $all = $asked(function () use (&$w): void {
+        wp_set_object_terms(30, [9], 'product_cat');
+        do_action('transition_post_status', 'publish', 'draft', $w['posts'][30]);
+    });
+    $ok(in_array('/shop/boots/red-shoes/*', $all, true) && ! in_array('/shop/shoes/red-shoes/*', $all, true), '…a new product: not the address it would have had before');
+    $w['post_terms'][30]['product_cat'] = [$w['terms'][4]];
+    unset($w['product_base'], $w['terms'][9]);
+
     // The terms alone, then a save or a deletion in the same request: what they left goes with it.
     $w['post_terms'][10]['category'] = [$w['terms'][5]];
     $post = $w['posts'][10];
@@ -892,6 +956,15 @@ namespace Cipi\Cache\Tests {
     do_action('shutdown');
     $ok(count($ran) === 1 && in_array('/category/news/*', $ran[0], true) && in_array('/hello-world/*', $ran[0], true), 'trashed: purged from before it went');
 
+    $ran = [];
+    $w['product_base'] = '/shop/%product_cat%';
+    $w['terms'][8] = new \WP_Term(['term_id' => 8, 'taxonomy' => 'product_cat', 'slug' => 'boots']);
+    $w['post_terms'][30]['product_cat'][] = $w['terms'][8];
+    do_action('wp_insert_comment', 4, (object) ['comment_post_ID' => 30, 'comment_approved' => '1']);
+    do_action('shutdown');
+    $ok($has($ran[0], ['/shop/shoes/red-shoes/*', '/shop/boots/red-shoes/*'], []), 'a review of a product in two categories, with its category in its address: its page under each');
+    unset($w['product_base'], $w['terms'][8]);
+    array_pop($w['post_terms'][30]['product_cat']);
     $ran = [];
     do_action('wp_insert_comment', 5, (object) ['comment_post_ID' => 10, 'comment_approved' => '1']);
     do_action('wp_insert_comment', 6, (object) ['comment_post_ID' => 10, 'comment_approved' => '0']);

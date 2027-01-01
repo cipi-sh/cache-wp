@@ -50,7 +50,7 @@ final class Hooks
      * By site and post: what a change of its terms left behind, until its pages are worked out, which
      * a save does at its end, and flush() for the rest.
      *
-     * @var array<int, array<int, array{link?: string, terms: array<string, list<int>>}>>
+     * @var array<int, array<int, array{link?: string, own?: list<string>, terms: array<string, list<int>>}>>
      */
     private array $termsOf = [];
 
@@ -193,7 +193,7 @@ final class Hooks
         }
         if ($old !== 'publish') {
             // Not on the site until now: the address it had before its terms were set was never a page.
-            unset($this->termsOf[get_current_blog_id()][$post->ID]['link']);
+            unset($this->termsOf[get_current_blog_id()][$post->ID]['link'], $this->termsOf[get_current_blog_id()][$post->ID]['own']);
         }
         $this->post($post, $new === 'publish' ? ($old === 'publish' ? 'updated' : 'published') : 'unpublished');
     }
@@ -277,6 +277,7 @@ final class Hooks
         } elseif ($first) {
             // Last: if a filter throws, the terms are written down all the same.
             $this->termsOf[$site][$post->ID]['link'] = (string) get_permalink($post);
+            $this->termsOf[$site][$post->ID]['own'] = Rules::pagesOf($post);
         }
     }
 
@@ -309,7 +310,7 @@ final class Hooks
                             $this->post($post, 'terms');
                         }
                     } catch (\Throwable $e) {
-                        $this->purger->addMany(Rules::leastFor($id, $left['link'] ?? '', $left['terms']), Reason::of('post_terms', $post->post_type, $post->post_name));
+                        $this->purger->addMany([...Rules::leastFor($id, $left['link'] ?? '', $left['terms']), ...($left['own'] ?? [])], Reason::of('post_terms', $post->post_type, $post->post_name));
                         self::warn("post {$id}", $e);
                     }
                 }
@@ -706,7 +707,7 @@ final class Hooks
     {
         $site = get_current_blog_id();
         $left = $this->termsOf[$site][$post->ID] ?? [];
-        $this->purger->addMany(Rules::forPost($post, $left['link'] ?? '', $left['terms'] ?? []), Reason::of("post_{$why}", $post->post_type, $post->post_name));
+        $this->purger->addMany([...Rules::forPost($post, $left['link'] ?? '', $left['terms'] ?? []), ...($left['own'] ?? [])], Reason::of("post_{$why}", $post->post_type, $post->post_name));
         // Not before: if a filter throws, postsLeft() still has them.
         unset($this->termsOf[$site][$post->ID]);
     }
@@ -739,9 +740,9 @@ final class Hooks
     {
         $post = get_post($postId);
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
-            $link = get_permalink($post);
-            if (is_string($link)) {
-                $this->purger->addMany(Rules::under($link), Reason::of('comment', $post->post_name));
+            $pages = Rules::pagesOf($post);
+            if ($pages !== []) {
+                $this->purger->addMany($pages, Reason::of('comment', $post->post_name));
                 $this->purger->addMany(Rules::under(home_url('/comments/feed')));
             }
         }
