@@ -42,6 +42,14 @@
 - A save through `/wp/v2/settings` that sends `always` answers with both, in `cipi_cache_not_saved` and `cipi_cache_never_purged`, each with `line` and `why`, beside `cipi_cache`.
 - `update_option()` and `wp option update` save the good lines and still say nothing of the others.
 
+**The Cipi Cache page with a keyboard, a screen reader or a phone.**
+
+- After **Save changes** or **Undo** with the keyboard, the focus goes back to the setting changed last. **Purge**, **Purge every page** and **Check again** keep it, and an error that is closed leaves it on the tab. Before, the next Tab started from the top of the page.
+- A screen reader says that there are unsaved changes, and where the buttons are, and what **Check again** found.
+- The page scrolls to an error that is out of sight.
+- What is changed while the settings are being saved stays, to be saved next. In *Also purge, every time* and in the list of what purges every page, it was lost.
+- On a phone, the message at the bottom (*Settings saved.*) no longer goes past the side of the screen, and the last row of the tables in **Server** and **Log** no longer has a line on the edge of the card.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

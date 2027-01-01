@@ -19,6 +19,7 @@ import { useState } from '@wordpress/element';
 export default function PurgePath( { busy, canPurge, onPurge } ) {
 	const [ path, setPath ] = useState( '' );
 
+	// The button is aria-disabled, not disabled, so it keeps the focus: this is what stops it.
 	const submit = ( event ) => {
 		event.preventDefault();
 		if ( path.trim() === '' || ! canPurge ) {
@@ -51,7 +52,7 @@ export default function PurgePath( { busy, canPurge, onPurge } ) {
 							type="submit"
 							variant="secondary"
 							isBusy={ busy }
-							disabled={ ! canPurge || path.trim() === '' }
+							aria-disabled={ ! canPurge || path.trim() === '' }
 						>
 							Purge
 						</Button>

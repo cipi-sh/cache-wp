@@ -4,11 +4,14 @@ import { createPortal, useEffect } from '@wordpress/element';
 /**
  * The bar that comes up as soon as a setting changes: what is not saved yet,
  * and the two ways out. While it is there, leaving the page asks first.
+ * While it saves, the buttons are aria-disabled, not disabled: a disabled one
+ * loses the focus, and the next Tab starts from the top of the page. What they
+ * call does nothing then.
  *
- * @param {Object}     props
- * @param {boolean}    props.saving
- * @param {() => void} props.onUndo
- * @param {() => void} props.onSave
+ * @param {Object}                      props
+ * @param {boolean}                     props.saving
+ * @param {(event: MouseEvent) => void} props.onUndo
+ * @param {(event: MouseEvent) => void} props.onSave
  */
 export default function UnsavedBar( { saving, onUndo, onSave } ) {
 	useEffect( () => {
@@ -37,7 +40,7 @@ export default function UnsavedBar( { saving, onUndo, onSave } ) {
 					variant="tertiary"
 					className="cipi-unsaved__undo"
 					onClick={ onUndo }
-					disabled={ saving }
+					aria-disabled={ saving }
 				>
 					{ 'Undo' }
 				</Button>
@@ -46,7 +49,7 @@ export default function UnsavedBar( { saving, onUndo, onSave } ) {
 					variant="primary"
 					onClick={ onSave }
 					isBusy={ saving }
-					disabled={ saving }
+					aria-disabled={ saving }
 				>
 					{ 'Save changes' }
 				</Button>
