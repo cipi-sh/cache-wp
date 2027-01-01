@@ -72,6 +72,9 @@ namespace {
     function wp_trigger_error(string $function, string $message, int $level = E_USER_NOTICE): void { $GLOBALS['wp']['notices'][] = ($function === '' ? '' : "{$function}(): ") . $message; }
     function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
     function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
+    function get_site_option(string $k, $d = false) { return $GLOBALS['wp']['network'][$k] ?? $d; }
+    function did_action(string $hook): int { return $GLOBALS['wp']['did'][$hook] ?? 0; }
+    function wp_installing(): bool { return $GLOBALS['wp']['installing'] ?? false; }
     function get_post($id) { return $GLOBALS['wp']['posts'][is_object($id) ? $id->ID : (int) $id] ?? null; }
     function get_post_meta(int $id, string $k, bool $single = false) { return $GLOBALS['wp']['meta'][$id][$k] ?? ''; }
     function update_post_meta(int $id, string $k, $v): bool { $GLOBALS['wp']['meta'][$id][$k] = $v; return true; }
@@ -182,7 +185,7 @@ namespace {
     function wc_get_page_id(string $p): int { return $p === 'shop' ? 50 : -1; }
     function apply_filters(string $hook, $value, ...$args) { foreach ($GLOBALS['wp']['filters'][$hook] ?? [] as $cb) { $value = $cb($value, ...$args); } return $value; }
     function add_filter(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['filters'][$hook][] = $cb; $GLOBALS['wp']['filter_args'][$hook][] = $n; }
-    function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; }
+    function add_action(string $hook, $cb, int $p = 10, int $n = 1): void { $GLOBALS['wp']['actions'][$hook][] = $cb; $GLOBALS['wp']['action_args'][$hook][] = $n; }
     function do_action(string $hook, ...$args): void { foreach ($GLOBALS['wp']['actions'][$hook] ?? [] as $cb) { $cb(...$args); } }
     function wp_is_post_revision($p): bool { return $p->post_type === 'revision'; }
     function wp_is_post_autosave($p): bool { return false; }
@@ -956,15 +959,16 @@ namespace Cipi\Cache\Tests {
     // What is on every page, by group (Settings::SITE_WIDE): each purges every page unless the site turned it off.
     $fires = [
         'menus' => [['wp_update_nav_menu', 3], ['wp_delete_nav_menu', 3]],
-        'widgets' => [['update_option_sidebars_widgets'], ['updated_option', 'sidebars_widgets'], ['updated_option', 'widget_text']],
-        'theme' => [['switch_theme'], ['customize_save_after'], ['updated_option', 'theme_mods_twentytwentyfive']],
-        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation'],
+        'widgets' => [['update_option_sidebars_widgets'], ['updated_option', 'sidebars_widgets'], ['updated_option', 'widget_text'], ['added_option', 'widget_text', [2 => ['text' => 'x'], '_multiwidget' => 1]], ['added_option', 'sidebars_widgets', ['sidebar-1' => ['text-2']]]],
+        'theme' => [['switch_theme'], ['customize_save_after'], ['updated_option', 'theme_mods_twentytwentyfive'], ['added_option', 'theme_mods_twentytwentyfive', ['show_author' => false]], ['added_option', 'theme_mods_twentytwentyfive', ['custom_css_post_id' => 12]], ['save_post_custom_css']],
+        'templates' => [['save_post_wp_template'], ['save_post_wp_template_part'], ['save_post_wp_global_styles'], ['save_post_wp_navigation', 70, new \WP_Post(['ID' => 70, 'post_type' => 'wp_navigation']), false], ...array_map(fn (string $type) => ["delete_post_{$type}", 70, new \WP_Post(['ID' => 70, 'post_type' => $type])], ['wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation']),
             ['elementor/core/files/clear_cache'], ['elementor/global_classes/update', 'frontend', []]],
-        'settings' => [['updated_option', 'blogname'], ['updated_option', 'permalink_structure'], ['updated_option', 'posts_per_page']],
+        'settings' => [['updated_option', 'blogname'], ['updated_option', 'permalink_structure'], ['updated_option', 'posts_per_page'], ['updated_option', 'blog_public'], ['updated_option', 'site_logo'], ['updated_option', 'posts_per_rss'], ['updated_option', 'rss_use_excerpt'], ['added_option', 'site_logo', 7], ['added_option', 'WPLANG', 'it_IT']],
         'updates' => [['upgrader_process_complete'], ['upgrader_process_complete', null, ['action' => 'update', 'type' => 'plugin']], ['upgrader_process_complete', null, ['type' => 'core']]],
         'translations' => [['upgrader_process_complete', null, ['action' => 'update', 'type' => 'translation', 'bulk' => true]]],
         'plugins' => [['activated_plugin', 'seo/seo.php'], ['deactivated_plugin', 'seo/seo.php', false]],
     ];
+    $w['options']['stylesheet'] = 'twentytwentyfive';
     $ok(array_keys($fires) === array_keys(Settings::SITE_WIDE), 'every group of the settings has its events here');
     $fired = function (array $event) use (&$ran): bool {
         $ran = [];
@@ -1015,6 +1019,56 @@ namespace Cipi\Cache\Tests {
     $ok(count($ran) === 1 && count($ran[0]) === 4, '"every page on any change" is not one of the groups: with them all off, a saved post still purges every page');
     $ok(Hooks::optionGroup('widget_text') === 'widgets' && Hooks::optionGroup('sidebars_widgets') === 'widgets' && Hooks::optionGroup('theme_mods_x') === 'theme' && Hooks::optionGroup('blogname') === 'settings', 'an option\'s group: widgets, the theme, or the site\'s settings');
     $w['options'][Settings::OPTION] = ['enabled' => true, 'mode' => 'smart'];
+
+    echo "--- an option added, or deleted\n";
+    $quiet = function (array ...$events) use (&$ran): bool {
+        $ran = [];
+        foreach ($events as $event) {
+            do_action(...$event);
+        }
+        do_action('shutdown');
+
+        return $ran === [];
+    };
+    $ok($quiet(['added_option', 'widget_text', ['_multiwidget' => 1]], ['added_option', 'widget_text', []]), "a widget's option with no widget, which WordPress adds at a visitor's request: nothing");
+    $ok($quiet(['added_option', 'theme_mods_twentytwentyfive', ['custom_css_post_id' => -1]], ['added_option', 'theme_mods_twentytwentyfive', [false]], ['added_option', 'theme_mods_twentytwentyfive', ['nav_menu_locations' => []]]), "the theme's, with nothing but \"no custom CSS\", as the first visit adds it: nothing");
+    $ok($quiet(['added_option', 'theme_mods_other', ['color' => 'red']]), "another theme's: nothing");
+    $ok($quiet(['added_option', 'sidebars_widgets', ['wp_inactive_widgets' => ['text-2'], 'sidebar-1' => [], 'array_version' => 3]], ['added_option', 'site_icon', 0], ['added_option', 'category_base', ''], ['added_option', 'blog_public', '0']), 'sidebars with no widget in them, no icon, an empty base, hidden from search engines as without the option: nothing');
+    $ok($quiet(['added_option', 'cipi_cache_log', [1]], ['added_option', '_transient_x', 1], ['added_option', '_site_transient_x', 1], ['delete_option', '_transient_x']), 'a transient, an option nobody sees: nothing');
+    $ok($quiet(['added_option', 'WPLANG', '']) && ! $quiet(['added_option', 'WPLANG', 'it_IT']), 'the language, the first time it is saved: every page; left English: nothing');
+    $w['multisite'] = true;
+    $w['network']['WPLANG'] = 'it_IT';
+    $ok(! $quiet(['added_option', 'WPLANG', '']) && $quiet(['added_option', 'WPLANG', 'it_IT']), "…on a multisite, against the network's language");
+    $w['multisite'] = false;
+    unset($w['network']);
+    $w['installing'] = true;
+    $ok($quiet(['added_option', 'widget_block', [2 => ['content' => 'x']]], ['added_option', 'site_logo', 7]), 'a site being made (an installation, a new site of a network): nothing');
+    unset($w['installing']);
+    $w['options']['site_logo'] = 7;
+    $w['options']['widget_text'] = ['_multiwidget' => 1];
+    $ok(! $quiet(['delete_option', 'site_logo']) && Reason::labels($settings->log()[0]['reasons']) === 'Setting changed: Site logo', 'the logo removed, which deletes the option: every page, and the log says the logo');
+    $ok($quiet(['delete_option', 'widget_text']), '…an option deleted that showed nothing: nothing');
+    unset($w['options']['site_logo'], $w['options']['widget_text']);
+    $ok(! $quiet(['added_option', 'site_logo', 7], ['updated_option', 'theme_mods_twentytwentyfive'], ['customize_save_after']) && count($ran) === 1, 'a logo set in the Customizer, three events: one call');
+    $w['options']['widget_text'] = [2 => ['text' => 'x'], '_multiwidget' => 1];
+    $w['options']['theme_mods_twentytwentyfive'] = ['color' => 'red'];
+    $ok(! $quiet(['delete_option', 'widget_text']) && ! $quiet(['delete_option', 'theme_mods_twentytwentyfive']), "widgets that were shown, or the theme's changes, deleted: every page");
+    unset($w['options']['widget_text'], $w['options']['theme_mods_twentytwentyfive']);
+    // WordPress gives an event's callback the arguments it asks for: one short is a fatal error, at each option a visitor's request adds.
+    $ok(array_unique($w['action_args']['added_option']) === [2] && array_unique($w['action_args']['delete_option']) === [1], 'the value of an option added is asked for with its name');
+
+    $made = fn (bool $update): array => ['save_post_wp_navigation', 70, new \WP_Post(['ID' => 70, 'post_type' => 'wp_navigation']), $update];
+    $w['did'] = ['template_redirect' => 1];
+    $ok($quiet($made(false)) && ! $quiet($made(true)) && array_unique($w['action_args']['save_post_wp_navigation']) === [3], 'a menu WordPress makes while it makes a page for a visitor, on a site with none: nothing; one saved then: every page');
+    unset($w['did']);
+
+    echo "--- a template deleted: the theme's own is back\n";
+    foreach (['wp_template' => 'A template was reset or deleted', 'wp_template_part' => 'A template part was reset or deleted', 'wp_global_styles' => 'The global styles were reset or deleted', 'wp_navigation' => 'A navigation menu was deleted'] as $type => $words) {
+        $event = fn (string $status): array => ["delete_post_{$type}", 70, new \WP_Post(['ID' => 70, 'post_type' => $type, 'post_status' => $status])];
+        $ok(! $quiet($event('publish')) && Reason::labels($settings->log()[0]['reasons']) === $words, "{$type}: every page, and the log says it");
+        $ok($quiet($event('trash')) && $quiet($event('draft')) && array_unique($w['action_args']["delete_post_{$type}"]) === [2], '…from the trash, which WordPress empties by itself, or a draft: nothing');
+    }
+    unset($w['options']['stylesheet']);
 
     $ran = [];
     do_action('woocommerce_product_set_stock', new class {

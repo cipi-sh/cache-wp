@@ -16,8 +16,9 @@
  * | A term edited or deleted                      | the term, its parents, the listings           |
  * | Stock or price of a WooCommerce product       | the product, its categories, the shop         |
  * | A menu, a widget, the theme, the Customizer,  | every page (they are on every page)           |
- * | the site's title or permalinks, an update,    |                                               |
- * | Elementor's CSS files cleared                 |                                               |
+ * | a block template, the site's title, logo or   |                                               |
+ * | permalinks, an update, Elementor's CSS files  |                                               |
+ * | cleared                                       |                                               |
  *
  * Drafts, revisions, autosaves and private content are never public pages:
  * changing them purges nothing.
@@ -36,8 +37,9 @@ final class Hooks
     /** Options whose change shows on every page. */
     public const SITE_OPTIONS = [
         'blogname', 'blogdescription', 'permalink_structure', 'category_base', 'tag_base',
-        'show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page', 'sidebars_widgets',
-        'site_icon', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
+        'show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page',
+        'posts_per_rss', 'rss_use_excerpt', 'sidebars_widgets',
+        'site_icon', 'site_logo', 'blog_public', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
     ];
 
     /**
@@ -90,14 +92,31 @@ final class Hooks
             'save_post_wp_template' => ['template_saved', 'templates'],
             'save_post_wp_template_part' => ['template_part_saved', 'templates'],
             'save_post_wp_global_styles' => ['global_styles_saved', 'templates'],
-            'save_post_wp_navigation' => ['navigation_saved', 'templates'],
             // Elementor deleted its CSS files (Tools → Clear Files & Data, its Site Settings, a CSS setting,
             // `wp elementor flush-css`). It writes them again when PHP makes a page, which a cached page
             // never does: until it expired, it linked files that were gone. Per site, as Elementor clears them.
             'elementor/core/files/clear_cache' => ['elementor_css_cleared', 'templates'],
+            // Additional CSS, saved by a plugin or a script: the Customizer has its own event.
+            'save_post_custom_css' => ['custom_css_saved', 'theme'],
         ];
         foreach ($everywhere as $hook => [$code, $group]) {
             add_action($hook, fn () => $this->everywhere($group, Reason::of($code)));
+        }
+        // Not the menu WordPress makes by itself, the first time a visitor opens a page of a site with none:
+        // that page is made with it, and no other was made without.
+        add_action('save_post_wp_navigation', function (int $postId, \WP_Post $post, bool $update): void {
+            if ($update || ! did_action('template_redirect')) {
+                $this->everywhere('templates', Reason::of('navigation_saved'));
+            }
+        }, 10, 3);
+        // Deleted, as "Reset" in the site editor does: the theme's own is on the pages again. Not one that
+        // was in the trash, which WordPress empties by itself, at a visitor's request: it was on no page.
+        foreach (['wp_template' => 'template_deleted', 'wp_template_part' => 'template_part_deleted', 'wp_global_styles' => 'global_styles_deleted', 'wp_navigation' => 'navigation_deleted'] as $type => $code) {
+            add_action("delete_post_{$type}", function (int $postId, \WP_Post $post) use ($code): void {
+                if ($post->post_status === 'publish') {
+                    $this->everywhere('templates', Reason::of($code));
+                }
+            }, 10, 2);
         }
         // Elementor's global classes, published: it deletes the CSS file of each page that uses them, without
         // the event above. 'preview' is a draft of them: no visitor sees it. Elementor 3.28 has no drafts of
@@ -111,6 +130,10 @@ final class Hooks
         // Translations too, which WordPress also updates on its own: a group of their own.
         add_action('upgrader_process_complete', [$this, 'onUpgrade'], 10, 2);
         add_action('updated_option', [$this, 'onOption'], 10, 1);
+        // The first time an option is saved WordPress adds it, and says so with another event; a logo
+        // removed is an option deleted. Before it goes, not after: its value says if it was seen.
+        add_action('added_option', [$this, 'onOptionAdded'], 10, 2);
+        add_action('delete_option', [$this, 'onOptionGoing'], 10, 1);
         // A plugin turned on or off can change every page: its scripts, styles, widgets, shortcodes.
         // For one site of a multisite, that site; for the network, every site.
         add_action('activated_plugin', fn (string $plugin, $network = false) => $this->everywhere('plugins', Reason::of('plugin_activated', $plugin), (bool) $network), 10, 2);
@@ -342,6 +365,65 @@ final class Hooks
                 return;
             }
         }
+    }
+
+    /**
+     * An option added (or about to be deleted). Not one that says what WordPress
+     * does without it, nor those of a site being made, which has no pages yet.
+     *
+     * @param  mixed  $option
+     * @param  mixed  $value
+     */
+    public function onOptionAdded($option, $value): void
+    {
+        if (is_string($option) && ! wp_installing() && self::differs($option, $value)) {
+            $this->onOption($option);
+        }
+    }
+
+    /** @param  mixed  $option */
+    public function onOptionGoing($option): void
+    {
+        // Only those that are asked about: reading each transient that expires would be a query more.
+        if (is_string($option) && (in_array($option, self::SITE_OPTIONS, true) || preg_match('/^(theme_mods|widget)_/', $option))) {
+            $this->onOptionAdded($option, get_option($option));
+        }
+    }
+
+    /**
+     * Whether a site shows something else with this option than without it.
+     * WordPress adds some by itself, at a visitor's request: a widget's with no
+     * widget in it, the theme's with nothing but "no custom CSS". Each would be
+     * every page purged, for nothing.
+     *
+     * @param  mixed  $value
+     */
+    private static function differs(string $option, $value): bool
+    {
+        if (str_starts_with($option, 'widget_') && is_array($value)) {
+            return array_diff_key($value, ['_multiwidget' => 1, '__i__' => 1]) !== [];
+        }
+        if ($option === 'sidebars_widgets') {
+            return array_filter(array_diff_key((array) $value, ['wp_inactive_widgets' => 1, 'array_version' => 1])) !== [];
+        }
+        if (str_starts_with($option, 'theme_mods_')) {
+            // Of another theme: not on the pages. A key that is a number: WordPress's own [false], for none.
+            $mods = $option === 'theme_mods_' . get_option('stylesheet') ? array_filter((array) $value, 'is_string', ARRAY_FILTER_USE_KEY) : [];
+            if ((int) ($mods['custom_css_post_id'] ?? 0) <= 0) {
+                unset($mods['custom_css_post_id']);
+            }
+
+            return array_filter($mods, static fn ($mod): bool => $mod !== []) !== [];
+        }
+        if ($option === 'WPLANG') {
+            // Empty is English. Without the option: the network's language, or wp-config.php's.
+            $without = is_multisite() ? get_site_option('WPLANG') : false;
+
+            return (string) $value !== (string) ($without !== false ? $without : (defined('WPLANG') ? WPLANG : ''));
+        }
+
+        // The logo's takes the place of the theme's own, with none too.
+        return $option === 'site_logo' || ! empty($value);
     }
 
     /** The group of Settings::SITE_WIDE an option is in: widgets, the theme, or the site's settings. */

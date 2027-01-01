@@ -69,6 +69,15 @@
 
 **`--no-network` and `--no-all` are no longer `--network` and `--all`**, on a single site too: they purged every page. Nothing else changes on a single site.
 
+**Settings and templates that every visitor sees, and that purged nothing when they changed.** The old pages stayed until they expired. Each now purges every page, with the checkbox of its group.
+
+- **The site's logo**, set or removed in the site editor; ***Discourage search engines***; how many posts a feed has, and full text or excerpt.
+- **A setting saved for the first time**: the site's language, the first changes to a theme, a plugin's first widget. WordPress adds the option instead of updating it, and only updates were seen. An option that WordPress adds by itself with nothing in it, when a visitor opens a page, purges nothing; nor does making a new site of a network.
+- **A template or a template part reset or deleted** in the site editor, global styles or a navigation menu deleted. One deleted from the trash purges nothing: it was on no page.
+- **Additional CSS** saved by a plugin or a script. Saved in the Customizer, it already did.
+
+**The navigation menu that WordPress makes by itself, when a visitor opens a page of a site with none, no longer purges every page.** That page is made with it, and no other was made without.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added
