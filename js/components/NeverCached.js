@@ -6,11 +6,8 @@ import { Card, CardBody, CardHeader } from '@wordpress/components';
  * so it is there even when Cipi does not say how the cache is set up. The
  * paths and cookies of this site's own are in The page cache, with their
  * commands. Next to each, the word X-Cache-Skip has for it (from Cipi 6.0.5).
- *
- * @param {Object} props
- * @param {string} props.app the Cipi app, for the command
  */
-export default function NeverCached( { app } ) {
+export default function NeverCached() {
 	const items = [
 		[
 			'Signed-in visitors',
@@ -46,11 +43,7 @@ export default function NeverCached( { app } ) {
 			'Paths of this site',
 			'exclude',
 			<>
-				Added on the server, listed in <em>The page cache</em>:
-				<code>
-					sudo cipi cache { app } exclude add{ ' ' }
-					<span className="cipi-nobr">&lt;path&gt;</span>
-				</code>
+				Added on the server, listed in <em>The page cache</em>, above.
 			</>,
 		],
 	];

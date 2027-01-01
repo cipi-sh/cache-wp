@@ -162,12 +162,12 @@ export default function App( { boot } ) {
 	 * Purges every page, or one path.
 	 *
 	 * @param {string} [path] a path, a prefix (/x/*) or a URL of this site
-	 * @return {Promise<boolean>} whether Cipi purged it
+	 * @return {Promise<{purged: boolean, refused: boolean}>} whether Cipi purged it; whether it is no path of this site
 	 */
 	const purge = ( path ) => {
 		// One purge at a time: the other button waits for its answer.
 		if ( purging ) {
-			return Promise.resolve( false );
+			return Promise.resolve( { purged: false, refused: false } );
 		}
 		clear();
 		setPurging( path ? 'path' : 'all' );
@@ -196,11 +196,11 @@ export default function App( { boot } ) {
 									},
 								],
 				} );
-				return res.ok;
+				return { purged: res.ok, refused: false };
 			} )
 			.catch( ( err ) => {
 				failed( err );
-				return false;
+				return { purged: false, refused: err.data?.status === 400 };
 			} )
 			.finally( () => setPurging( null ) );
 	};
@@ -214,13 +214,7 @@ export default function App( { boot } ) {
 			case 'log':
 				return <Log rows={ log } />;
 			case 'server':
-				return (
-					<Server
-						boot={ boot }
-						rows={ cache }
-						state={ summary.state }
-					/>
-				);
+				return <Server boot={ boot } rows={ cache } />;
 			default:
 				return (
 					<Overview

@@ -117,6 +117,12 @@
 	min-width: 0;
 }
 
+/* One width for the two buttons, so their fields have one too. */
+.cipi-purge-path__row .components-button {
+	justify-content: center;
+	min-width: 72px;
+}
+
 /* As the help of a control: it sits outside one, so it takes the same look. */
 .cipi-purge-path .components-base-control__help {
 	margin: 8px 0 0;
@@ -409,14 +415,19 @@
 .cipi-summary__grid {
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
+	margin: 0;
 }
 
 .cipi-figure {
+	min-width: 0;
+	padding: 20px 24px;
+}
+
+.cipi-figure dd {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	min-width: 0;
-	padding: 20px 24px;
+	margin: 4px 0 0;
 }
 
 .cipi-figure + .cipi-figure {
@@ -792,9 +803,13 @@
 }
 
 /* Is a page cached? The field, the answer, then the command. */
-.cipi-check,
 .cipi-never {
 	margin-bottom: 24px;
+}
+
+/* Scrolled to, the answer has the room of a card below it. */
+.cipi-check__box {
+	scroll-margin-bottom: 24px;
 }
 
 .cipi-check .cipi-purge-path {
@@ -827,6 +842,10 @@
 
 .cipi-check__answer .cipi-command {
 	margin: 8px 0 0;
+}
+
+.cipi-check__answer .cipi-check__purge.components-button {
+	margin: 12px 0;
 }
 
 .cipi-check__said {
@@ -891,14 +910,6 @@
 .cipi-never__list li > span {
 	display: block;
 	margin-top: 2px;
-}
-
-.cipi-never__list span code {
-	display: block;
-	width: fit-content;
-	max-width: 100%;
-	margin-top: 6px;
-	font-size: 12px;
 }
 
 .cipi-hint {

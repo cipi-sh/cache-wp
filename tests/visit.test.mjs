@@ -1,5 +1,5 @@
 /**
- * What the Server tab says of a page it asked for (js/visit.js), from the
+ * What the overview says of a page it asked for (js/visit.js), from the
  * headers nginx answers with. No dependency: npm run test:js.
  */
 import assert from 'node:assert/strict';
@@ -306,10 +306,9 @@ test( 'BYPASS: each of the five reasons, and the command where there is one', as
 
 test( 'STALE: an old copy; and once only, a page made again', async () => {
 	for ( const word of [ 'STALE', 'UPDATING' ] ) {
-		assert.equal(
-			( await said( twice( status( word ) ) ) ).title,
-			'An old copy, for now'
-		);
+		const old = await said( twice( status( word ) ) );
+		assert.equal( old.title, 'An old copy, for now' );
+		assert.equal( old.purge, PAGE );
 	}
 	const it = await said( [
 		answer( status( 'STALE' ) ),
@@ -317,6 +316,7 @@ test( 'STALE: an old copy; and once only, a page made again', async () => {
 	] );
 	assert.equal( it.title, 'Cached' );
 	assert.match( it.why, /had expired/ );
+	assert.equal( it.purge, undefined );
 } );
 
 test( 'a redirect: which page answered', async () => {

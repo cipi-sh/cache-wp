@@ -11,13 +11,15 @@ import { useState } from '@wordpress/element';
  * Purges one path by hand: a page, every page under one, or a URL of this
  * site. The server checks it; what it does not take, it says why.
  *
- * @param {Object}                             props
- * @param {boolean}                            props.busy     this path is being purged
- * @param {boolean}                            props.canPurge nothing is being purged
- * @param {(path: string) => Promise<boolean>} props.onPurge
+ * @param {Object}                            props
+ * @param {boolean}                           props.busy     this path is being purged
+ * @param {boolean}                           props.canPurge nothing is being purged
+ * @param {(path: string) => Promise<Object>} props.onPurge
  */
 export default function PurgePath( { busy, canPurge, onPurge } ) {
 	const [ path, setPath ] = useState( '' );
+	// The server did not take it for a path of this site: until it changes.
+	const [ invalid, setInvalid ] = useState( false );
 
 	// The button is aria-disabled, not disabled, so it keeps the focus: this is what stops it.
 	const submit = ( event ) => {
@@ -25,7 +27,12 @@ export default function PurgePath( { busy, canPurge, onPurge } ) {
 		if ( path.trim() === '' || ! canPurge ) {
 			return;
 		}
-		onPurge( path.trim() ).then( ( purged ) => purged && setPath( '' ) );
+		onPurge( path.trim() ).then( ( { purged, refused } ) => {
+			setInvalid( refused );
+			if ( purged ) {
+				setPath( '' );
+			}
+		} );
 	};
 
 	return (
@@ -42,7 +49,11 @@ export default function PurgePath( { busy, canPurge, onPurge } ) {
 							label="Path"
 							placeholder="/hello-world/"
 							value={ path }
-							onChange={ setPath }
+							onChange={ ( text ) => {
+								setPath( text );
+								setInvalid( false );
+							} }
+							aria-invalid={ invalid || undefined }
 							autoComplete="off"
 							spellCheck={ false }
 							aria-describedby="cipi-purge-path-help"

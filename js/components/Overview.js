@@ -9,6 +9,7 @@ import {
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
+import CheckPage from './CheckPage';
 import CopyCommand from './CopyCommand';
 import { ago, bytes, pages } from './format';
 import { NOTHING_YET } from './Log';
@@ -29,21 +30,23 @@ import PurgePath from './PurgePath';
 function Figure( { label, tone, value, detail, long, children } ) {
 	return (
 		<div className="cipi-figure">
-			<span className="cipi-figure__label">{ label }</span>
-			<span className="cipi-figure__value">
-				{ tone && <span className={ `cipi-dot is-${ tone }` } /> }
-				{ value }
-			</span>
-			{ detail && (
-				<span
-					className={ `cipi-figure__detail${
-						long ? ' is-long' : ''
-					}` }
-				>
-					{ detail }
+			<dt className="cipi-figure__label">{ label }</dt>
+			<dd>
+				<span className="cipi-figure__value">
+					{ tone && <span className={ `cipi-dot is-${ tone }` } /> }
+					{ value }
 				</span>
-			) }
-			{ children }
+				{ detail && (
+					<span
+						className={ `cipi-figure__detail${
+							long ? ' is-long' : ''
+						}` }
+					>
+						{ detail }
+					</span>
+				) }
+				{ children }
+			</dd>
 		</div>
 	);
 }
@@ -114,20 +117,20 @@ function Look( { row } ) {
 
 /**
  * The first tab: how things stand, at a glance — the cache, the connection,
- * how full it is, the last purge —, what needs a look, a path to purge and
- * the last purges. The details are in the other tabs, a click away.
+ * how full it is, the last purge —, what needs a look, a path to purge, whether
+ * a page is cached, and the last purges. The details are in the other tabs, a click away.
  *
- * @param {Object}                             props
- * @param {Object}                             props.boot
- * @param {Object}                             props.summary    Status::summary()
- * @param {Object}                             props.connection the last check
- * @param {boolean}                            props.checking
- * @param {() => Promise<boolean>}             props.onCheck    whether there was an answer
- * @param {Object[]}                           props.log
- * @param {Object[]}                           props.cache      Status::rows()
- * @param {string|null}                        props.purging
- * @param {(path: string) => Promise<boolean>} props.onPurge
- * @param {(tab: string) => void}              props.goTo
+ * @param {Object}                            props
+ * @param {Object}                            props.boot
+ * @param {Object}                            props.summary    Status::summary()
+ * @param {Object}                            props.connection the last check
+ * @param {boolean}                           props.checking
+ * @param {() => Promise<boolean>}            props.onCheck    whether there was an answer
+ * @param {Object[]}                          props.log
+ * @param {Object[]}                          props.cache      Status::rows()
+ * @param {string|null}                       props.purging
+ * @param {(path: string) => Promise<Object>} props.onPurge
+ * @param {(tab: string) => void}             props.goTo
  */
 export default function Overview( {
 	boot,
@@ -155,6 +158,8 @@ export default function Overview( {
 	// Cipi did not say: it is not reached.
 	const lost = summary.state === 'unknown';
 	const room = cache.find( ( row ) => row.key === 'holds' )?.commands || [];
+	// With the cache off no page is cached: nothing to check. Unknown is a Cipi that did not answer.
+	const checks = [ 'on', 'unknown' ].includes( summary.state );
 	const last = log[ 0 ];
 	// Off, the size is the one it had: there is nothing to measure.
 	const off = summary.state === 'off';
@@ -219,7 +224,7 @@ export default function Overview( {
 	return (
 		<>
 			<Card className="cipi-card cipi-summary">
-				<div className="cipi-summary__grid">
+				<dl className="cipi-summary__grid">
 					<Figure
 						label="Page cache"
 						tone={ cacheTone }
@@ -253,6 +258,9 @@ export default function Overview( {
 								aria-valuemin={ 0 }
 								aria-valuemax={ 100 }
 								aria-valuenow={ Math.round( share ) }
+								aria-valuetext={ `${ bytes(
+									summary.used
+								) } of ${ bytes( max ) }` }
 							>
 								<span style={ { width: `${ share }%` } } />
 							</span>
@@ -271,7 +279,7 @@ export default function Overview( {
 						}
 						long
 					/>
-				</div>
+				</dl>
 			</Card>
 
 			{ /*
@@ -326,11 +334,22 @@ export default function Overview( {
 			) }
 
 			<div className="cipi-grid">
-				<PurgePath
-					busy={ purging === 'path' }
-					canPurge={ ! purging }
-					onPurge={ onPurge }
-				/>
+				<div className="cipi-column">
+					<PurgePath
+						busy={ purging === 'path' }
+						canPurge={ ! purging }
+						onPurge={ onPurge }
+					/>
+					{ checks && (
+						<CheckPage
+							home={ boot.home }
+							app={ boot.app }
+							state={ summary.state }
+							purging={ purging }
+							onPurge={ onPurge }
+						/>
+					) }
+				</div>
 				<Card className="cipi-card cipi-recent">
 					<CardHeader>
 						<h3>Last purges</h3>
@@ -341,25 +360,27 @@ export default function Overview( {
 						</CardBody>
 					) : (
 						<ul className="cipi-recent__list">
-							{ log.slice( 0, 4 ).map( ( row, i ) => (
-								<li key={ `${ row.time }-${ i }` }>
-									<span
-										className={ `cipi-dot is-${ row.tone }` }
-									/>
-									<span className="cipi-recent__why">
-										<Why row={ row } />
-									</span>
-									<time
-										className="cipi-recent__when"
-										dateTime={ new Date(
-											row.time * 1000
-										).toISOString() }
-										title={ row.when }
-									>
-										{ ago( row.time ) }
-									</time>
-								</li>
-							) ) }
+							{ log
+								.slice( 0, checks ? 8 : 4 )
+								.map( ( row, i ) => (
+									<li key={ `${ row.time }-${ i }` }>
+										<span
+											className={ `cipi-dot is-${ row.tone }` }
+										/>
+										<span className="cipi-recent__why">
+											<Why row={ row } />
+										</span>
+										<time
+											className="cipi-recent__when"
+											dateTime={ new Date(
+												row.time * 1000
+											).toISOString() }
+											title={ row.when }
+										>
+											{ ago( row.time ) }
+										</time>
+									</li>
+								) ) }
 						</ul>
 					) }
 					{ log.length > 0 && (

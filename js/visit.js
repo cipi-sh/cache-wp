@@ -228,7 +228,7 @@ const skipped = ( app ) => ( {
 	],
 	exclude: [
 		'Kept out by a path of this site',
-		'One of the paths under Never cached, in The page cache, takes in this address.',
+		'One of the paths of this site never cached, listed in Server, takes in this address.',
 		'To have it cached, take that path away, on the server:',
 		`sudo cipi cache ${ app } exclude remove <path>`,
 	],
@@ -332,7 +332,7 @@ const FAILED = {
  * @param {string}                                about.url   the address asked for
  * @param {string}                                about.app   the Cipi app, for the commands
  * @param {string}                                about.state the page cache, as Status::summary() has it
- * @return {Object} status (of a Notice), title, moved, why, todo, command, link, `url`: the page that answered, and `said`: that page and its headers
+ * @return {Object} status (of a Notice), title, moved, why, todo, command, link, `url`: the page that answered, `purge`: the page to purge, when that is what to do, and `said`: that page and its headers
  */
 export function explain( { answers, failed }, { url, app, state } ) {
 	const say = ( status, [ title, why = '', todo = '', command ], rest ) => ( {
@@ -423,9 +423,9 @@ export function explain( { answers, failed }, { url, app, state } ) {
 				[
 					'An old copy, for now',
 					'Its time is over: visitors get it while PHP makes the page again.',
-					'Check again in a minute. If it is still so, PHP answers with an error, or the page now asks not to be kept: purge its path in Overview, and check once more.',
+					'Check again in a minute. If it is still so, PHP answers with an error, or the page now asks not to be kept: purge it, and check once more.',
 				],
-				rest
+				{ ...rest, purge: last.url }
 			);
 		case 'MISS':
 		case 'EXPIRED': {

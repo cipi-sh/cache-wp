@@ -12,7 +12,7 @@
 
 **The site's own cookies and tracking parameters.** Cipi 6.0.0 lets an app name the cookies that skip its page cache and the parameters that do not change a page. **Cipi Cache → Server** has a line for each, *Cookies that skip it* and *Tracking parameters*, with the `cipi cache` command that changes it, and `wp cipi-cache status` lists them when there are any. A Cipi before 6.0.0 does not say, and the lines are not there. `Status::data()` has `cookies` and `params`: a list, or null when Cipi does not say.
 
-**Is a page cached?**, on the same tab. Type a path, press **Check**: your browser asks for the page without your cookies, as a new visitor does, and the card says how the page cache answered, why, and what to do. The five reasons of `X-Cache-Skip` need Cipi 6.0.5. It asks only when you press the button, and only for pages of this site. A command that asks the same from a terminal is below it; it is all there is when wp-admin is on another address than the site. *What Cipi never caches* has the word of `X-Cache-Skip` next to each rule.
+**Is a page cached?**, on **Cipi Cache → Overview**. Type a path, press **Check**: your browser asks for the page without your cookies, as a new visitor does, and the card says how the page cache answered, why, and what to do. The five reasons of `X-Cache-Skip` need Cipi 6.0.5. It asks only when you press the button, and only for pages of this site. A command that asks the same from a terminal is below it; it is all there is when wp-admin is on another address than the site. *What Cipi never caches* has the word of `X-Cache-Skip` next to each rule.
 
 - Nothing changes in what is purged, nor on the server.
 
@@ -131,6 +131,12 @@
 - The lines of *Also purge, every time* that are not saved are grouped by reason, five at a time with a button for the rest: thirty lines pasted in one go took 770 pixels, and two screens on a phone. Saved from another tab, a notice leads to them.
 - Shorter words: what the pages a change touches are is under *What to purge*, and *Block themes: templates, styles and navigation* fits on one line. What each setting does has not changed.
 - In a small or enlarged window, the setting that has the focus is no longer under the bar of unsaved changes, and the focus on its two buttons is easy to see. For a screen reader, the menu of WordPress marks the tab that is open, not the one the page opened with.
+
+**Overview answers the first question: is a page cached?** The card was in **Server**, under a table of twelve lines. It is on **Overview** now, beside *Last purges*, which shows eight instead of four, and the page still fits a laptop's screen.
+
+- It starts with a field and a button. The command for a terminal comes with the answer, and the answer scrolls into view.
+- For a copy that has expired, **Purge this page** is in the answer.
+- A screen reader hears that the check is under way, has the name and the value of each figure together, and is told which field was wrong.
 
 ## [1.3.0] — 2026-12-23
 

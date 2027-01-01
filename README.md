@@ -22,7 +22,7 @@ wp cipi-cache status               # Cipi: … file(s) purged — the connection
 
 Or without WP-CLI: download [`cipi-cache.zip`](https://github.com/cipi-sh/cache-wp/releases/latest/download/cipi-cache.zip), then **Plugins → Add New → Upload Plugin**, and activate it. With Composer (Bedrock, Radicle): [below](#bedrock-and-radicle).
 
-**Cipi Cache** (its own menu in wp-admin, or the toolbar) opens on **Overview**: whether the cache is on, whether the site reaches Cipi, how full the cache is, the last purge. **Check again** asks Cipi once more, with a purge of a page that does not exist. That is all: there is nothing to configure.
+**Cipi Cache** (its own menu in wp-admin, or the toolbar) opens on **Overview**: whether the cache is on, whether the site reaches Cipi, how full the cache is, the last purges, and, for a page you type, whether it is cached. **Check again** asks Cipi once more, with a purge of a page that does not exist. That is all: there is nothing to configure.
 
 ## What is purged, and when
 
@@ -79,7 +79,7 @@ Two lines of that tab, from Cipi 6.0.0 (on an older Cipi they are not there). Th
 
 ### Why a page is never a HIT
 
-**Cipi Cache → Server → Is a page cached?** asks for any page of this site and says how the page cache answered, why, and what to do. Your browser asks, when you press **Check** and never by itself, without your cookies: as a new visitor does. If the first answer is not a copy it asks once more, since a page just purged is a `MISS` at its first visit.
+**Is a page cached?**, on **Cipi Cache → Overview**, asks for any page of this site and says how the page cache answered, why, and what to do. Your browser asks, when you press **Check** and never by itself, without your cookies: as a new visitor does. If the first answer is not a copy it asks once more, since a page just purged is a `MISS` at its first visit.
 
 What it cannot see:
 
@@ -335,7 +335,7 @@ Then the plugin: `composer require wp-plugin/redis-cache`, or `wpackagist-plugin
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
-| A page is never a `HIT` | **Cipi Cache → Server → Is a page cached?** says why, and [what it means](#why-a-page-is-never-a-hit) |
+| A page is never a `HIT` | **Is a page cached?**, on **Cipi Cache → Overview**, says why, and [what it means](#why-a-page-is-never-a-hit) |
 | Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements
