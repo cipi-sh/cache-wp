@@ -99,6 +99,10 @@ export default function Log( { rows } ) {
 												row.time * 1000
 											).toISOString() }
 											title={ row.when }
+											// The month is in wp-admin's language, not in the page's.
+											lang={
+												document.documentElement.lang
+											}
 										>
 											{ row.date }
 										</time>

@@ -3025,6 +3025,10 @@ namespace Cipi\Cache\Tests {
     unset($w['no_script']);
     $ok(get_transient($key) === $answer, '…no script of WordPress to say it with: the answer waits');
     $w['block_editor'] = false;
+    set_transient($key, $answer);
+    ob_start();
+    $admin->page();
+    $ok(str_contains((string) ob_get_clean(), ' lang="en">') && str_contains($notice(), '<p lang="en"><strong>Cipi Cache.</strong>'), 'the page and the notice are in English whatever the language of wp-admin, and say so to a screen reader');
     $ok($inEditor($answer) === [] && get_transient($key) === $answer, 'the Customizer, which runs the editor\'s action: the answer waits');
     $ok(str_contains($notice(), '1 page purged from the cache.') && get_transient($key) === false, '…for the next page of wp-admin');
     unset($w['block_editor']);

@@ -150,6 +150,13 @@
 - A screen reader says of which post each **Purge from cache** is.
 - On a multisite, **Purge every page** asks about *every page of this site*, which is what it purges. On a site with others in folders under it, it says that they may go along, with a Cipi that cannot leave them out.
 
+**The Cipi Cache page, in line and easier to read.**
+
+- On a wide screen **Purge every page** ends where the cards do: at 1,920 pixels it was 496 further out. The text of a notice starts where the text of the cards does, and so do the last purges on a phone.
+- The example addresses in the help of a field are darker, over the contrast that WCAG AA asks for.
+- In high contrast, the checkboxes of *Purge every page when these change* show their tick (they looked empty), and the bar of unsaved changes has an edge.
+- Where wp-admin is written from right to left, sizes, dates and paths are no longer out of order (*MB 96.5*). Where it is in another language, a screen reader knows that this page, its notices and its question are in English.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

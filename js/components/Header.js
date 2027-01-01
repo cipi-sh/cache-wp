@@ -65,12 +65,12 @@ export default function Header( { version, purging, canPurge, onPurge } ) {
 					size="medium"
 					onRequestClose={ () => setAsking( false ) }
 				>
-					<p className="cipi-modal__text">
+					<p className="cipi-modal__text" lang="en">
 						{ whatGoes( boot ) } Visitors get each one again as soon
 						as WordPress makes it, so for a few minutes the site is
 						slower. To refresh one page, purge its path instead.
 					</p>
-					<Flex justify="flex-end" gap={ 2 }>
+					<Flex justify="flex-end" gap={ 2 } lang="en">
 						<Button
 							__next40pxDefaultSize
 							variant="tertiary"

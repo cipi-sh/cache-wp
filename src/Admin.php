@@ -243,7 +243,7 @@ final class Admin
     public function page(): void
     {
         ?>
-        <div class="wrap cipi-cache-wrap">
+        <div class="wrap cipi-cache-wrap" lang="en">
             <h1 class="screen-reader-text">Cipi Cache</h1>
             <div id="cipi-cache-root"></div>
             <noscript><p>This page needs JavaScript.</p></noscript>
@@ -375,7 +375,7 @@ final class Admin
             return;
         }
         delete_transient(self::noticeKey());
-        echo '<div class="notice notice-' . esc_attr($answer['tone']) . ' is-dismissible"><p><strong>Cipi Cache.</strong> ' . esc_html($answer['text']) . '</p></div>';
+        echo '<div class="notice notice-' . esc_attr($answer['tone']) . ' is-dismissible"><p lang="en"><strong>Cipi Cache.</strong> ' . esc_html($answer['text']) . '</p></div>';
     }
 
     /**
