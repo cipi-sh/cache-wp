@@ -170,6 +170,37 @@ final class Purger
     }
 
     /**
+     * Whether every page of the site WordPress is on goes: nothing of it needs
+     * to be worked out any more. On a multisite, past CLEAR_ABOVE pages of the
+     * site it does from here on: flush() may run on another site, and would
+     * send those pages alone.
+     */
+    public function wantsSite(): bool
+    {
+        $site = $this->siteScope();
+        if ($site === null || $this->everything) {
+            return $this->wantsEverything();
+        }
+        $prefix = substr($site, 0, -1);
+        foreach (array_keys($this->sites) as $whole) {
+            if (str_starts_with($prefix, substr($whole, 0, -1))) {
+                return true;
+            }
+        }
+        if (count($this->pages) <= self::CLEAR_ABOVE) {
+            return false;
+        }
+        $others = array_filter($this->pages, static fn (string $page): bool => ! str_starts_with($page, $prefix), ARRAY_FILTER_USE_KEY);
+        if (count($this->pages) - count($others) <= self::CLEAR_ABOVE) {
+            return false;
+        }
+        $this->pages = $others;
+        $this->sites[$site] = true;
+
+        return true;
+    }
+
+    /**
      * Asks Cipi to purge what was collected, and forgets it.
      *
      * `everything`: every page of the app. `sites`: on a multisite, the sites

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**A product moved to another category stayed listed in the old one.** WooCommerce's REST API, an import or a sync, `wp post term` and `wp_set_post_terms()` change a post's terms without saving the post, and the archive it left was not purged; with `wp post term` and `wp_set_post_terms()`, nothing was. They purge now what an update of the post does, once, with the archives it leaves and, where its category is in its address (`/%category%/%postname%/`), the old address. The same terms set again purge nothing. Deleting a term purges each post that had it too; past about 1,500 pages, every page of the site.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

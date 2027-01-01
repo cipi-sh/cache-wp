@@ -9,6 +9,8 @@
  * | A post published, updated, unpublished        | the post, its archives, the listings          |
  * | …its terms saved after it (the block editor)  | the archives of the terms it has now          |
  * | Its slug, parent, terms, author, date changed | the old address and the old archives too      |
+ * | A term given or taken alone (WooCommerce, CLI) | the same as an update, with the archives and  |
+ * |                                               | the address it leaves                        |
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
@@ -37,6 +39,14 @@ final class Hooks
         'site_icon', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
     ];
 
+    /**
+     * By site and post: what a change of its terms left behind, until its pages are worked out, which
+     * a save does at its end, and flush() for the rest.
+     *
+     * @var array<int, array<int, array{link?: string, terms: array<string, list<int>>}>>
+     */
+    private array $termsOf = [];
+
     public function __construct(private Purger $purger, private Settings $settings) {}
 
     public function register(): void
@@ -51,6 +61,9 @@ final class Hooks
         add_action('pre_post_update', [$this, 'rememberLink'], 10, 1);
         add_action('post_updated', [$this, 'onUpdated'], 10, 3);
         add_action('wp_after_insert_post', [$this, 'onSaved'], 10, 4);
+        // Before the terms are written, not after: the post is still at its old address (/%category%/%postname%/).
+        add_action('add_term_relationship', [$this, 'onTerms'], 10, 3);
+        add_action('delete_term_relationships', [$this, 'onTerms'], 10, 3);
         add_action('wp_trash_post', [$this, 'onRemove'], 10, 1);
         add_action('before_delete_post', [$this, 'onRemove'], 10, 1);
 
@@ -124,6 +137,10 @@ final class Hooks
         if (! self::public($post) || ($new !== 'publish' && $old !== 'publish')) {
             return;
         }
+        if ($old !== 'publish') {
+            // Not on the site until now: the address it had before its terms were set was never a page.
+            unset($this->termsOf[get_current_blog_id()][$post->ID]['link']);
+        }
         $this->post($post, $new === 'publish' ? ($old === 'publish' ? 'updated' : 'published') : 'unpublished');
     }
 
@@ -150,6 +167,105 @@ final class Hooks
             return;
         }
         $this->post($post, $before instanceof \WP_Post && $before->post_status === 'publish' ? 'updated' : 'published');
+    }
+
+    /**
+     * A post is about to be given a term, or to lose some. A save does it, and
+     * then its own events purge what is written down here. So do, without a
+     * save, wp_set_post_terms(), `wp post term`, WooCommerce saving a product
+     * (its REST API, an import, a sync), a plugin: nothing above saw the
+     * archive the post left, and a product moved to another category stayed
+     * listed in the old one.
+     *
+     * Terms set again as they were, as every save does, fire nothing. (Taking
+     * one the post does not have does: a purge for nothing.) What they touch is
+     * worked out later, once per post, when WordPress has its new terms and its
+     * new address.
+     *
+     * Code of the site (a filter of an address) that throws here would stop
+     * WordPress before it writes the terms: it is caught.
+     *
+     * Left untyped: WordPress passes on what its caller gave.
+     *
+     * @param  mixed  $objectId
+     * @param  mixed  $ttIds  a term_taxonomy_id, or a list of them
+     * @param  mixed  $taxonomy
+     */
+    public function onTerms($objectId, $ttIds, $taxonomy): void
+    {
+        try {
+            $this->termsChange((int) $objectId, array_map('intval', (array) $ttIds), (string) $taxonomy);
+        } catch (\Throwable $e) {
+            self::warn('post ' . (int) $objectId, $e);
+        }
+    }
+
+    /** @param  list<int>  $ttIds */
+    private function termsChange(int $postId, array $ttIds, string $taxonomy): void
+    {
+        // Deleting a category moves each of its posts: once every page goes, the rest is work for nothing.
+        if ($this->purger->wantsSite() || ! Rules::publicTaxonomy($taxonomy)) {
+            return;
+        }
+        $post = get_post($postId);
+        // An id of another kind of object (a link, a user) can be a post's too.
+        if (! $post instanceof \WP_Post || $post->post_status !== 'publish' || ! self::public($post) || ! is_object_in_taxonomy($post->post_type, $taxonomy)) {
+            return;
+        }
+        // Post 1 of one site of a multisite is not post 1 of another.
+        $site = get_current_blog_id();
+        $first = ! isset($this->termsOf[$site][$post->ID]);
+        $this->termsOf[$site][$post->ID]['terms'][$taxonomy] = array_merge($this->termsOf[$site][$post->ID]['terms'][$taxonomy] ?? [], $ttIds);
+        // Each is a page at least: past that many, one clear of the site.
+        if (count($this->termsOf[$site]) > Purger::CLEAR_ABOVE) {
+            unset($this->termsOf[$site]);
+            $this->purger->everything(Reason::of('post_terms', $post->post_type, $post->post_name));
+        } elseif ($first) {
+            // Last: if a filter throws, the terms are written down all the same.
+            $this->termsOf[$site][$post->ID]['link'] = (string) get_permalink($post);
+        }
+    }
+
+    /**
+     * The posts whose terms changed and that no save has purged since.
+     *
+     * Code of the site (a filter) that throws for one of them stops neither the
+     * others nor what the request has queued already: that post purges the
+     * least that is known of it.
+     */
+    private function postsLeft(): void
+    {
+        foreach (array_filter($this->termsOf) as $site => $posts) {
+            $elsewhere = $site !== get_current_blog_id();
+            try {
+                if ($elsewhere) {
+                    switch_to_blog($site);
+                }
+                foreach ($posts as $id => $left) {
+                    $post = get_post($id);
+                    // Gone since, or not public any more: what it was on was purged then.
+                    if (! $post instanceof \WP_Post || $post->post_status !== 'publish') {
+                        continue;
+                    }
+                    try {
+                        if ($this->purger->wantsSite()) {
+                            break;
+                        }
+                        if (self::public($post)) {
+                            $this->post($post, 'terms');
+                        }
+                    } catch (\Throwable $e) {
+                        $this->purger->addMany(Rules::leastFor($id, $left['link'] ?? '', $left['terms']), Reason::of('post_terms', $post->post_type, $post->post_name));
+                        self::warn("post {$id}", $e);
+                    }
+                }
+            } finally {
+                if ($elsewhere) {
+                    restore_current_blog();
+                }
+            }
+        }
+        $this->termsOf = [];
     }
 
     public function onRemove(int $postId): void
@@ -271,6 +387,12 @@ final class Hooks
 
     public function flush(): void
     {
+        try {
+            $this->postsLeft();
+        } catch (\Throwable $e) {
+            // What the request has queued already goes all the same.
+            self::warn('the posts whose terms changed', $e);
+        }
         if (! $this->purger->pending()) {
             return;
         }
@@ -310,7 +432,23 @@ final class Hooks
 
     private function post(\WP_Post $post, string $why): void
     {
-        $this->purger->addMany(Rules::forPost($post), Reason::of("post_{$why}", $post->post_type, $post->post_name));
+        $site = get_current_blog_id();
+        $left = $this->termsOf[$site][$post->ID] ?? [];
+        $this->purger->addMany(Rules::forPost($post, $left['link'] ?? '', $left['terms'] ?? []), Reason::of("post_{$why}", $post->post_type, $post->post_name));
+        // Not before: if a filter throws, postsLeft() still has them.
+        unset($this->termsOf[$site][$post->ID]);
+    }
+
+    /**
+     * Code of the site threw. In PHP's log, with WP_DEBUG: not a notice of PHP's,
+     * which some projects turn into another exception. Not its message, nor a
+     * path, which can say what is private: what it is, and where.
+     */
+    private static function warn(string $what, \Throwable $e): void
+    {
+        if (defined('WP_DEBUG') && WP_DEBUG) {
+            error_log(sprintf('Cipi Cache: not every page of %s could be worked out: %s in %s, line %d', $what, get_debug_type($e), basename($e->getFile()), $e->getLine()));
+        }
     }
 
     private function commentPost(int $postId): void

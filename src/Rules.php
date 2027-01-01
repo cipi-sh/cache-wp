@@ -25,8 +25,12 @@ if (! defined('ABSPATH')) {
 
 final class Rules
 {
-    /** @return list<string> the pages a post is on — its own first */
-    public static function forPost(\WP_Post $post): array
+    /**
+     * @param  string  $was  its address before its terms changed (it can have a category in it)
+     * @param  array<string, list<int>>  $changed  by taxonomy, the terms it was given or lost (term_taxonomy_ids)
+     * @return list<string> the pages a post is on — its own first
+     */
+    public static function forPost(\WP_Post $post, string $was = '', array $changed = []): array
     {
         $pages = [];
         $link = get_permalink($post);
@@ -39,9 +43,12 @@ final class Rules
         if (is_string($old) && $old !== '' && $old !== $link) {
             $pages = array_merge($pages, self::under($old));
         }
+        if ($was !== '' && $was !== $link && $was !== $old) {
+            $pages = array_merge($pages, self::under($was));
+        }
         // An archive's address can be the start of its posts' own: /2026/ of /2026/11/27/hello/, /shop/ of
         // /shop/red-shoes/. (The old link too: a post unpublished has lost its own.)
-        $own = [self::path((string) $link), self::path((string) $old)];
+        $own = [self::path((string) $link), self::path((string) $old), self::path($was)];
 
         $pages = array_merge($pages, self::listings());
 
@@ -58,8 +65,13 @@ final class Rules
                 continue;
             }
             $terms = get_the_terms($post, $taxonomy);
-            if (! is_array($terms)) {
-                continue;
+            $terms = is_array($terms) ? $terms : [];
+            // The archives it left. Together with the ones it is in: posts under one of them are under each.
+            foreach (array_diff(array_unique($changed[$taxonomy] ?? []), array_column($terms, 'term_taxonomy_id')) as $ttId) {
+                $term = get_term_by('term_taxonomy_id', $ttId, $taxonomy);
+                if ($term instanceof \WP_Term) {
+                    $terms[] = $term;
+                }
             }
             $links = [];
             foreach ($terms as $term) {
@@ -106,6 +118,46 @@ final class Rules
         }
 
         $pages = apply_filters('cipi_cache_post_pages', $pages, $post);
+
+        return self::unique($pages);
+    }
+
+    /**
+     * The least a change of a post's terms touches, for when code of the site
+     * throws in forPost(): the address it had, the one it has, the listings,
+     * the archives of the terms it was given or lost. Each on its own, without
+     * those that throw too. An archive goes with its own pages alone: whether
+     * posts are under it may not be known.
+     *
+     * @param  string  $was  as for forPost()
+     * @param  array<string, list<int>>  $changed  as for forPost()
+     * @return list<string>
+     */
+    public static function leastFor(int $postId, string $was, array $changed): array
+    {
+        $parts = [
+            static fn (): array => $was !== '' ? self::under($was) : [],
+            static fn (): array => self::under((string) get_permalink($postId)),
+            static fn (): array => self::listings(),
+        ];
+        foreach ($changed as $taxonomy => $ttIds) {
+            foreach (array_unique($ttIds) as $ttId) {
+                $parts[] = static function () use ($taxonomy, $ttId): array {
+                    $term = get_term_by('term_taxonomy_id', $ttId, $taxonomy);
+                    $links = $term instanceof \WP_Term ? array_filter(array_map(static fn (\WP_Term $t) => get_term_link($t), self::termAndParents($term)), 'is_string') : [];
+
+                    return self::archives($links, array_map(static fn (string $link): string => rtrim(self::path($link), '/') . '/', $links));
+                };
+            }
+        }
+        $pages = [];
+        foreach ($parts as $part) {
+            try {
+                $pages = array_merge($pages, $part());
+            } catch (\Throwable) {
+                // Hooks says what threw first.
+            }
+        }
 
         return self::unique($pages);
     }
