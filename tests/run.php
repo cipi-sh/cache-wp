@@ -66,7 +66,7 @@ namespace {
     function is_multisite(): bool { return $GLOBALS['wp']['multisite']; }
     function get_current_blog_id(): int { return $GLOBALS['wp']['blog_id'] ?? 1; }
     // Site 2 is under /two/: its pages are its own, the posts and terms are the same ones.
-    function switch_to_blog(int $id): bool { $GLOBALS['wp']['blogs'][] = get_current_blog_id(); $GLOBALS['wp']['blog_id'] = $id; $GLOBALS['wp']['home'] = 'https://blog.example.com' . ($id === 2 ? '/two' : ''); return true; }
+    function switch_to_blog(int $id): bool { $GLOBALS['wp']['blogs'][] = get_current_blog_id(); $GLOBALS['wp']['blog_id'] = $id; $GLOBALS['wp']['home'] = 'https://blog.example.com' . ($id === 2 ? '/two' : ''); do_action('switch_blog', $id); return true; }
     function restore_current_blog(): bool { switch_to_blog(array_pop($GLOBALS['wp']['blogs'])); array_pop($GLOBALS['wp']['blogs']); return true; }
     function get_option(string $k, $d = false) { return $GLOBALS['wp']['options'][$k] ?? $d; }
     function update_option(string $k, $v, $autoload = null): bool { $GLOBALS['wp']['options'][$k] = $v; return true; }
@@ -80,6 +80,7 @@ namespace {
         if (! $p) {
             return false;
         }
+        apply_filters('post_link', '', $p);
         if (isset($GLOBALS['wp']['links'][$p->ID])) {
             $link = $GLOBALS['wp']['links'][$p->ID];
             // As WordPress with /%category%/%postname%/: of its categories, the one with the lowest id.
@@ -613,6 +614,59 @@ namespace Cipi\Cache\Tests {
         'its terms set alone, then the post deleted: the archive it had left too');
     unset($w['links']);
 
+    // Code of the site that throws: the terms are written, and the rest of the request is purged all the same.
+    defined('WP_DEBUG') || define('WP_DEBUG', true);
+    $phpLog = (string) tempnam(sys_get_temp_dir(), 'cipi');
+    $phpLogWas = ini_set('error_log', $phpLog);
+    $throws = function (string $hook, int $id, bool $now = true) use (&$w, &$throwing): void {
+        $throwing = $now;
+        $w['filters'][$hook][] = function ($value, $post) use ($id, &$throwing) {
+            return $throwing && $post->ID === $id ? throw new \RuntimeException('private: /home/blog/secret') : $value;
+        };
+    };
+    $w['posts'][14] = new \WP_Post(['ID' => 14, 'post_name' => 'another']);
+    // A product saved, post 10 moved from events to music, post 14 given a tag.
+    $three = function () use (&$w, &$throwing): void {
+        $w['post_terms'][10]['category'] = [$w['terms'][5]];
+        unset($w['post_terms'][14]);
+        do_action('transition_post_status', 'publish', 'publish', $w['posts'][30]);
+        wp_set_object_terms(10, [6], 'category');
+        wp_set_object_terms(14, [3], 'post_tag');
+        $throwing = true;
+    };
+    $throws('cipi_cache_post_pages', 10);
+    $all = $asked($three);
+    $ok(count($ran) === 1 && in_array('/product/red-shoes/*', $all, true) && in_array('/another/*', $all, true), 'a filter of the site throws for a post (cipi_cache_post_pages): the other posts of the request are purged');
+    $ok(array_diff(['/hello-world/*', '/category/events/', '/category/events/page/*', '/category/music/', '/'], $all) === [],
+        '…and of that post its address, the archive it leaves, the one it joins, the listings');
+    $said = (string) file_get_contents($phpLog);
+    $ok(substr_count($said, 'Cipi Cache:') === 1 && str_contains($said, 'of post 10 could be worked out: RuntimeException in run.php, line ') && ! str_contains($said, 'private') && ! str_contains($said, 'hello-world') && ! str_contains($said, __DIR__),
+        '…and PHP\'s log says which post and what threw, with WP_DEBUG: not its message, no address, no path');
+    array_pop($w['filters']['cipi_cache_post_pages']);
+
+    $throws('post_link', 10, false);
+    $all = $asked($three);
+    $ok(in_array('/product/red-shoes/*', $all, true) && in_array('/another/*', $all, true) && in_array('/hello-world/*', $all, true), 'the address of a post throws at the end of the request (post_link): the address it had is purged');
+    $all = $asked($three); // it throws from the start
+    $ok($w['post_terms'][10]['category'] === [$w['terms'][6]] && in_array('/product/red-shoes/*', $all, true) && in_array('/category/events/', $all, true) && in_array('/category/music/', $all, true) && ! in_array('/category/events/*', $all, true),
+        '…and when the terms are set: they are set all the same, and both archives go, each with its own pages alone');
+    array_pop($w['filters']['post_link']);
+
+    // A save that throws goes on throwing, as it did. The archive the post left is not forgotten.
+    $w['post_terms'][10]['category'] = [$w['terms'][5]];
+    $throws('cipi_cache_post_pages', 10);
+    $threw = false;
+    $all = $asked(function () use (&$w, &$threw): void {
+        wp_set_object_terms(10, [6], 'category');
+        try {
+            do_action('transition_post_status', 'publish', 'publish', $w['posts'][10]);
+        } catch (\RuntimeException) {
+            $threw = true;
+        }
+    });
+    $ok($threw && in_array('/category/events/', $all, true) && in_array('/hello-world/*', $all, true), 'a save that throws: the same exception as before, and the post is purged at the end of the request');
+    array_pop($w['filters']['cipi_cache_post_pages']);
+
     // Past Purger::CLEAR_ABOVE posts, every page: not one call per post.
     $many = function () use (&$w, &$counted): void {
         foreach (range(1001, 1001 + Purger::CLEAR_ABOVE) as $id) {
@@ -643,6 +697,35 @@ namespace Cipi\Cache\Tests {
     });
     $ok(in_array('https://blog.example.com/hello-world/*', $all, true) && in_array('https://blog.example.com/two/hello-world/*', $all, true) && in_array('https://blog.example.com/two/category/events/*', $all, true)
         && home_url() === 'https://blog.example.com' && get_current_blog_id() === 1, 'on a multisite, the same post id on two sites (switch_to_blog): each on its own site, and back where it was');
+    foreach (['post_link', 'cipi_cache_post_pages'] as $hook) {
+        $w['post_terms'][10]['category'] = $w['post_terms'][14]['category'] = [$w['terms'][5]];
+        $throws($hook, 10, false);
+        $all = $asked(function () use (&$throwing): void {
+            switch_to_blog(2);
+            wp_set_object_terms(10, [6], 'category');
+            restore_current_blog();
+            wp_set_object_terms(14, [6], 'category');
+            $throwing = true;
+        });
+        $ok(in_array('https://blog.example.com/two/hello-world/*', $all, true) && in_array('https://blog.example.com/two/category/events/', $all, true) && in_array('https://blog.example.com/another/*', $all, true)
+            && home_url() === 'https://blog.example.com' && get_current_blog_id() === 1, "on a multisite, {$hook} throws for a post of another site: its address and its archives there, the posts of this one, and back where it was");
+        array_pop($w['filters'][$hook]);
+    }
+    $throwing = false;
+    add_action('switch_blog', function ($id) use (&$throwing): void { if ($throwing && $id === 2) { throw new \RuntimeException('no'); } });
+    $all = $asked(function () use (&$w, &$throwing): void {
+        do_action('transition_post_status', 'publish', 'publish', $w['posts'][30]);
+        switch_to_blog(2);
+        wp_set_object_terms(10, [5], 'category');
+        restore_current_blog();
+        $throwing = true;
+    });
+    $ok(in_array('https://blog.example.com/product/red-shoes/*', $all, true) && home_url() === 'https://blog.example.com', '…and when the move to the other site throws: what was queued goes, and back where it was');
+    array_pop($w['actions']['switch_blog']);
+    ini_set('error_log', (string) $phpLogWas);
+    unlink($phpLog);
+    unset($w['posts'][14], $w['post_terms'][14]);
+    $w['post_terms'][10]['category'] = [$w['terms'][6]];
     $counted = 0;
     $looked = 0;
     $w['filters']['cipi_cache_post_type_public'] = [function (bool $public) use (&$looked): bool { $looked++; return $public; }];
