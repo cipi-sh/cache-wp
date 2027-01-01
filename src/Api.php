@@ -77,7 +77,7 @@ final class Api
      * purge: how many pages the cache holds has just changed.
      *
      * @param  \WP_REST_Request|null  $request
-     * @return array{ok: bool, text: string, log: list<array<string, mixed>>, connection: array{state: string, text: string}, cache: list<array<string, mixed>>, summary: array<string, mixed>}|\WP_Error
+     * @return array{ok: bool, tone: 'success'|'warning'|'error', text: string, log: list<array<string, mixed>>, connection: array{state: string, text: string}, cache: list<array<string, mixed>>, summary: array<string, mixed>}|\WP_Error
      */
     public function purge($request = null)
     {
@@ -106,7 +106,10 @@ final class Api
 
         $status = $this->purger->status();
 
-        return ['ok' => $result['ok'], 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings), 'connection' => Admin::answered($status, $this->purger->app())] + Admin::standing($status, $this->purger->app());
+        // As the notices of wp-admin: the page cache off is not an error, and nothing was purged.
+        $tone = $result['ok'] ? (Purger::found($result['output'])['off'] ? 'warning' : 'success') : 'error';
+
+        return ['ok' => $result['ok'], 'tone' => $tone, 'text' => Admin::purged($result), 'log' => Admin::logRows($this->settings), 'connection' => Admin::answered($status, $this->purger->app())] + Admin::standing($status, $this->purger->app());
     }
 
     /**

@@ -10,11 +10,10 @@ import {
 	ToggleControl,
 	VisuallyHidden,
 } from '@wordpress/components';
-import { useDispatch } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
-import { store as noticesStore } from '@wordpress/notices';
 
-import AlwaysNotices from './AlwaysNotices';
+import AlwaysNotices, { idleTitle, lostTitle, spoken } from './AlwaysNotices';
+import { useMessage } from './Notices';
 import UnsavedBar from './UnsavedBar';
 
 const linesOf = ( text ) =>
@@ -49,7 +48,9 @@ export default function Settings( { saved, neverPurged, groups, onSaved } ) {
 	const alwaysNotices = useRef();
 	// The save said something new about those lines.
 	const news = useRef( false );
-	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
+	// What a screen reader is told of them, in a region of its own.
+	const [ said, setSaid ] = useState( '' );
+	const { say, clear } = useMessage();
 	const value = {
 		enabled,
 		mode,
@@ -108,7 +109,8 @@ export default function Settings( { saved, neverPurged, groups, onSaved } ) {
 			return;
 		}
 		byPointer.current = event.detail > 0;
-		removeAllNotices();
+		clear();
+		setSaid( '' );
 		setNotSaved( [] );
 		setSaving( true );
 		apiFetch( {
@@ -131,16 +133,26 @@ export default function Settings( { saved, neverPurged, groups, onSaved } ) {
 					lost.length > 0 ||
 					( idle.length > 0 && ! same( idle, neverPurged ) );
 				setNotSaved( lost );
+				if ( news.current ) {
+					setSaid(
+						[
+							lost.length && spoken( lostTitle( lost ), lost ),
+							idle.length && spoken( idleTitle( idle ), idle ),
+						]
+							.filter( Boolean )
+							.join( ' ' )
+					);
+				}
 				onSaved( stored, idle );
 				// The notice of the lines not saved says that the rest is.
 				if ( lost.length === 0 ) {
-					createNotice( 'success', 'Settings saved.', {
+					say( 'success', 'Settings saved.', {
 						type: 'snackbar',
 					} );
 				}
 			} )
 			.catch( ( err ) =>
-				createNotice(
+				say(
 					'error',
 					err.message || 'The settings could not be saved.'
 				)
@@ -258,6 +270,7 @@ export default function Settings( { saved, neverPurged, groups, onSaved } ) {
 				{ unsaved &&
 					'Unsaved changes. Undo and Save changes are at the end of the page.' }
 			</VisuallyHidden>
+			<VisuallyHidden role="status">{ said }</VisuallyHidden>
 			{ unsaved && (
 				<UnsavedBar saving={ saving } onUndo={ undo } onSave={ save } />
 			) }

@@ -140,7 +140,8 @@ export default function Overview( {
 					{ checking ? 'Checking…' : 'Check again' }
 				</Button>
 				<VisuallyHidden role="status">
-					{ asked && ! checking && `${ word }. ${ detail }` }
+					{ asked &&
+						( checking ? 'Checking…' : `${ word }. ${ detail }` ) }
 				</VisuallyHidden>
 			</Figure>
 		);
@@ -197,12 +198,17 @@ export default function Overview( {
 				</div>
 			</Card>
 
+			{ /*
+			 * These two say how things stand, and only to the eye (spokenMessage): they come up with
+			 * the answer to a purge, and the last message sent to a screen reader erases the others.
+			 */ }
 			{ summary.nearlyFull && (
 				// At the largest size Cipi takes there is nothing to change: the notice says what happens, no action.
 				<Notice
 					status={ summary.canGrow ? 'warning' : 'info' }
 					isDismissible={ false }
 					className="cipi-look"
+					spokenMessage=""
 					actions={
 						summary.canGrow
 							? [
@@ -234,6 +240,7 @@ export default function Overview( {
 					status="warning"
 					isDismissible={ false }
 					className="cipi-look"
+					spokenMessage=""
 					actions={ [
 						{
 							label: 'How to change it',

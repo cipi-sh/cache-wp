@@ -1,13 +1,11 @@
 import apiFetch from '@wordpress/api-fetch';
-import { TabPanel } from '@wordpress/components';
-import { useDispatch } from '@wordpress/data';
+import { TabPanel, VisuallyHidden } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
-import { store as noticesStore } from '@wordpress/notices';
 import { addQueryArgs } from '@wordpress/url';
 
 import Header from './Header';
 import Log from './Log';
-import Notices from './Notices';
+import Notices, { useMessage } from './Notices';
 import Overview from './Overview';
 import Server from './Server';
 import Settings from './Settings';
@@ -43,9 +41,9 @@ export default function App( { boot } ) {
 	// What is being purged: 'all', 'path', or nothing.
 	const [ purging, setPurging ] = useState( null );
 	const tabs = useRef();
-	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
+	const { say, clear } = useMessage();
 	const failed = ( err ) =>
-		createNotice( 'error', err.message || 'The request failed.' );
+		say( 'error', err.message || 'The request failed.' );
 
 	const select = ( name ) => {
 		setTab( name );
@@ -105,7 +103,7 @@ export default function App( { boot } ) {
 		if ( purging ) {
 			return Promise.resolve( false );
 		}
-		removeAllNotices();
+		clear();
 		setPurging( path ? 'path' : 'all' );
 		return apiFetch( {
 			path: '/cipi-cache/v1/purge',
@@ -118,10 +116,12 @@ export default function App( { boot } ) {
 				setConnection( res.connection );
 				setCache( res.cache );
 				setSummary( res.summary );
-				createNotice( res.ok ? 'success' : 'error', res.text, {
-					type: res.ok ? 'snackbar' : 'default',
+				// An error stays, and so does a cache that is off: neither is done and gone.
+				say( res.tone, res.text, {
+					type: res.tone === 'success' ? 'snackbar' : 'default',
+					// Not in a snackbar: WordPress's closes on Enter, and its button does nothing.
 					actions:
-						tab === 'log'
+						res.ok || tab === 'log'
 							? []
 							: [
 									{
@@ -189,6 +189,10 @@ export default function App( { boot } ) {
 				canPurge={ ! purging }
 				onPurge={ () => purge() }
 			/>
+			{ /* Always there, so what comes into it is said. The answer is a message, which says itself. */ }
+			<VisuallyHidden role="status">
+				{ purging && 'Purging…' }
+			</VisuallyHidden>
 			<TabPanel
 				key={ jumps }
 				className="cipi-tabs"

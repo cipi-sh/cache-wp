@@ -310,6 +310,14 @@
 	left: calc(36px + min(100% - 36px, 1264px) / 2);
 }
 
+/* Here WordPress folds the menu by itself, and the class is not .folded. */
+@media (min-width: 783px) and (max-width: 960px) {
+
+	.auto-fold .cipi-unsaved {
+		left: calc(36px + min(100% - 36px, 1264px) / 2);
+	}
+}
+
 .cipi-unsaved__text {
 	display: inline-flex;
 	gap: 8px;
@@ -814,18 +822,33 @@
 	color: #50575e;
 }
 
-/* Between its two edges: by itself the list is as wide as the window. */
+/*
+ * From the edge of the cards: the admin menu, 160px wide or 36px folded, and
+ * the 32px of .cipi-body. Without its two edges it is as wide as the window.
+ */
 .cipi-snackbars {
 	position: fixed;
 	right: 24px;
 	bottom: 24px;
-	left: 184px;
+	left: 192px;
 	width: auto;
 	z-index: 100000;
 }
 
 .folded .cipi-snackbars {
-	left: 60px;
+	left: 68px;
+}
+
+@media (min-width: 783px) and (max-width: 960px) {
+
+	.auto-fold .cipi-snackbars {
+		left: 68px;
+	}
+}
+
+/* 16px above the bar of unsaved changes: 24px from the edge, 56px tall. */
+body:has(> .cipi-unsaved) .cipi-snackbars {
+	bottom: 96px;
 }
 
 @media (max-width: 782px) {
@@ -881,6 +904,11 @@
 	.cipi-snackbars {
 		left: 16px;
 		right: 16px;
+	}
+
+	/* The bar is 86px tall here. */
+	body:has(> .cipi-unsaved) .cipi-snackbars {
+		bottom: 126px;
 	}
 
 	/* On a phone: the words above, the two buttons side by side below. */

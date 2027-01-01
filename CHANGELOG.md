@@ -104,6 +104,13 @@
 
 **The sitemaps of Yoast SEO, SEOPress and All in One SEO.** These plugins have an index and one map for each post type and taxonomy. Only the index was purged, so a new post was missing from `/post-sitemap.xml` until the page expired. Now a post or a term purges the maps it can be in, and the maps of other types stay in the cache. Without one of these plugins nothing changes.
 
+**The Cipi Cache page shows one message at a time.** Messages piled up at the bottom for ten seconds each, so *Settings saved.* could stay beside an error that said the opposite. A new message now takes the place of the one before.
+
+- **A purge with the page cache off** answers with a yellow notice that stays, as in the notices of wp-admin, not with the message of a purge that went through. The answer of `POST …/purge` has a `tone` for it: `success`, `warning` or `error`.
+- **A screen reader** hears why a purge failed: the notice about the state of the cache came with the answer and erased it. It also hears that a purge, or *Check again*, is under way.
+- **See the log** is on errors only. On a message that goes by, Enter closed the message instead of opening the log.
+- The message starts where the cards do, and stays above the bar of unsaved changes. In a window from 783 to 960 pixels wide, the bar is in the middle of the page again.
+
 ## [1.3.0] — 2026-12-23
 
 ### Added

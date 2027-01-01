@@ -2601,6 +2601,9 @@ namespace Cipi\Cache\Tests {
     $w['options'][Settings::LOG_OPTION] = [['time' => 1, 'ok' => false, 'everything' => true, 'pages' => [], 'count' => 0, 'output' => '', 'reasons' => []]];
     $r = (new Api($mute, $settings))->purge();
     $ok(! $r['ok'] && $r['text'] === 'The cache could not be purged: the command failed, and the server said nothing.' && $r['connection'] === ['state' => 'error', 'text' => 'Cipi could not be reached: ' . Purger::NO_ANSWER] && $r['cache'][0]['value'] === 'Cipi did not say: ' . Purger::NO_ANSWER, '…the page says so, and that Cipi is not reached');
+    $tone = fn (int $code, string $output): string => (new Api(new Purger('blog', fn (array $argv): array => [$code, $output]), $settings))->purge()['tone'];
+    $ok([$r['tone'], $tone(0, $isOff), $tone(0, $files(3)), $tone(0, $files(0))] === ['error', 'warning', 'success', 'success'], '…and how the answer is shown: an error, a warning when the page cache is off, a message that goes by for the rest');
+    $w['options'][Settings::LOG_OPTION] = array_slice($w['options'][Settings::LOG_OPTION], -2);
     $ok($r['log'][0]['output'] === Purger::NO_ANSWER && $r['log'][1]['output'] === Purger::NO_ANSWER, '…and the log, for a failure it kept without a word too');
     $cli = function (Purger $p, array $args, array $assoc = []) use ($settings): array {
         \WP_CLI::$lines = [];
