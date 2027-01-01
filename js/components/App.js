@@ -156,7 +156,13 @@ export default function App( { boot } ) {
 			case 'log':
 				return <Log rows={ log } />;
 			case 'server':
-				return <Server boot={ boot } rows={ cache } />;
+				return (
+					<Server
+						boot={ boot }
+						rows={ cache }
+						state={ summary.state }
+					/>
+				);
 			default:
 				return (
 					<Overview

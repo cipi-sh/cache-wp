@@ -10,6 +10,12 @@
 
 - **On Bedrock and Radicle** (Cipi 6.0.0 and later) Cipi's lines are in the `.env`, and the line on the page says which step is left: the four lines of the project that read them, the plugin, or its drop-in to commit. On an older Cipi it says to update. The README has the steps.
 
+**The site's own cookies and tracking parameters.** Cipi 6.0.0 lets an app name the cookies that skip its page cache and the parameters that do not change a page. **Cipi Cache → Server** has a line for each, *Cookies that skip it* and *Tracking parameters*, with the `cipi cache` command that changes it, and `wp cipi-cache status` lists them when there are any. A Cipi before 6.0.0 does not say, and the lines are not there. `Status::data()` has `cookies` and `params`: a list, or null when Cipi does not say.
+
+**Is a page cached?**, on the same tab. Type a path, press **Check**: your browser asks for the page without your cookies, as a new visitor does, and the card says how the page cache answered, why, and what to do. The five reasons of `X-Cache-Skip` need Cipi 6.0.5. It asks only when you press the button, and only for pages of this site. A command that asks the same from a terminal is below it; it is all there is when wp-admin is on another address than the site. *What Cipi never caches* has the word of `X-Cache-Skip` next to each rule.
+
+- Nothing changes in what is purged, nor on the server.
+
 ### Fixed
 
 **A product moved to another category stayed listed in the old one.** WooCommerce's REST API, an import or a sync, `wp post term` and `wp_set_post_terms()` change a post's terms without saving the post, and the archive it left was not purged; with `wp post term` and `wp_set_post_terms()`, nothing was. They purge now what an update of the post does, once, with the archives it leaves and, where its category is in its address (`/%category%/%postname%/`), the old address. The same terms set again purge nothing. Deleting a term purges each post that had it too; past about 1,500 pages, every page of the site.

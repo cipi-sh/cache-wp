@@ -90,8 +90,8 @@ final class Status
      * to run on the server.
      *
      * `key` names the line whatever its words: cache, settings (a Cipi too
-     * old to say more), ttl, size, where, holds, deploy, warm, exclude, object,
-     * cipi.
+     * old to say more), ttl, size, where, holds, deploy, warm, exclude,
+     * cookies, params, object, cipi.
      * `attention` is for what the admin should look at; `hint`, the values a
      * command takes, or a word where there is no command.
      *
@@ -184,6 +184,16 @@ final class Status
             $rows[] = $d['exclude'] === []
                 ? $row('exclude', 'Never cached', "no path of this site's own — only {$never}", ["{$cipi} exclude add <path>"], false, "/cart* · /feed")
                 : $row('exclude', 'Never cached', implode(' ', $d['exclude']) . " — and {$never}", ["{$cipi} exclude add <path>", "{$cipi} exclude remove <path>"], false, "/cart* · /feed");
+            // The site's own, besides the ones Cipi knows for every app: from Cipi 6.0.0, and no line before.
+            $known = 'those Cipi knows: a login, a comment, a cart, a session';
+            $add = static fn (string $what, array $names): array => $names === [] ? ["{$cipi} {$what} add <name>"] : ["{$cipi} {$what} add <name>", "{$cipi} {$what} remove <name>"];
+            if ($d['cookies'] !== null) {
+                $rows[] = $row('cookies', 'Cookies that skip it', $d['cookies'] === [] ? "none of this site's own — only {$known}" : implode(' ', $d['cookies']) . " — and {$known}", $add('cookies', $d['cookies']), false, 'wmc_current_currency — never a cookie every visitor gets');
+            }
+            if ($d['params'] !== null) {
+                $tracking = 'utm_*, fbclid, gclid and the like: a link with only these is cached';
+                $rows[] = $row('params', 'Tracking parameters', $d['params'] === [] ? "none of this site's own — only {$tracking}" : implode(' ', $d['params']) . " — and {$tracking}", $add('params', $d['params']), false, 'aff_id — only if PHP does not read it');
+            }
         }
         if ($d['cipi'] !== '') {
             $rows[] = $row('cipi', 'Cipi', $d['cipi']);
@@ -333,6 +343,10 @@ final class Status
                 $exclude[] = $path;
             }
         }
+        // Null: a Cipi from before 6.0.0, which does not say.
+        $names = static fn (string $key, string $pattern): ?array => is_array($json[$key] ?? null)
+            ? array_slice(array_values(array_filter($json[$key], static fn ($name): bool => is_string($name) && preg_match($pattern, $name) === 1)), 0, 100)
+            : null;
         $text = static fn (string $key, string $pattern): string => is_string($json[$key] ?? null) && preg_match($pattern, $json[$key]) ? $json[$key] : '';
         $count = static fn (string $key): int => is_int($json[$key] ?? null) ? max(0, $json[$key]) : 0;
 
@@ -349,6 +363,8 @@ final class Status
             // Null: a Cipi from before 6.0.0, which has no warming and does not say.
             'warm' => is_bool($json['warm'] ?? null) ? $json['warm'] : null,
             'exclude' => $exclude,
+            'cookies' => $names('cookies', '/^[A-Za-z0-9_-]{1,64}\*?$/D'),
+            'params' => $names('params', '/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/D'),
             'files' => $count('files'),
             'bytes' => $count('bytes'),
             'cipi' => $text('cipi', '/^[0-9]+(\.[0-9]+){1,3}$/'),

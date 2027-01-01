@@ -60,11 +60,61 @@ The app is the Linux user PHP runs as — on Cipi, the app's name. Define `CIPI_
 
 ## How the cache is set up
 
-**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
+**Cipi Cache → Server** shows how Cipi caches the site: on or off, how long a page is kept, the size, on disk or in memory, the pages it holds now, whether a deploy empties it, whether Cipi asks for the pages again, the paths never cached, the site's own cookies and tracking parameters — each with the `cipi cache` command that changes it, and a button that copies it. When the cache is nearly full, **Overview** says so.
 
 Its **Object cache** line says whether WordPress keeps its options, posts and transients in a persistent object cache, as WordPress knows it: off, or on with the drop-in's name, and connected or not when the drop-in says (Redis Object Cache does). `sudo cipi cache <app> object on` gives the app a Valkey of its own and writes its `WP_REDIS_*` constants into `wp-config.php`; what is left to do is in WordPress, with the plugin Redis Object Cache, and the line says it. On an app deployed from Git, commit the plugin and its `wp-content/object-cache.php`: a deploy keeps only what Git has. The command is shown only where Cipi takes it: not where `wp-config.php` has `WP_REDIS_*` lines of its own, nor for a WordPress in a subfolder of the site, where Cipi does not look. On [Bedrock and Radicle](#the-object-cache-on-bedrock-and-radicle) Cipi writes into the `.env`.
 
 Below it, **What Cipi never caches** lists what Cipi keeps out of every site, whatever its settings: signed-in visitors and carts, wp-admin and the login page, anything but GET and HEAD, query strings (tracking ones apart), a response that sets a cookie or says `private`, `no-cache` or `no-store`. Those rules are Cipi's, in nginx, and always on; a site adds its own paths with `sudo cipi cache <app> exclude add <path>`.
+
+### Cookies and tracking parameters of the site's own
+
+Two lines of that tab, from Cipi 6.0.0 (on an older Cipi they are not there). They are read only: the commands are for the server.
+
+- **Cookies that skip it** — a visitor who sends one of them is answered by PHP, and the others keep the cached page. For a currency or a language chosen through a cookie, which makes another page: `sudo cipi cache blog cookies add wmc_current_currency`, or `'wmc_*'`, in quotes, for every name that starts so. Never a cookie every visitor gets, such as one of an analytics tool, or of a plugin that writes the language on every page: nobody would have a cached page any more. Cipi knows the cookies of a login, a comment, a cart and a session by itself.
+- **Tracking parameters** — a link with only these is cached, one copy for all of them as long as their values are plain (letters, digits, common punctuation), as Cipi already does with `utm_*`, `fbclid`, `gclid` and the like: `sudo cipi cache blog params add aff_id`. Never one the page reads (a language, a page number): every visitor would get the first one's page. Nor one an affiliate plugin of this site reads in PHP: it would not see the click.
+
+### Why a page is never a HIT
+
+**Cipi Cache → Server → Is a page cached?** asks for any page of this site and says how the page cache answered, why, and what to do. Your browser asks, when you press **Check** and never by itself, without your cookies: as a new visitor does. If the first answer is not a copy it asks once more, since a page just purged is a `MISS` at its first visit.
+
+What it cannot see:
+
+- **A cookie the page sets.** A browser does not show `Set-Cookie` to a page: when nothing else says why, that is the most likely reason, and the command below shows it.
+- **A visitor who has cookies**: signed in, with a cart, with a session the site opened. For them the page comes from PHP, even when it is cached for the others.
+- **The redirect it follows**: it says which page answered. Not where a redirect to another site leads.
+- **Anything, when wp-admin is on another address than the site** (another domain, `www` or not): the browser may not read the answer, and the card has only the command.
+
+From a terminal, twice, reading the second answer:
+
+```bash
+curl -s -o /dev/null -D - 'https://example.com/hello-world/'
+```
+
+Keep the quotes: `?` and `&` mean something to a shell. Without a terminal: a private window, with the developer tools on *Network*; load the page twice and click its first line.
+
+| `X-Cache-Status` | Meaning |
+| --- | --- |
+| `HIT` | The answer is cached. With a 301 on the first line, it is the redirect that is: ask for the address in `Location` |
+| `BYPASS` | A rule kept the request out, and `X-Cache-Skip` says which (Cipi 6.0.5 and later; below) |
+| `MISS`, every time | Most often the page itself asks not to be kept, and the same answer says how: a `Set-Cookie`, a `Cache-Control` with `private`, `no-cache`, `no-store` or `max-age=0`, an `Expires` in the past, `Vary: *`, or [`X-Cipi-Cache`](#pages-that-ask-not-to-be-cached). Or its first line is not 200, 301 or 404: Cipi keeps no other answer, a 302 included |
+| `STALE`, more than once | The copy has expired and no new one could be kept: PHP answers with an error, or the page now asks not to be kept. Purge its path and ask again |
+| Not there | The page cache is off, the app is suspended (503), the site asks for a password (401), or nginx answered without it: a file, a form sent. Or something in front of the site answered, such as a CDN |
+
+| `X-Cache-Skip` | The request has |
+| --- | --- |
+| `auth` | An `Authorization` header: a token, or the password of a site behind basic auth |
+| `cookie` | The cookie of a login, a comment, a cart or a session, or one of the site's own |
+| `uri` | An address of wp-admin, the login page, the REST API or WordPress's cron |
+| `exclude` | One of the site's own paths kept out (*Never cached*) |
+| `args` | A query string that is not made of tracking parameters only, with plain values |
+
+- **One word, the first that applies, in this order.** When it no longer does, the next one shows.
+- **Not in the browser you work in**: signed in to WordPress, every page is a `BYPASS`, for `cookie`.
+- **Not with `curl -I`**: it asks for the headers alone, and nginx keeps that answer apart. WordPress makes no page for it, so a page that defines `DONOTCACHEPAGE` in a shortcode can be a `HIT` there and never for a visitor.
+- **Behind a CDN that keeps pages**, the headers can be from when it made its copy: ask again after emptying it.
+- **`MISS` every time from a terminal, `BYPASS` for `cookie` in a private window, on every page**: the site gives each visitor a session. On Sage, Bedrock and Radicle it can be Acorn's, with `withRouting(wordpress: true)`: [how to leave it out](#bedrock-and-radicle).
+
+Tools → Site Health looks at the home page of a production site, from the server.
 
 ### Pages ready before the next visitor
 
@@ -92,7 +142,7 @@ What needs a look is in bold: the cache off, memory asked for and not mounted, t
 
 WooCommerce and many plugins define `DONOTCACHEPAGE` on a page that must not be cached: a form with a one-time token, a page made for one visitor. Page cache plugins read it in PHP; nginx cannot. So the plugin holds the page from `template_redirect` and, if the constant is defined by the time it is sent — even by a shortcode or the footer — sends WordPress's no-cache headers with it (`Cache-Control: no-store, private…`). Cipi never keeps such a response: the page is made by PHP for every visitor. To turn it off: `add_filter('cipi_cache_donotcachepage', '__return_false');`
 
-Such a page says so, in a header of its own: `curl -sI https://example.com/page/ | grep -i x-cipi-cache` → `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`. When every page of a site says it, a plugin defines the constant everywhere, and the cache is off without anything having turned it off: that header is where it shows.
+Such a page says so, in a header of its own: `curl -s -o /dev/null -D - https://example.com/page/ | grep -i x-cipi-cache` → `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`. When every page of a site says it, a plugin defines the constant everywhere, and the cache is off without anything having turned it off: that header is where it shows.
 
 The constant is one way to keep a page out. What nginx cannot know is that a page differs from visitor to visitor without a cookie it has heard of — a price by country, a language by browser, an A/B test, a cookie of your own: such a page, cached, is one visitor's version given to the others. Define `DONOTCACHEPAGE` on it, send `Cache-Control: private` (`nocache_headers()`), or keep its path out on the server: `sudo cipi cache blog exclude add '/pricing*'`. The same for a landing page that reads `utm_…` or `gclid` in PHP: a link with tracking parameters shares one cached copy, made for the first click.
 
@@ -135,6 +185,8 @@ Mode:     the pages a change touches
 Cipi:     Page cache of 'blog': 0 file(s) purged for 1 page(s)
 Cache:    on — a page is kept 10 minutes, up to 256 MB on disk; now 412 pages, 8.8 MB
 Excluded: /cart* /feed
+Cookies:  wmc_*
+Params:   aff_id
 Warmed:   after a purge or a deploy, Cipi asks for the pages again in the background
 ```
 
@@ -217,7 +269,7 @@ The folder is the same (`cipi-cache`) and so are the settings, and the plugin st
 
 - **Releases of your own** (a Deployer recipe of yours, a custom app): serve `current/web` (or `current/public`), run `composer install` in the deploy, and end it with `wp cipi-cache purge --all` (`--network` on a multisite). A deploy Cipi does not run itself does not empty the cache.
 - **Acorn's routes** (`routes/web.php`) are not WordPress pages: the plugin does not know them, and Cipi does not cache them. They are in Acorn's `web` group, which starts a session: every response sets its cookie, and Cipi caches no response that sets one; it also says `Cache-Control: no-cache, private` unless the route says otherwise. A route to cache needs both: no session (`->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class])`) and a public `Cache-Control` (`->middleware('cache.headers:public;max_age=600')`). It is then kept for its `max-age`: purge it from code with `cipi_cache_purge(['/route', '/route/'])`: Acorn answers at both addresses, and each is a page of its own in the cache. The session cookie counts for the whole site: a visitor who has been on one of these routes, even by a request in JavaScript, sends it with every page, and Cipi then skips the cache for that visitor until it expires (two hours by default). Leave the session out of the routes every visitor calls.
-- **Acorn handling WordPress's requests** (`withRouting(wordpress: true)`, as Livewire asks): every page then sets a session cookie, and Cipi caches no page that sets one — the site works, nothing is cached, and nothing says so. Radicle does not turn it on: its WordPress pages are cached as they are. Check with `curl -sI https://example.com/ | grep -i set-cookie`. Unless the WordPress pages need the session (Livewire forms on them), leave it out of them in the `withMiddleware` Radicle's boot file already calls, with an empty function (`public/content/mu-plugins/00-acorn-boot.php`; a second `withMiddleware` would replace the first). The class must be Acorn's own `StartSession` (Acorn 5.1 and later):
+- **Acorn handling WordPress's requests** (`withRouting(wordpress: true)`, as Livewire asks): every page then sets a session cookie, and Cipi caches no page that sets one — the site works, nothing is cached, and nothing says so. Radicle does not turn it on: its WordPress pages are cached as they are. Check with `curl -s -o /dev/null -D - https://example.com/ | grep -i set-cookie`. Unless the WordPress pages need the session (Livewire forms on them), leave it out of them in the `withMiddleware` Radicle's boot file already calls, with an empty function (`public/content/mu-plugins/00-acorn-boot.php`; a second `withMiddleware` would replace the first). The class must be Acorn's own `StartSession` (Acorn 5.1 and later):
 
   ```php
   ->withMiddleware(function (Middleware $middleware): void {
@@ -254,7 +306,7 @@ Then the plugin: `composer require wp-plugin/redis-cache`, or `wpackagist-plugin
 | `Not a page of 'blog'` | A URL on a domain that is not the app's: add it as an alias (`cipi alias add`) |
 | `proc_open and exec are disabled` | This PHP may not run commands; the plugin cannot reach Cipi. Not the case on a Cipi app |
 | `Cipi on this server is too old to tell the site` | The page cache's settings are read from a current Cipi: `sudo cipi self-update` on the server. Purging works all the same |
-| A page is never a `HIT` | `curl -sI <url>` — `X-Cipi-Cache: not cached (DONOTCACHEPAGE)`: a plugin asks for it ([above](#pages-that-ask-not-to-be-cached)). Otherwise the page sets a cookie, has a query string, or is one of the paths kept out (**Cipi Cache → Server → Never cached**); **What Cipi never caches**, on the same tab, lists the rest |
+| A page is never a `HIT` | **Cipi Cache → Server → Is a page cached?** says why, and [what it means](#why-a-page-is-never-a-hit) |
 | Site Health: *Page cache is not detected* | WordPress reads `X-Cache-Status`, the header Cipi answers with, from 7.0; the plugin adds it before. The test asks for the home page: with the cache on, a `MISS` there (just purged) turns into `HIT` at the next visit |
 
 ## Requirements
@@ -272,6 +324,7 @@ npm ci
 npm start                          # builds again on every change
 npm run build                      # js/ → assets/
 npm run lint:js && npm run lint:css
+npm run test:js                    # what the Server tab says of a page it asked for
 ```
 
 `assets/` is committed, built: a Composer install, and the release zip, take it as it is. CI checks that it is what `js/` builds to.
