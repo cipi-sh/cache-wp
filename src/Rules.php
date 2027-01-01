@@ -145,8 +145,8 @@ final class Rules
             $front = strstr((string) get_option('permalink_structure'), '%', true);
             $pages = array_merge($pages, self::archives([get_permalink($blog)], $posts ? [] : [self::path(home_url(is_string($front) ? $front : '/'))]));
         }
-        $pages[] = self::path(home_url('/feed/')) . '*';
-        $pages[] = self::path(home_url('/comments/feed/')) . '*';
+        // At /feed where permalinks have no last slash, at /feed/ where they do: the other is a redirect to it.
+        $pages = array_merge($pages, self::under(home_url('/feed')), self::under(home_url('/comments/feed')));
         // WordPress's own sitemaps, and Yoast's, Rank Math's, SEOPress's.
         $pages[] = self::path(home_url('/wp-sitemap')) . '*';
         $pages[] = self::path(home_url('/sitemap')) . '*';
@@ -264,7 +264,7 @@ final class Rules
                 $base = rtrim($path, '/') . '/';
                 $slash = str_ends_with($path, '/') ? '/' : '';
                 $rewrite = $GLOBALS['wp_rewrite'] ?? null;
-                $under = [$path, $base . ($rewrite->pagination_base ?? 'page') . '/*', ...self::under($base . ($rewrite->feed_base ?? 'feed') . $slash)];
+                $under = [$path, $base . ($rewrite->pagination_base ?? 'page') . '/*', ...self::under($base . ($rewrite->feed_base ?? 'feed'))];
                 // add_rewrite_endpoint(): [where, name, query var].
                 foreach ($rewrite->endpoints ?? [] as $endpoint) {
                     if ($endpoint[0] & EP_ALL_ARCHIVES) {

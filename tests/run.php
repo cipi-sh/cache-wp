@@ -239,7 +239,7 @@ namespace Cipi\Cache\Tests {
     echo "--- which pages a change touches\n";
     $pages = Rules::forPost($w['posts'][10]);
     $ok($pages[0] === '/hello-world/*', 'a post: its own page first, as a prefix (comment pages, its feed, AMP)');
-    foreach (['/', '/page/*', '/feed/*', '/comments/feed/*', '/wp-sitemap*', '/sitemap*', '/category/news/*', '/tag/php/*', '/author/andrea/*', '/2026/*'] as $p) {
+    foreach (['/', '/page/*', '/feed', '/feed/*', '/comments/feed', '/comments/feed/*', '/wp-sitemap*', '/sitemap*', '/category/news/*', '/tag/php/*', '/author/andrea/*', '/2026/*'] as $p) {
         $ok(in_array($p, $pages, true), "a post: {$p}");
     }
     $ok(! in_array('/2026/11/*', $pages, true) && ! in_array('/2026/11/27/*', $pages, true), 'the year covers its months and days: they are not sent again');
@@ -271,7 +271,7 @@ namespace Cipi\Cache\Tests {
     // Posts whose address starts as an archive's: the archive, not every post.
     $has = fn (array $pages, array $in, array $out) => array_diff($in, $pages) === [] && array_intersect($out, $pages) === [];
     $w['links'] = [10 => '/2026/11/27/hello-world/'];
-    $ok($has(Rules::forPost($w['posts'][10]), ['/2026/11/27/hello-world/*', '/2026/', '/2026/page/*', '/2026/feed/*', '/2026/11/', '/2026/11/27/', '/category/news/*'], ['/2026/*', '/2026/11/*', '/2026/11/27/*']), 'permalinks by day: the archives of its year, month and day, not the other posts under them');
+    $ok($has(Rules::forPost($w['posts'][10]), ['/2026/11/27/hello-world/*', '/2026/', '/2026/page/*', '/2026/feed', '/2026/feed/*', '/2026/11/', '/2026/11/feed', '/2026/11/27/feed', '/2026/11/27/', '/category/news/*'], ['/2026/*', '/2026/11/*', '/2026/11/27/*']), 'permalinks by day: the archives of its year, month and day, not the other posts under them');
     $w['links'] = [10 => '/2026/hello-world/'];
     $ok($has(Rules::forPost($w['posts'][10]), ['/2026/', '/2026/page/*', '/2026/11/*'], ['/2026/*']), 'permalinks by year: the year\'s own pages; its months have no post under them, and go whole');
     $w['links'] = [30 => '/shop/red-shoes/'];
@@ -313,6 +313,7 @@ namespace Cipi\Cache\Tests {
     $w['home'] = 'https://example.com/team';
     $w['links'] = [10 => '/2026/11/27/hello-world/'];
     $ok(Rules::under('https://example.com/team/') === ['https://example.com/team/'] && $has(Rules::forPost($w['posts'][10]), ['https://example.com/team/2026/', 'https://example.com/team/2026/page/*'], ['https://example.com/team/2026/*']), '…and of a site in a folder; its archives too');
+    $ok($has(Rules::listings(), ['https://example.com/team/feed', 'https://example.com/team/feed/*', 'https://example.com/team/comments/feed'], ['https://example.com/feed']), '…and its feeds, with and without a last slash');
     $w['home'] = 'https://blog.example.com';
     unset($w['links']);
     $w['multisite'] = false;
@@ -439,7 +440,7 @@ namespace Cipi\Cache\Tests {
     do_action('wp_insert_comment', 5, (object) ['comment_post_ID' => 10, 'comment_approved' => '1']);
     do_action('wp_insert_comment', 6, (object) ['comment_post_ID' => 10, 'comment_approved' => '0']);
     do_action('shutdown');
-    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['/comments/feed/*', '/hello-world/*'], 'an approved comment: the post and the comments feed only; one waiting for moderation, nothing');
+    $ok(count($ran) === 1 && array_slice($ran[0], 4) === ['/comments/feed', '/comments/feed/*', '/hello-world/*'], 'an approved comment: the post and the comments feed only, with and without its last slash; one waiting for moderation, nothing');
 
     $ran = [];
     do_action('edited_term', 2, 2, 'category');
@@ -812,7 +813,7 @@ namespace Cipi\Cache\Tests {
         do_action('wp_insert_comment', 5, (object) ['comment_post_ID' => 10, 'comment_approved' => '1']);
         do_action('shutdown');
 
-        return array_values(array_diff(array_slice($ran[0], 4), [$w['home'] . '/hello-world/*', $w['home'] . '/comments/feed/*']));
+        return array_values(array_diff(array_slice($ran[0], 4), [$w['home'] . '/hello-world/*', $w['home'] . '/comments/feed', $w['home'] . '/comments/feed/*']));
     };
     $ok($always(['/landing/', 'https://blog.example.com/events/*']) === ['https://blog.example.com/events/*', 'https://blog.example.com/landing/'], 'pages to purge every time, on a multisite: on this site');
     $ok($always(['/*']) === ['https://blog.example.com/*'], '…every page: of this site, not of the network');

@@ -320,7 +320,7 @@ final class Hooks
             $link = get_permalink($post);
             if (is_string($link)) {
                 $this->purger->addMany(Rules::under($link), Reason::of('comment', $post->post_name));
-                $this->purger->add(Rules::path(home_url('/comments/feed/')) . '*');
+                $this->purger->addMany(Rules::under(home_url('/comments/feed')));
             }
         }
     }
