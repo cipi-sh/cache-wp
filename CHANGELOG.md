@@ -30,7 +30,7 @@
 
 - **Purge from cache**, in the lists of posts, says how many cached copies went, not how many pages it asked for. Copies, because that is what Cipi counts: one for each domain, for http and https, and one more for a page's links with `?utm_…`. For a post deleted for good in the meantime, or one with no page to purge, it says so, and logs nothing.
 - **A purge that failed with no output** stopped at *The cache could not be purged:*, and at *Error:* in WP-CLI. It says that the command failed and the server said nothing; so do the log and the connection, as the page opens and after a purge, which said *exit code 1*. Several calls that failed for one reason give it once.
-- **What the cache holds**, on **Overview** and **Server**, is read again after each purge. Before, it changed only with *Check again* or a reload. For this, a purge from the page or the REST API asks Cipi once more, and the answer of `POST …/purge` also has `connection`, `cache` and `summary`.
+- **What the cache holds**, on **Overview** and **Server**, is read again after each purge, and a *Check again* that was slower no longer puts back what it was before. Before, it changed only with *Check again* or a reload. For this, a purge from the page or the REST API asks Cipi once more, and the answer of `POST …/purge` also has `connection`, `cache` and `summary`.
 - In the log, the column *Purged* is *Pages*: what Cipi was asked for, even when nothing was purged. `wp cipi-cache status` marks the purges that failed. An error of `wp cipi-cache purge` now says first that the cache, or some pages, could not be purged.
 - **`POST …/purge` with an empty path** (`{"path": ""}`) purged every page: a script whose variable was empty emptied the cache. It is a `400` now, and nothing is purged. Without `path`, it purges every page as before.
 
@@ -53,6 +53,8 @@
 - After **Save changes** or **Undo** with the keyboard, the focus goes back to the setting changed last. **Purge**, **Purge every page** and **Check again** keep it, and an error that is closed leaves it on the tab. Before, the next Tab started from the top of the page.
 - A screen reader says that there are unsaved changes, and where the buttons are, and what **Check again** found.
 - The page scrolls to an error that is out of sight.
+- **Purge this page**, when it finds the page cache off, leaves the focus on the tab: its card goes away with the cache.
+- What is typed in *Purge a path* while another path is being purged stays. It was lost.
 - What is changed while the settings are being saved stays, to be saved next. In *Also purge, every time* and in the list of what purges every page, it was lost.
 - On a phone, the message at the bottom (*Settings saved.*) no longer goes past the side of the screen, and the last row of the tables in **Server** and **Log** no longer has a line on the edge of the card.
 
@@ -104,8 +106,9 @@
 
 **The sitemaps of Yoast SEO, SEOPress and All in One SEO.** These plugins have an index and one map for each post type and taxonomy. Only the index was purged, so a new post was missing from `/post-sitemap.xml` until the page expired. Now a post or a term purges the maps it can be in, and the maps of other types stay in the cache. Without one of these plugins nothing changes.
 
-**The Cipi Cache page shows one message at a time.** Messages piled up at the bottom for ten seconds each, so *Settings saved.* could stay beside an error that said the opposite. A new message now takes the place of the one before.
+**The Cipi Cache page shows one message at a time.** Messages piled up at the bottom for ten seconds each, so *Settings saved.* could stay beside an error that said the opposite. One that goes by now gives its place to the next, and what you do next clears them all.
 
+- **An error stays** until you close it or do something else, also when the settings are saved in the meantime.
 - **A purge with the page cache off** answers with a yellow notice that stays, as in the notices of wp-admin, not with the message of a purge that went through. The answer of `POST …/purge` has a `tone` for it: `success`, `warning` or `error`.
 - **A screen reader** hears why a purge failed: the notice about the state of the cache came with the answer and erased it. It also hears that a purge, or *Check again*, is under way.
 - **See the log** is on errors only. On a message that goes by, Enter closed the message instead of opening the log.

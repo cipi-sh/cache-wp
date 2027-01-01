@@ -3,6 +3,7 @@ import { TabPanel, VisuallyHidden } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { addQueryArgs } from '@wordpress/url';
 
+import { checks } from '../answers';
 import Header from './Header';
 import Log from './Log';
 import Notices, { useMessage } from './Notices';
@@ -46,6 +47,8 @@ export default function App( { boot } ) {
 	const [ search, setSearch ] = useState( '' );
 	const [ onlyFailed, setOnlyFailed ] = useState( false );
 	const tabs = useRef();
+	// Which check still says how things stand.
+	const [ order ] = useState( checks );
 	const { say, clear } = useMessage();
 	const failed = ( err ) =>
 		say( 'error', err.message || 'The request failed.' );
@@ -146,11 +149,14 @@ export default function App( { boot } ) {
 	const check = () => {
 		clear();
 		setChecking( true );
+		const holds = order.ask();
 		return apiFetch( { path: '/cipi-cache/v1/check', method: 'POST' } )
 			.then( ( res ) => {
-				setConnection( res );
-				setCache( res.cache );
-				setSummary( res.summary );
+				if ( holds() ) {
+					setConnection( res );
+					setCache( res.cache );
+					setSummary( res.summary );
+				}
 				return true;
 			} )
 			.catch( ( err ) => {
@@ -180,6 +186,7 @@ export default function App( { boot } ) {
 			data: path ? { path } : {},
 		} )
 			.then( ( res ) => {
+				order.purged();
 				setLog( res.log );
 				// What the cache holds has changed: the overview and the server tab say it.
 				setConnection( res.connection );

@@ -8,7 +8,12 @@ import {
 	TextControl,
 	VisuallyHidden,
 } from '@wordpress/components';
-import { useEffect, useRef, useState } from '@wordpress/element';
+import {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from '@wordpress/element';
 
 import { addressOf, ask, commandFor, explain } from '../visit';
 import CopyCommand from './CopyCommand';
@@ -40,6 +45,7 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 	// What was typed is not an address of this site: until it changes.
 	const [ invalid, setInvalid ] = useState( false );
 	const count = useRef( 0 );
+	const card = useRef();
 	const box = useRef();
 	const readable = new URL( home ).origin === window.location.origin;
 
@@ -49,6 +55,20 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 			box.current?.scrollIntoView( { block: 'nearest' } );
 		}
 	}, [ answer ] );
+
+	// An answer can say that the cache is off: the card goes, with what has the
+	// focus in it. Before it does, the focus goes to the tab.
+	useLayoutEffect( () => {
+		const { current } = card;
+		return () => {
+			if ( current.contains( current.ownerDocument.activeElement ) ) {
+				current
+					.closest( '.cipi-tabs' )
+					?.querySelector( '[aria-selected="true"]' )
+					?.focus();
+			}
+		};
+	}, [] );
 
 	const submit = ( event ) => {
 		event.preventDefault();
@@ -78,7 +98,7 @@ export default function CheckPage( { home, app, state, purging, onPurge } ) {
 	};
 
 	return (
-		<Card className="cipi-card cipi-check">
+		<Card ref={ card } className="cipi-card cipi-check">
 			<CardHeader>
 				<h3>Is a page cached?</h3>
 			</CardHeader>
