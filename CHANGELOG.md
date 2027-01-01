@@ -137,7 +137,7 @@
 - **Back** and **Forward** in the browser go from tab to tab. Back left the page.
 - The lines of *Also purge, every time* that are not saved are grouped by reason, five at a time with a button for the rest: thirty lines pasted in one go took 770 pixels, and two screens on a phone. Saved from another tab, a notice leads to them.
 - Shorter words: what the pages a change touches are is under *What to purge*, and *Block themes: templates, styles and navigation* fits on one line. What each setting does has not changed.
-- In a small or enlarged window, the setting that has the focus is no longer under the bar of unsaved changes, and the focus on its two buttons is easy to see. For a screen reader, the menu of WordPress marks the tab that is open, not the one the page opened with.
+- What has the focus is no longer under the bar of unsaved changes, in any tab, also with the page enlarged to 400%: in a window less than 480 pixels high the bar is one line on the bottom edge. The focus on its two buttons is easy to see. For a screen reader, the menu of WordPress marks the tab that is open, not the one the page opened with.
 
 **Overview answers the first question: is a page cached?** The card was in **Server**, under a table of twelve lines. It is on **Overview** now, beside *Last purges*, which shows eight instead of four, and the page still fits a laptop's screen.
 

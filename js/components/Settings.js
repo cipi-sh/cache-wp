@@ -136,6 +136,11 @@ export default function Settings( { settings, groups } ) {
 					rows={ 4 }
 					value={ always }
 					onChange={ ( text ) => change( { always: text } ) }
+					// Reached with Tab, a browser brings into view the line of the cursor: here, the whole box.
+					onKeyUp={ ( event ) =>
+						event.key === 'Tab' &&
+						event.target.scrollIntoView( { block: 'nearest' } )
+					}
 				/>
 				{ notSaved.length + neverPurged.length > 0 && (
 					<div className="cipi-always-notices" ref={ alwaysNotices }>

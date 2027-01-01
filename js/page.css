@@ -254,9 +254,17 @@
 	margin-top: 24px;
 }
 
-/* With the focus, a setting stops clear of the toolbar and of the bar. */
+/*
+ * What has the focus stops above the bar of unsaved changes, in any tab; in
+ * Settings also before there is one, because the first letter brings it up.
+ */
+html:has(.cipi-settings, .cipi-unsaved) {
+	scroll-padding-bottom: 136px;
+}
+
+/* A setting stops with its name in view, under the toolbar. */
 .cipi-settings :is(input, textarea) {
-	scroll-margin-block: 64px 136px;
+	scroll-margin-top: 64px;
 }
 
 .cipi-always textarea {
@@ -273,7 +281,7 @@
 
 .cipi-always-notices .components-notice {
 	margin: 0;
-	scroll-margin: 48px 0 72px;
+	scroll-margin-top: 48px;
 }
 
 .cipi-always-notices .components-notice + .components-notice {
@@ -1160,5 +1168,65 @@ body:has(> .cipi-unsaved) .cipi-snackbars {
 	.cipi-log__tools .components-search-control {
 		flex-basis: 100%;
 		max-width: none;
+	}
+}
+
+/*
+ * A low window: a phone on its side, or the page enlarged to 200% or more. The
+ * bar is on the bottom edge, one line of 48px, and takes as little as it can.
+ */
+@media (max-height: 480px) {
+
+	html:has(.cipi-settings, .cipi-unsaved) {
+		scroll-padding-bottom: 64px;
+	}
+
+	.cipi-settings :is(input, textarea) {
+		scroll-margin-top: 0;
+	}
+
+	.cipi-unsaved {
+		bottom: 0;
+		flex-wrap: nowrap;
+		padding: 4px 8px 4px 16px;
+		border-radius: 8px 8px 0 0;
+	}
+
+	body:has(> .cipi-unsaved) .cipi-snackbars {
+		bottom: 64px;
+	}
+}
+
+/* As wide as the window, where there is no menu beside it. */
+@media (max-height: 480px) and (max-width: 782px) {
+
+	.cipi-unsaved {
+		right: 0;
+		left: 0;
+		justify-content: space-between;
+		border-radius: 0;
+	}
+
+	.cipi-unsaved__text,
+	.cipi-unsaved__actions {
+		width: auto;
+		padding: 0;
+	}
+}
+
+/* The narrowest window, 1280px at 400%: the buttons fit beside the words. */
+@media (max-height: 480px) and (max-width: 360px) {
+
+	.cipi-unsaved {
+		padding: 4px 8px;
+	}
+
+	.cipi-unsaved,
+	.cipi-unsaved__actions {
+		gap: 4px;
+	}
+
+	.cipi-unsaved__actions .components-button {
+		padding: 0 8px;
 	}
 }
