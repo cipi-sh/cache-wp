@@ -1,4 +1,3 @@
-import apiFetch from '@wordpress/api-fetch';
 import {
 	BaseControl,
 	Card,
@@ -8,105 +7,106 @@ import {
 	RadioControl,
 	TextareaControl,
 	ToggleControl,
+	VisuallyHidden,
 } from '@wordpress/components';
-import { useDispatch } from '@wordpress/data';
-import { useState } from '@wordpress/element';
-import { store as noticesStore } from '@wordpress/notices';
+import { useEffect, useRef } from '@wordpress/element';
 
-import UnsavedBar from './UnsavedBar';
+import AlwaysNotices from './AlwaysNotices';
 
-const linesOf = ( text ) =>
-	text
-		.split( /\r?\n/ )
-		.map( ( line ) => line.trim() )
-		.filter( Boolean );
-
-const same = ( a, b ) => JSON.stringify( a ) === JSON.stringify( b );
+// What is in a group and its name does not say.
+const ALSO = {
+	templates: 'Also the synced patterns in them, and Elementor’s CSS files.',
+};
 
 /**
- * The settings, saved through WordPress's own /wp/v2/settings: the server
- * cleans the pages, and what it kept is shown back. A change brings up the
- * bar that saves it or undoes it (UnsavedBar).
+ * The form of the settings. What it shows and what it changes is the page's
+ * (useSettings): a change brings up the bar that saves it or undoes it.
  *
- * @param {Object}     props
- * @param {Object}     props.saved   the settings as stored: { enabled, mode, always, site_wide }
- * @param {Array}      props.groups  what is on every page, by group: [ id, label ] each
- * @param {() => void} props.onSaved
+ * @param {Object} props
+ * @param {Object} props.settings as useSettings() gives them
+ * @param {Array}  props.groups   what is on every page, by group: [ id, label ] each
  */
-export default function Settings( { saved, groups, onSaved } ) {
-	const [ enabled, setEnabled ] = useState( saved.enabled );
-	const [ mode, setMode ] = useState( saved.mode );
-	const [ always, setAlways ] = useState( saved.always.join( '\n' ) );
-	const [ siteWide, setSiteWide ] = useState( saved.site_wide );
-	const [ saving, setSaving ] = useState( false );
-	const { createNotice, removeAllNotices } = useDispatch( noticesStore );
-	const value = {
-		enabled,
-		mode,
-		always: linesOf( always ),
-		site_wide: siteWide,
-	};
-	const changed = ! same( value, saved );
+export default function Settings( { settings, groups } ) {
+	const {
+		fields: { enabled, mode, always, site_wide: siteWide },
+		change,
+		saving,
+		unsaved,
+		notSaved,
+		forget,
+		neverPurged,
+		said,
+		news,
+		byPointer,
+	} = settings;
+	const alwaysBox = useRef();
+	const alwaysNotices = useRef();
 
-	const undo = () => {
-		setEnabled( saved.enabled );
-		setMode( saved.mode );
-		setAlways( saved.always.join( '\n' ) );
-		setSiteWide( saved.site_wide );
-	};
+	// The bar goes away with the button that was pressed: the focus goes back
+	// to the setting changed last, or to the title when that one is gone. With
+	// a mouse or a finger, to the title: in the box it would open a keyboard.
+	const title = useRef();
+	const last = useRef();
+	const wasUnsaved = useRef( false );
+	useEffect( () => {
+		const doc = title.current.ownerDocument;
+		const lost = ! doc.activeElement || doc.activeElement === doc.body;
+		if ( wasUnsaved.current && ! unsaved && lost ) {
+			if ( ! byPointer.current ) {
+				last.current?.focus();
+			}
+			if ( byPointer.current || doc.activeElement !== last.current ) {
+				// Pressed with the mouse: the page stays where it is.
+				title.current.focus( { preventScroll: byPointer.current } );
+			}
+		}
+		wasUnsaved.current = unsaved;
+	}, [ unsaved, byPointer ] );
 
-	const save = () => {
-		removeAllNotices();
-		setSaving( true );
-		apiFetch( {
-			path: '/wp/v2/settings',
-			method: 'POST',
-			data: { cipi_cache: value },
-		} )
-			.then( ( res ) => {
-				const stored = res.cipi_cache;
-				setAlways( stored.always.join( '\n' ) );
-				setSiteWide( stored.site_wide );
-				onSaved( stored );
-				createNotice( 'success', 'Settings saved.', {
-					type: 'snackbar',
-				} );
-			} )
-			.catch( ( err ) =>
-				createNotice(
-					'error',
-					err.message || 'The settings could not be saved.'
-				)
-			)
-			.finally( () => setSaving( false ) );
-	};
+	// Brought into view, if they are not. Last, once the save is over: what
+	// moves the focus then has moved it. Or as the tab opens, when they were
+	// saved from another one.
+	useEffect( () => {
+		if ( ! saving && news.current ) {
+			news.current = false;
+			window.requestAnimationFrame( () =>
+				alwaysNotices.current?.firstElementChild?.scrollIntoView( {
+					block: 'nearest',
+				} )
+			);
+		}
+	}, [ saving, news ] );
 
 	return (
 		<Card className="cipi-card cipi-settings-card">
 			<CardHeader>
-				<h3>{ 'Settings' }</h3>
+				<h3 ref={ title } tabIndex={ -1 }>
+					{ 'Settings' }
+				</h3>
 			</CardHeader>
-			<CardBody className="cipi-settings">
+			<CardBody
+				className="cipi-settings"
+				onChange={ ( event ) => ( last.current = event.target ) }
+			>
 				<p className="cipi-card__intro">
-					This site&apos;s pages are kept by nginx on the Cipi server,
-					and visitors get them without PHP running. When something
-					changes in WordPress, this plugin purges{ ' ' }
-					<em>the pages that change touches</em> — the post, its
-					categories and tags, its author, its archives, the home
-					page, the feeds, the sitemaps — and leaves the rest of the
-					cache warm.
+					When something changes in WordPress, this plugin purges the
+					pages that change touches, and leaves the rest of the cache
+					as it is.
 				</p>
 				<ToggleControl
 					__nextHasNoMarginBottom
 					label={ 'Purge when content changes' }
 					checked={ enabled }
-					onChange={ setEnabled }
+					onChange={ ( on ) => change( { enabled: on } ) }
 				/>
 				<RadioControl
 					label={ 'What to purge' }
+					help={
+						'The pages a change touches: the post, its categories and tags, its author, its archives, the home page, the feeds and the sitemaps.'
+					}
 					selected={ mode }
 					disabled={ ! enabled }
-					onChange={ setMode }
+					onChange={ ( to ) => change( { mode: to } ) }
 					options={ [
 						{
 							value: 'smart',
@@ -120,21 +120,41 @@ export default function Settings( { saved, groups, onSaved } ) {
 				/>
 				<TextareaControl
 					__nextHasNoMarginBottom
+					ref={ alwaysBox }
 					className="cipi-always"
 					label={ 'Also purge, every time' }
 					help={
 						<>
-							One per line: a path (<code>/shop/</code>), every
-							page under one (<code>/events/*</code>). For pages
-							that show content from elsewhere — a block of latest
-							posts on a landing page.
+							One per line, up to 50: a path (<code>/shop/</code>
+							), every page under one (<code>/events/*</code>), or
+							a full URL. For pages that show content from
+							elsewhere — a block of latest posts on a landing
+							page.
 						</>
 					}
 					placeholder={ '/shop/\n/events/*' }
 					rows={ 4 }
 					value={ always }
-					onChange={ setAlways }
+					onChange={ ( text ) => change( { always: text } ) }
+					// Reached with Tab, a browser brings into view the line of the cursor: here, the whole box.
+					onKeyUp={ ( event ) =>
+						event.key === 'Tab' &&
+						event.target.scrollIntoView( { block: 'nearest' } )
+					}
 				/>
+				{ notSaved.length + neverPurged.length > 0 && (
+					<div className="cipi-always-notices" ref={ alwaysNotices }>
+						<AlwaysNotices
+							notSaved={ notSaved }
+							neverPurged={ neverPurged }
+							onClose={ () => {
+								forget();
+								// The button closed is gone: to the box, where the lines are typed again.
+								alwaysBox.current?.focus();
+							} }
+						/>
+					</div>
+				) }
 				{ mode === 'smart' && (
 					<BaseControl
 						__nextHasNoMarginBottom
@@ -154,10 +174,13 @@ export default function Settings( { saved, groups, onSaved } ) {
 									label={ label }
 									checked={ siteWide[ id ] !== false }
 									disabled={ ! enabled }
+									help={ ALSO[ id ] }
 									onChange={ ( on ) =>
-										setSiteWide( {
-											...siteWide,
-											[ id ]: on,
+										change( {
+											site_wide: {
+												...siteWide,
+												[ id ]: on,
+											},
 										} )
 									}
 								/>
@@ -166,9 +189,8 @@ export default function Settings( { saved, groups, onSaved } ) {
 					</BaseControl>
 				) }
 			</CardBody>
-			{ ( changed || saving ) && (
-				<UnsavedBar saving={ saving } onUndo={ undo } onSave={ save } />
-			) }
+			{ /* Always there, so what comes into it is said. */ }
+			<VisuallyHidden role="status">{ said }</VisuallyHidden>
 		</Card>
 	);
 }

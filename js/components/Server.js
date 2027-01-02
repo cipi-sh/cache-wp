@@ -6,8 +6,7 @@ import PageCache from './PageCache';
 
 /**
  * The server's tab: how Cipi caches this site, with the commands that change
- * it; how WordPress reaches Cipi; what Cipi never caches. All of it is set on
- * the server, none of it in WordPress.
+ * it; what Cipi never caches; how WordPress reaches Cipi. All of it is set on the server, none of it in WordPress.
  *
  * @param {Object}   props
  * @param {Object}   props.boot
@@ -29,7 +28,7 @@ export default function Server( { boot, rows } ) {
 		],
 		[ 'Command', <code key="command">{ boot.command }</code> ],
 		[
-			'PHP may run it',
+			'PHP may run commands',
 			boot.canRun ? (
 				<Badge tone="success">yes</Badge>
 			) : (
@@ -44,6 +43,7 @@ export default function Server( { boot, rows } ) {
 	return (
 		<>
 			<PageCache rows={ rows } />
+			<NeverCached />
 			<Card className="cipi-card cipi-reach">
 				<CardHeader>
 					<h3>How WordPress reaches Cipi</h3>
@@ -59,7 +59,6 @@ export default function Server( { boot, rows } ) {
 					</dl>
 				</CardBody>
 			</Card>
-			<NeverCached app={ boot.app } />
 		</>
 	);
 }

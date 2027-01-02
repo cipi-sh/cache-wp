@@ -35,6 +35,9 @@ final class Status
     /** Cipi was not reached, or what it said is not an answer. */
     public const FAILED = 'failed';
 
+    /** It ran, and printed nothing. */
+    private const NOTHING = 'the server said nothing';
+
     /** The Cipi that warms after a purge from the site too, not only after a deploy or a purge on the server. */
     public const WARMS_FROM = '6.1.0';
 
@@ -65,7 +68,7 @@ final class Status
             return new self(self::OLDER, ['enabled' => false], $output);
         }
 
-        return new self(self::FAILED, [], $output !== '' ? $output : "exit code {$code}");
+        return new self(self::FAILED, [], $output !== '' ? $output : ($code === 0 ? self::NOTHING : Purger::NO_ANSWER));
     }
 
     public function state(): string
@@ -90,24 +93,50 @@ final class Status
      * to run on the server.
      *
      * `key` names the line whatever its words: cache, settings (a Cipi too
-     * old to say more), ttl, size, where, holds, deploy, warm, exclude, cipi.
+     * old to say more), ttl, size, where, holds, deploy, warm, exclude,
+     * cookies, params, object, cipi.
      * `attention` is for what the admin should look at; `hint`, the values a
-     * command takes.
+     * command takes, or a word where there is no command.
      *
-     * @return list<array{key: string, label: string, value: string, commands: list<string>, hint: string, attention: bool}>
+     * The first line, when Cipi was not reached or the cache is off, has a
+     * `notice` too: the same in the words of the notice on the overview, which
+     * shows its commands. `said` is what the server answered, as it is.
+     *
+     * With $objects, the object cache's row too — WordPress says it, not
+     * Cipi's answer, so it is there whatever Cipi said. Its commands are not:
+     * a Cipi that answers knows them.
+     *
+     * @return list<array{key: string, label: string, value: string, commands: list<string>, hint: string, attention: bool, notice?: array{title: string, text: string, said?: string}}>
      */
-    public function rows(string $app): array
+    public function rows(string $app, ?ObjectCache $objects = null): array
+    {
+        $rows = $this->cacheRows($app);
+        if ($objects !== null) {
+            // Before the version of Cipi, the last line.
+            $at = ($rows !== [] && $rows[count($rows) - 1]['label'] === 'Cipi') ? count($rows) - 1 : count($rows);
+            array_splice($rows, $at, 0, [$objects->row($app, $this->state === self::OK, $this->data['cipi'] ?? '')]);
+        }
+
+        return $rows;
+    }
+
+    /** @return list<array{label: string, value: string, commands: list<string>, hint: string, attention: bool}> */
+    private function cacheRows(string $app): array
     {
         $cipi = "sudo cipi cache {$app}";
         $row = static fn (string $key, string $label, string $value, array $commands = [], bool $attention = false, string $hint = ''): array => ['key' => $key, 'label' => $label, 'value' => $value, 'commands' => $commands, 'hint' => $hint, 'attention' => $attention];
 
         if ($this->state === self::FAILED) {
-            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, [], true)];
+            $why = self::unreachable($this->output, $app);
+
+            return [$row('cache', 'Page cache', 'Cipi did not say: ' . $this->output, $why['commands'], true) + ['notice' => ['title' => $why['title'], 'text' => $why['text'], 'said' => $why['said']]]];
         }
         $d = $this->data;
+        $off = $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true)
+            + ['notice' => ['title' => 'The page cache is off', 'text' => 'PHP makes every page, and there is nothing to purge. To turn it on, on the server:']];
         if ($this->state === self::OLDER) {
             return [
-                $d['enabled'] ? $row('cache', 'Page cache', 'on', ["{$cipi} off"]) : $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true),
+                $d['enabled'] ? $row('cache', 'Page cache', 'on', ["{$cipi} off"]) : $off,
                 $row('settings', 'Its settings', 'Cipi on this server is too old to tell the site: update it', ['sudo cipi self-update'], true),
             ];
         }
@@ -116,7 +145,7 @@ final class Status
         if (! $d['supported']) {
             $rows[] = $row('cache', 'Page cache', 'not available for this kind of app', [], true);
         } elseif (! $d['enabled']) {
-            $rows[] = $row('cache', 'Page cache', 'off — PHP makes every page, and there is nothing to purge', ["{$cipi} on"], true);
+            $rows[] = $off;
         } elseif ($d['suspended']) {
             $rows[] = $row('cache', 'Page cache', 'on, but the app is suspended: no page is served', ["sudo cipi app unsuspend {$app}"], true);
         } elseif (! $d['active']) {
@@ -138,7 +167,8 @@ final class Status
             } else {
                 $rows[] = $row('where', 'Where', 'on disk', ["{$cipi} storage memory"]);
             }
-            $holds = Admin::pages($d['files']) . ', ' . self::bytes($d['bytes']);
+            // Copies, as after a purge: Cipi counts files, and a page can have more than one.
+            $holds = number_format($d['files']) . ($d['files'] === 1 ? ' copy, ' : ' copies, ') . str_replace('.0 ', ' ', self::bytes($d['bytes']));
             if (self::nearlyFull($d)) {
                 $larger = self::larger($d['size']);
                 // In memory — asked for, mounted or not — Cipi refuses a size that does not fit in what it lets
@@ -166,6 +196,16 @@ final class Status
             $rows[] = $d['exclude'] === []
                 ? $row('exclude', 'Never cached', "no path of this site's own — only {$never}", ["{$cipi} exclude add <path>"], false, "/cart* · /feed")
                 : $row('exclude', 'Never cached', implode(' ', $d['exclude']) . " — and {$never}", ["{$cipi} exclude add <path>", "{$cipi} exclude remove <path>"], false, "/cart* · /feed");
+            // The site's own, besides the ones Cipi knows for every app: from Cipi 6.0.0, and no line before.
+            $known = 'those Cipi knows: a login, a comment, a cart, a session';
+            $add = static fn (string $what, array $names): array => $names === [] ? ["{$cipi} {$what} add <name>"] : ["{$cipi} {$what} add <name>", "{$cipi} {$what} remove <name>"];
+            if ($d['cookies'] !== null) {
+                $rows[] = $row('cookies', 'Cookies that skip it', $d['cookies'] === [] ? "none of this site's own — only {$known}" : implode(' ', $d['cookies']) . " — and {$known}", $add('cookies', $d['cookies']), false, 'wmc_current_currency — never a cookie every visitor gets');
+            }
+            if ($d['params'] !== null) {
+                $tracking = 'utm_*, fbclid, gclid and the like: a link with only these is cached';
+                $rows[] = $row('params', 'Tracking parameters', $d['params'] === [] ? "none of this site's own — only {$tracking}" : implode(' ', $d['params']) . " — and {$tracking}", $add('params', $d['params']), false, 'aff_id — only if PHP does not read it');
+            }
         }
         if ($d['cipi'] !== '') {
             $rows[] = $row('cipi', 'Cipi', $d['cipi']);
@@ -175,14 +215,59 @@ final class Status
     }
 
     /**
+     * Why Cipi is not reached, and what to do: for the overview and for Site
+     * Health, in the same words.
+     *
+     * `commands` is what to run, in order, or to write; none when there is
+     * nothing to offer. `said`, what the server answered, when that is all
+     * there is to go by.
+     *
+     * Sudo refused: the site cannot read which rule the app lacks, nor why.
+     * `cipi cache <app> on` adds it, but only when the cache was off. An update
+     * of Cipi adds it once, on the way to 5.18.0: from there on it does not.
+     *
+     * @param  string  $output  what the command printed
+     * @return array{title: string, text: string, commands: list<string>, said: string}
+     */
+    public static function unreachable(string $output, string $app): array
+    {
+        $why = static fn (string $title, string $text, array $commands = [], string $said = ''): array => ['title' => $title, 'text' => $text, 'commands' => $commands, 'said' => $said];
+        $output = trim($output);
+
+        return match (true) {
+            ! Purger::validApp($app) => $why(
+                "Cipi Cache does not know the Cipi app of this site ({$app})",
+                'The plugin takes the app from the user PHP runs as, and this one is not the name of a Cipi app. Define it in wp-config.php:',
+                ["define('CIPI_CACHE_APP', 'blog');"],
+            ),
+            ! Purger::canRun() => $why(
+                'This site cannot reach Cipi: PHP may not run commands',
+                'proc_open and exec are disabled for this site, so the plugin cannot ask Cipi to purge pages. On a Cipi app they are not.',
+            ),
+            str_contains($output, 'password is required') => $why(
+                'This site cannot reach Cipi: sudo asks for a password',
+                "Sudo has no rule that lets this site reach the cache of the app {$app}. Turning its page cache off and on again usually adds it. That empties the cache, and PHP makes every page until it is on again; its settings stay. The last command is only for a Cipi older than 5.18.0. On the server, one at a time:",
+                ["sudo cipi cache {$app} off", "sudo cipi cache {$app} on", 'sudo cipi self-update'],
+            ),
+            in_array($output, ['', Purger::NO_ANSWER, self::NOTHING], true) => $why(
+                'This site cannot reach Cipi',
+                ($output === self::NOTHING ? 'The command went through, and the server said nothing.' : 'The command failed, and the server said nothing.') . " To see why, run it on the server as the app's user:",
+                ['sudo -n ' . Purger::HELPER . " {$app} --status"],
+            ),
+            default => $why('This site cannot reach Cipi', 'The server answered:', [], $output),
+        };
+    }
+
+    /**
      * At a glance, for the top of the Cipi Cache page: how the cache stands
      * in one word, and how full it is. The words of each line are in rows().
      *
      * `state`: on, off, suspended, inactive (nginx not caching), unsupported,
      * unknown (Cipi did not say). `used` and `max` are bytes, 0 when not known.
      * `canGrow`: Cipi takes a larger size than this one (not at 100g already).
+     * `takesExceptions`: it can leave other sites of a network out of a purge.
      *
-     * @return array{state: string, ttl: string, used: int, max: int, pages: int, nearlyFull: bool, canGrow: bool}
+     * @return array{state: string, ttl: string, used: int, max: int, pages: int, nearlyFull: bool, canGrow: bool, takesExceptions: bool}
      */
     public function summary(): array
     {
@@ -204,6 +289,7 @@ final class Status
             'pages' => (int) ($d['files'] ?? 0),
             'nearlyFull' => $this->state === self::OK && self::nearlyFull($d),
             'canGrow' => self::larger($d['size'] ?? '') !== '',
+            'takesExceptions' => ! empty($d['purge_except']),
         ];
     }
 
@@ -315,6 +401,10 @@ final class Status
                 $exclude[] = $path;
             }
         }
+        // Null: a Cipi from before 6.0.0, which does not say.
+        $names = static fn (string $key, string $pattern): ?array => is_array($json[$key] ?? null)
+            ? array_slice(array_values(array_filter($json[$key], static fn ($name): bool => is_string($name) && preg_match($pattern, $name) === 1)), 0, 100)
+            : null;
         $text = static fn (string $key, string $pattern): string => is_string($json[$key] ?? null) && preg_match($pattern, $json[$key]) ? $json[$key] : '';
         $count = static fn (string $key): int => is_int($json[$key] ?? null) ? max(0, $json[$key]) : 0;
 
@@ -331,9 +421,13 @@ final class Status
             // Null: a Cipi from before 6.0.0, which has no warming and does not say.
             'warm' => is_bool($json['warm'] ?? null) ? $json['warm'] : null,
             'exclude' => $exclude,
+            'cookies' => $names('cookies', '/^[A-Za-z0-9_-]{1,64}\*?$/D'),
+            'params' => $names('params', '/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/D'),
             'files' => $count('files'),
             'bytes' => $count('bytes'),
             'cipi' => $text('cipi', '/^[0-9]+(\.[0-9]+){1,3}$/'),
+            // Not there: a Cipi that does not take --except= when it purges.
+            'purge_except' => ($json['purge_except'] ?? null) === true,
         ];
     }
 }

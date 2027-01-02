@@ -3,12 +3,11 @@
 		'react-jsx-runtime',
 		'wp-api-fetch',
 		'wp-components',
-		'wp-compose',
 		'wp-data',
 		'wp-element',
 		'wp-notices',
 		'wp-primitives',
 		'wp-url'
 	),
-	'version' => 'dd31f8f1f6087627693b'
+	'version' => '4d82b466a55127121031'
 );

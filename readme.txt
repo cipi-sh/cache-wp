@@ -16,15 +16,19 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 
 * a post: its page, its categories, tags and terms (those it had and those it has once saved), its author, its year, its type's archive, the home page, the blog page, the feeds, the sitemaps — and its old address after a change of slug;
 * a comment: its post and the comments feed;
-* a term: itself, its parents and the listings;
-* WooCommerce stock: the product, its categories, the shop;
-* a menu, widgets, the theme, block templates, the site's settings, an update, a plugin activated or deactivated: every page.
+* a term: itself, its parents and the listings - and its posts, when its slug changes and is in their address;
+* WooCommerce stock: the product, its categories, the shop, the grouped products it is in;
+* a synced pattern: the posts and pages it is in, or every page when a template or a widget has it;
+* a menu, widgets, the theme, block templates, the site's settings and logo, an update, a plugin activated or deactivated: every page.
+* Elementor clearing its CSS files (Clear Files & Data, its Site Settings, `wp elementor flush-css`): every page, which links the files it deleted.
 
 A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`).
 
-On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network.
+On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network. A path purged by hand, from code (`cipi_cache_purge()`) or with `wp cipi-cache purge` is that site's too; so is a path that a `cipi_cache_post_pages` or `cipi_cache_term_pages` filter adds. `--network` and `cipi_cache_purge_network()` are for the whole network.
 
-Everything a request changes is sent to Cipi once, at its end. Cipi Cache has its own menu, a page of four tabs: Overview (whether the cache is on, the connection, how full it is, the last purge, a path to purge), Settings, Log (the last purges), and Server (how Cipi caches the site — on or off, how long a page is kept, the size, on disk or in memory, the paths never cached — each with the `cipi cache` command that changes it on the server, and what Cipi never caches on any site); the toolbar leads there from every page, with Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
+In a network in sub-folders, every page of the main site leaves the other sites' pages in the cache. It needs a Cipi whose `cipi-cache-clear` takes `--except=` (its `--status` says `"purge_except": true`); on one that does not, they go along. To have them all go along anyway: `add_filter('cipi_cache_sites_kept', '__return_empty_array');`
+
+Everything a request changes is sent to Cipi once, at its end. Cipi Cache has its own menu, a page of four tabs: Overview (whether the cache is on, the connection, how full it is, the last purge, a path to purge, whether a page of the site is cached, and if not, why), Settings, Log (the last purges), and Server (how Cipi caches the site — on or off, how long a page is kept, the size, on disk or in memory, the paths never cached, the site's own cookies and tracking parameters — each with the `cipi cache` command that changes it on the server; and what Cipi never caches on any site); the toolbar leads there from every page, with Purge this page and Purge every page; WP-CLI has `wp cipi-cache purge` and `wp cipi-cache status`.
 
 The plugin is in English.
 
