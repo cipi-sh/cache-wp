@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.4.0] — 2027-01-02
+
 ### Added
 
 **Never cache these pages**, in **Cipi Cache → Settings** (#64). Keeping a page out of the cache took someone with access to the server (`cipi cache <app> exclude`), or code. An administrator of the site can now name it: a path (`/quote/`), or every page under one (`/members/*`), one for each line. WordPress sends these pages with its no-cache headers, as it does for `DONOTCACHEPAGE`, and Cipi does not keep them; nor does a browser or a CDN.

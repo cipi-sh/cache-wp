@@ -4,7 +4,7 @@ Tags: cache, nginx, purge, page cache, cipi
 Requires at least: 6.6
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -39,6 +39,25 @@ The plugin is in English.
 3. Cipi Cache: Overview says whether the site reaches Cipi. Tools → Site Health asks it too, and says what to do when the site cannot reach Cipi.
 
 == Changelog ==
+
+= 1.4.0 =
+* Never cache these pages, in Settings: a path (`/quote/`), or every page under one (`/members/*`), for who has no access to the server.
+* Is a page cached?, on Overview: the browser asks as a new visitor does, and the card says how the cache answered, why, and what to do.
+* Server tab: the site's own cookies and tracking parameters, and an Object cache line.
+* `cipi_cache_purged`, an action after Cipi purged, for a CDN in front of the site. `cipi_cache_purge_network()`, for a whole multisite.
+* A multisite: a path purged from code or with WP-CLI is the current site's. Code that means every site needs `cipi_cache_purge_network()` or `--network`: see CHANGELOG.md.
+* A multisite in sub-folders: every page of the main site leaves the other sites cached (Cipi 6.4.0 and later).
+* A product or a post moved to another category without a save (REST API, import, WP-CLI) leaves the old category's page too.
+* A synced pattern that changes purges the pages it is in. The site's logo and language, a template that is reset, and Elementor clearing its CSS files purge every page.
+* A category's new slug purges its posts, where permalinks have the category. A product purges the grouped products it is in, and its page under each of its deepest categories.
+* The maps of Yoast SEO, SEOPress and All in One SEO, and the feed at `/feed` without a slash, are purged too.
+* A comment visitors never saw purges nothing.
+* WP-CLI run as root purges the site's app. It said Success, and purged nothing.
+* Messages say what Cipi purged, not what it was asked for. Purge this page and Purge every page answer on the site, and in the block editor.
+* Settings: a save that sends only some settings keeps the others; lines that are not saved, or never purged, are listed with why.
+* `POST …/purge` with an empty path is an error. It purged every page.
+* The Cipi Cache page with a keyboard, a screen reader, a phone, in high contrast and from right to left.
+* The whole list, with what to check on update, is in CHANGELOG.md.
 
 = 1.3.0 =
 * Composer: the package is `cipi/cache-wp`, on Packagist. If you had added the GitHub repository and required `cipi-sh/cache-wp`, change the name once: three commands, in the README (Bedrock and Radicle). Installed from the zip, nothing changes.
