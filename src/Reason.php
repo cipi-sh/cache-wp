@@ -85,6 +85,7 @@ final class Reason
             'pattern_updated' => 'Synced pattern changed: “%s”',
             'pattern_removed' => 'Synced pattern trashed or deleted: “%s”',
             'pattern_not_searched' => 'Every page: the search for those with the synced pattern “%s” failed',
+            'never_cached' => 'Added to “Never cache these pages”',
             'menu_updated' => 'A menu was saved',
             'menu_deleted' => 'A menu was deleted',
             'theme_switched' => 'The theme was switched',

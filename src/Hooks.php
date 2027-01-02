@@ -69,6 +69,9 @@ final class Hooks
     {
         // What code asks for (cipi_cache_purge(), a button) is purged even with the events off.
         add_action('shutdown', [$this, 'flush'], 100);
+        // A page put in "Never cache these pages" can be in the cache already, and nginx would go on with it.
+        add_action('add_option_' . Settings::OPTION, fn ($option, $value) => $this->onNeverCached([], $value), 10, 2);
+        add_action('update_option_' . Settings::OPTION, [$this, 'onNeverCached'], 10, 2);
         if (! $this->settings->enabled()) {
             return;
         }
@@ -529,6 +532,24 @@ final class Hooks
         foreach (array_filter(array_map('get_post', $uses['posts'])) as $post) {
             if (self::public($post)) {
                 $this->purger->addMany(Rules::forPost($post), $reason);
+            }
+        }
+    }
+
+    /**
+     * The settings were saved: the pages just put in "Never cache these pages"
+     * go, whatever "Purge when content changes" says.
+     *
+     * @param  mixed  $before
+     * @param  mixed  $after
+     */
+    public function onNeverCached($before, $after): void
+    {
+        $never = static fn ($settings): array => Settings::lines(is_array($settings) ? ($settings['never'] ?? []) : [])['kept'];
+        foreach (array_diff($never($after), $never($before)) as $page) {
+            $page = self::always($page);
+            if ($page !== null) {
+                $this->purger->addMany(NoCache::copies($page), Reason::of('never_cached'));
             }
         }
     }

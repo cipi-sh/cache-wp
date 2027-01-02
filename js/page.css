@@ -318,8 +318,9 @@ body:has(> .cipi-unsaved) #wpwrap {
 }
 
 /*
- * The lines of "Also purge" that are not saved, or never purged, under their
- * box. Brought into view, they stop below the toolbar and above the snackbar.
+ * The lines of a box of pages that are not saved, or of no use on this site,
+ * under it. Brought into view, they stop below the toolbar and above the
+ * snackbar.
  */
 .cipi-settings > .cipi-always-notices {
 	margin-top: 12px;

@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import {
 	afterSave,
 	byReason,
+	idleTitle,
+	lostTitle,
 	same,
 	toFields,
 	toSettings,
@@ -17,6 +19,7 @@ const stored = {
 	enabled: true,
 	mode: 'smart',
 	always: [ '/shop/', '/events/*' ],
+	never: [ '/quote/' ],
 	site_wide: { menus: true, widgets: false },
 };
 
@@ -62,4 +65,24 @@ test( 'lines with one reason go together, in the order they came', () => {
 		]
 	);
 	assert.deepEqual( byReason( [] ), [] );
+} );
+
+test( 'the lines of each box that a save did not keep, in one title', () => {
+	const line = { line: 'x', why: 'y' };
+	assert.equal(
+		lostTitle( { always: [ line, line ], never: [] } ),
+		'Settings saved, but for 2 lines of “Also purge, every time”'
+	);
+	assert.equal(
+		lostTitle( { always: [ line, line ], never: [ line ] } ),
+		'Settings saved, but for 2 lines of “Also purge, every time” and 1 line of “Never cache these pages”'
+	);
+	assert.equal(
+		idleTitle( 'never', [ line ] ),
+		'1 line of “Never cache these pages” is saved, but of no page of this site'
+	);
+	assert.equal(
+		idleTitle( 'always', [ line, line ] ),
+		'2 lines of “Also purge, every time” are saved, but never purged on this site'
+	);
 } );

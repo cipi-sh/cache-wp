@@ -1,9 +1,23 @@
 import apiFetch from '@wordpress/api-fetch';
 import { useRef, useState } from '@wordpress/element';
 
-import { afterSave, same, toFields, toSettings } from '../settings';
-import { idleTitle, lostTitle, spoken } from './AlwaysNotices';
+import {
+	afterSave,
+	idleTitle,
+	LISTS,
+	lostTitle,
+	same,
+	toFields,
+	toSettings,
+} from '../settings';
+import { spoken } from './LineNotices';
 import { useMessage } from './Notices';
+
+const NAMES = Object.keys( LISTS );
+
+// By list, what `of` gives for it.
+const byList = ( of ) =>
+	Object.fromEntries( NAMES.map( ( list ) => [ list, of( list ) ] ) );
 
 /**
  * The settings, and what is changed and not saved yet. It is the page's, not
@@ -12,7 +26,7 @@ import { useMessage } from './Notices';
  *
  * They are saved through WordPress's own /wp/v2/settings: the server cleans
  * the pages, what it kept is shown back, and the lines it did not keep, or
- * that are never purged on this site, are listed under the box, with why.
+ * that are of no use on this site, are listed under their box, with why.
  *
  * @param {Object}        boot   what the page opened with
  * @param {() => boolean} isOpen whether the Settings tab is the one shown
@@ -22,13 +36,16 @@ export default function useSettings( boot, isOpen, open ) {
 	const [ saved, setSaved ] = useState( boot.settings );
 	const [ fields, setFields ] = useState( () => toFields( boot.settings ) );
 	const [ saving, setSaving ] = useState( false );
-	// The lines of "Also purge" never purged on this site, and those the last save did not keep: { line, why } each.
-	const [ neverPurged, setNeverPurged ] = useState( boot.neverPurged );
-	const [ notSaved, setNotSaved ] = useState( [] );
+	// By list, the lines saved that are of no use on this site, and those the last save did not keep: { line, why } each.
+	const [ idle, setIdle ] = useState( {
+		always: boot.neverPurged,
+		never: boot.neverElsewhere,
+	} );
+	const [ notSaved, setNotSaved ] = useState( () => byList( () => [] ) );
 	// What a screen reader is told of them, in a region of its own.
 	const [ said, setSaid ] = useState( '' );
-	// The save said something new about those lines: the tab brings them into view.
-	const news = useRef( false );
+	// The save said something new about the lines of this list: the tab brings it into view.
+	const news = useRef( '' );
 	// The bar was pressed with a mouse or a finger, not with the keyboard.
 	const byPointer = useRef( false );
 	const { say, clear } = useMessage();
@@ -49,7 +66,7 @@ export default function useSettings( boot, isOpen, open ) {
 		byPointer.current = event.detail > 0;
 		clear();
 		setSaid( '' );
-		setNotSaved( [] );
+		setNotSaved( byList( () => [] ) );
 		setSaving( true );
 		apiFetch( {
 			path: '/wp/v2/settings',
@@ -57,22 +74,32 @@ export default function useSettings( boot, isOpen, open ) {
 			data: { cipi_cache: toSettings( fields ) },
 		} )
 			.then( ( res ) => {
-				const lost = res.cipi_cache_not_saved || [];
-				const idle = res.cipi_cache_never_purged || [];
+				const lost = byList(
+					( list ) => res[ LISTS[ list ].lostIn ] || []
+				);
+				const now = byList(
+					( list ) => res[ LISTS[ list ].idleIn ] || []
+				);
+				const isLost = ( list ) => lost[ list ].length > 0;
+				const isNew = ( list ) =>
+					now[ list ].length > 0 &&
+					! same( now[ list ], idle[ list ] );
 				news.current =
-					lost.length > 0 ||
-					( idle.length > 0 && ! same( idle, neverPurged ) );
+					NAMES.find( ( list ) => isLost( list ) || isNew( list ) ) ||
+					'';
 				setSaved( res.cipi_cache );
-				setFields( ( now ) =>
-					afterSave( now, fields, res.cipi_cache )
+				setFields( ( form ) =>
+					afterSave( form, fields, res.cipi_cache )
 				);
 				setNotSaved( lost );
-				setNeverPurged( idle );
+				setIdle( now );
 				if ( news.current && ! isOpen() ) {
 					say(
 						'warning',
 						`${
-							lost.length ? lostTitle( lost ) : idleTitle( idle )
+							NAMES.some( isLost )
+								? lostTitle( lost )
+								: idleTitle( news.current, now[ news.current ] )
 						}.`,
 						{
 							actions: [
@@ -90,16 +117,24 @@ export default function useSettings( boot, isOpen, open ) {
 				}
 				if ( news.current ) {
 					setSaid(
-						[
-							lost.length && spoken( lostTitle( lost ), lost ),
-							idle.length && spoken( idleTitle( idle ), idle ),
-						]
+						NAMES.flatMap( ( list ) => [
+							isLost( list ) &&
+								spoken(
+									lostTitle( { [ list ]: lost[ list ] } ),
+									lost[ list ]
+								),
+							now[ list ].length > 0 &&
+								spoken(
+									idleTitle( list, now[ list ] ),
+									now[ list ]
+								),
+						] )
 							.filter( Boolean )
 							.join( ' ' )
 					);
 				}
 				// The notice of the lines not saved says that the rest is.
-				if ( lost.length === 0 ) {
+				if ( ! NAMES.some( isLost ) ) {
 					say( 'success', 'Settings saved.', { type: 'snackbar' } );
 				}
 			} )
@@ -123,8 +158,9 @@ export default function useSettings( boot, isOpen, open ) {
 		undo,
 		save,
 		notSaved,
-		forget: () => setNotSaved( [] ),
-		neverPurged,
+		forget: ( list ) =>
+			setNotSaved( ( now ) => ( { ...now, [ list ]: [] } ) ),
+		idle,
 		said,
 		news,
 		byPointer,

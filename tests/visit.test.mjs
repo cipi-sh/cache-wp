@@ -233,6 +233,14 @@ test( 'MISS twice: why, as the answer says it', async () => {
 			/DONOTCACHEPAGE/,
 		],
 		[
+			{
+				'X-Cipi-Cache': 'not cached (settings)',
+				'Cache-Control': 'no-store',
+			},
+			200,
+			/“Never cache these pages”/,
+		],
+		[
 			{ 'Cache-Control': 'no-cache, private' },
 			200,
 			/Cache-Control: no-cache, private/,

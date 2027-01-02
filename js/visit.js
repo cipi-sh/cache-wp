@@ -173,6 +173,12 @@ function notKept( answer ) {
 			'',
 		];
 	}
+	if ( plugin.includes( '(settings)' ) ) {
+		return [
+			'It is one of the pages in Settings, “Never cache these pages”.',
+			'To have it cached, take its line away there.',
+		];
+	}
 	if ( plugin ) {
 		return [
 			'A plugin or the theme defines DONOTCACHEPAGE on it.',

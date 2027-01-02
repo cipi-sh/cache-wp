@@ -1729,7 +1729,7 @@ namespace Cipi\Cache\Tests {
     $ok(! $every('https://old.example.org/*') && ! $every('https://old.example.org//*'), '…every page of another domain: left out, not every page of every domain');
     $ok($every('/*') && $every($w['home'] . '/*') && $every(str_replace('://', '://www.', $w['home']) . '/*'), '…every page of this site, as a path or a URL, with www or not: every page');
     $s = Settings::sanitize(['enabled' => '1', 'mode' => 'weird', 'always' => "/a/\n\n /b/* \nnot a page\n/a/"]);
-    $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the form: pages cleaned, once, a mode it knows');
+    $ok($s === ['enabled' => true, 'mode' => 'smart', 'always' => ['/a/', '/b/*'], 'never' => [], 'site_wide' => Settings::groups(null)], 'the form: pages cleaned, once, a mode it knows');
     // The first save of a site that never saved: WordPress adds the option, and add_option() sanitizes again
     // what the first pass returned — `always` as a list. It came back empty, with "Array to string conversion".
     $warnings = [];
@@ -2475,7 +2475,7 @@ namespace Cipi\Cache\Tests {
 
     echo "--- the Cipi Cache page\n";
     $s = Settings::sanitize(['enabled' => false, 'mode' => 'all', 'always' => ['/a/', ' /b/* ', 'not a page', '/a/']]);
-    $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*'], 'site_wide' => Settings::groups(null)], 'the settings from the REST API: the pages as a list, cleaned the same way');
+    $ok($s === ['enabled' => false, 'mode' => 'all', 'always' => ['/a/', '/b/*'], 'never' => [], 'site_wide' => Settings::groups(null)], 'the settings from the REST API: the pages as a list, cleaned the same way');
     $ok(Settings::sanitize(['always' => "/a/\n/b/"])['always'] === ['/a/', '/b/'], '…or as lines of text, as before');
     $ok(Settings::sanitize(null) === Settings::defaults(), 'nothing sent, on a site that never saved: the defaults, not an error');
     $all = array_fill_keys(['menus', 'widgets', 'theme', 'templates', 'settings', 'updates', 'translations', 'plugins'], true);
@@ -2487,7 +2487,7 @@ namespace Cipi\Cache\Tests {
     $ok(Settings::schema()['properties']['mode']['enum'] === ['smart', 'all'] && Settings::schema()['additionalProperties'] === false, 'the REST schema takes the modes it knows, nothing else');
 
     // A save that names only some settings (REST, update_option, WP-CLI) changes those, and keeps the rest.
-    $saved = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/', '/events/*'], 'site_wide' => array_merge($all, ['menus' => false])];
+    $saved = ['enabled' => true, 'mode' => 'all', 'always' => ['/landing/', '/events/*'], 'never' => ['/quote/'], 'site_wide' => array_merge($all, ['menus' => false])];
     $w['options'][Settings::OPTION] = $saved;
     $ok(Settings::sanitize(['mode' => 'smart']) === array_merge($saved, ['mode' => 'smart']), 'the mode alone: purging stays on, "Also purge" and the groups as they were');
     $ok(Settings::sanitize(['enabled' => false]) === array_merge($saved, ['enabled' => false]), 'purging off alone: the mode, "Also purge" and the groups kept');
@@ -3231,6 +3231,79 @@ namespace Cipi\Cache\Tests {
     $ok($page(function (): void { echo 'x'; }) === 'x|0', 'the filter returns false: the page is not held, no headers');
     $GLOBALS['wp']['filters']['cipi_cache_donotcachepage'] = [];
     $ok(NoCache::asked(), 'DONOTCACHEPAGE true is asked');
+
+    echo "--- Never cache these pages (#64)\n";
+    $of = static fn (string $address, array $pages): bool => NoCache::lists($pages, $address);
+    $ok($of('/quote/', ['/quote/']) && $of('/quote/?gclid=abc&x=/other/', ['/quote/']) && ! $of('/quotes/', ['/quote/']) && ! $of('/quote/old/', ['/quote/']) && ! $of('/', ['/quote/']) && ! $of('/?x=/quote/', ['/quote/']), 'a page: itself, whatever follows the ?, and no other');
+    $ok($of('/quote', ['/quote/']) && $of('/quote/', ['/quote']) && $of('/Quote/', ['/quote/']) && $of('//quote/', ['/quote/']) && $of('/%71uote/', ['/quote/']), '…written any way WordPress answers with the same page');
+    $ok($of('/%d0%be%d0%bd%d0%b0/', ['/%D0%BE%D0%BD%D0%B0/']) && $of('/caf%C3%A9/', Settings::lines(['/café/'])['kept']), '…an address in another alphabet, or with an accent');
+    $ok($of('/members/', ['/members/*']) && $of('/members', ['/members/*']) && $of('/members/a/b/?x=1', ['/members/*']) && ! $of('/members-area/', ['/members/*']) && $of('/members-area/', ['/members*']), 'every page under one: that page too, not one that starts alike');
+    $ok($of('/', ['/']) && ! $of('/a/', ['/']) && $of('/', ['/*']) && $of('/a/', ['/*']) && ! $of('/a/', []) && ! $of('', ['/*']), 'the home page alone; every page; no list, no address: none');
+    $w['home'] = 'https://example.com/blog';
+    $ok($of('/blog/quote/', ['/blog/quote/']) && $of('/blog/quote/', ['https://example.com/blog/quote/']) && ! $of('/blog/quote/', ['/quote/']), 'WordPress in a folder: the path as the address has it');
+    $w['multisite'] = true;
+    $w['home'] = 'https://example.com/shop';
+    $ok($of('/shop/quote/', ['https://example.com/shop/quote/']) && $of('/shop/quote/', ['/shop/quote/']) && ! $of('/shop/quote/', ['https://other.example.com/shop/quote/']) && ! $of('/quote/', ['/quote/']), 'a multisite: of this site only');
+    $ok(NoCache::copies('https://example.com/shop/quote/') === ['https://example.com/shop/quote/', 'https://example.com/shop/quote'] && NoCache::copies('/quote') === ['/quote', '/quote/'] && NoCache::copies('/members/*') === ['/members/*', '/members'] && NoCache::copies('/members*') === ['/members*'] && NoCache::copies('/') === ['/'] && NoCache::copies('/*') === ['/*'], 'what it can have in the cache: with and without the last slash');
+    $w['multisite'] = false;
+    $w['home'] = 'https://blog.example.com';
+
+    // The page as it is sent. DONOTCACHEPAGE is defined by now, in this process: the filter takes it out.
+    $listed = function (string $address, array $never, bool $constant) use (&$w): string {
+        $w['actions']['template_redirect'] = [];
+        $w['options'][Settings::OPTION] = ['never' => $never];
+        $w['filters']['cipi_cache_donotcachepage'] = [fn () => $constant];
+        $_SERVER['REQUEST_URI'] = $address;
+        $sent = [];
+        (new NoCache(function (string $why) use (&$sent): void { $sent[] = $why; }, new Settings()))->register();
+        ob_start();
+        do_action('template_redirect');
+        echo '<p>hi</p>';
+        while (ob_get_level() > 1) {
+            ob_end_flush();
+        }
+        unset($_SERVER['REQUEST_URI']);
+        $w['filters']['cipi_cache_donotcachepage'] = [];
+        $w['options'][Settings::OPTION] = [];
+        return ob_get_clean() . '|' . implode(',', $sent);
+    };
+    $ok($listed('/quote/?gclid=x', ['/quote/'], false) === '<p>hi</p>|settings,settings', 'a page of the list: the no-cache headers as it starts and as it ends, the page unchanged');
+    $ok($listed('/quote/', ['/quote/'], true) === '<p>hi</p>|settings,settings', '…with DONOTCACHEPAGE on it too: the reason is the list');
+    $ok($listed('/other/', ['/quote/'], false) === '<p>hi</p>|' && $listed('/other/', ['/quote/'], true) === '<p>hi</p>|DONOTCACHEPAGE', 'another page: as before');
+
+    // What is put in the list leaves the cache, with the events off too.
+    $put = function (array $before, array $after, bool $enabled = true) use (&$w, $runner, &$ran, $siteOf): array {
+        $w['actions'] = $w['action_args'] = [];
+        $w['options'][Settings::OPTION] = ['enabled' => $enabled, 'never' => $before];
+        $purger = new Purger('blog', $runner, $w['multisite'] ? $siteOf : null);
+        (new Hooks($purger, new Settings()))->register();
+        $ran = [];
+        $w['options'][Settings::OPTION] = ['enabled' => $enabled, 'never' => $after];
+        do_action('update_option_' . Settings::OPTION, ['enabled' => $enabled, 'never' => $before], $w['options'][Settings::OPTION]);
+        $pages = $purger->pages();
+        do_action('shutdown');
+        return [$pages, count($ran)];
+    };
+    $ok($put(['/a/'], ['/a/', '/quote/', '/members/*']) === [['/members', '/members/*', '/quote', '/quote/'], 1], 'pages put in the list: they alone are purged');
+    $ok($put([], ['/quote/'], false) === [['/quote', '/quote/'], 1], '…with "Purge when content changes" off too');
+    $ok($put(['/a/', '/b/'], ['/b/']) === [[], 0] && $put(['/a/'], ['/a/']) === [[], 0], 'a page taken away, or nothing changed: nothing is purged');
+    $ok(Reason::labels((new Settings())->log()[0]['reasons']) === 'Added to “Never cache these pages”', 'the log says why');
+    $w['multisite'] = true;
+    $ok($put([], ['/quote/', 'https://shop.example.com/x/']) === [['https://blog.example.com/quote', 'https://blog.example.com/quote/'], 1], 'a multisite: of this site, and one of another is left alone');
+    $w['multisite'] = false;
+    $w['actions'] = $w['action_args'] = [];
+    $w['options'][Settings::OPTION] = [];
+    $purger2 = new Purger('blog', $runner);
+    (new Hooks($purger2, new Settings()))->register();
+    do_action('add_option_' . Settings::OPTION, Settings::OPTION, ['never' => ['/quote/']]);
+    $ok($purger2->pages() === ['/quote', '/quote/'], 'the first save of a site, which adds the option: the same');
+    $purger2->flush();
+    $w['actions'] = $w['action_args'] = [];
+
+    $ok(Settings::sanitize(['never' => "/quote/\nquote\n/members/*"])['never'] === ['/quote/', '/members/*'] && Settings::schema()['properties']['never'] === Settings::schema()['properties']['always'], 'saved as "Also purge" is');
+    $said = $api->saved(['x' => 1], [], new \WP_REST_Request(['cipi_cache' => ['never' => ['/quote/', 'quote', 'https://old.example.org/*']]], 'POST', '/wp/v2/settings'));
+    $ok(array_column($said['cipi_cache_never_not_saved'] ?? [], 'line') === ['quote'] && array_column($said['cipi_cache_never_elsewhere'] ?? [], 'line') === ['https://old.example.org/*'] && ! isset($said['cipi_cache_not_saved']), 'a save says the lines that are not kept, and those of no page of this site');
+
     echo "--- Site Health's page cache test\n";
     (new PageCacheTest())->register();
     $h = apply_filters('site_status_page_cache_supported_cache_headers', ['cache-control' => null]);

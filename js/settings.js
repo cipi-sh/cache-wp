@@ -1,6 +1,7 @@
 /**
- * The settings as the form has them, and as they are stored: "Also purge" is
- * the text of its box in one, a list of pages in the other. Nothing of
+ * The settings as the form has them, and as they are stored: "Also purge" and
+ * "Never cache these pages" are the text of a box in one, a list of pages in
+ * the other. Nothing of
  * WordPress here, so it is tested on its own (tests/settings.test.mjs).
  */
 
@@ -10,15 +11,36 @@ const linesOf = ( text ) =>
 		.map( ( line ) => line.trim() )
 		.filter( Boolean );
 
+/**
+ * The two boxes of pages, one for each line: what each is called, where the
+ * answer to a save has the lines it did not keep and those saved that are of no
+ * use on this site, and what is said of these.
+ */
+export const LISTS = {
+	always: {
+		name: '“Also purge, every time”',
+		lostIn: 'cipi_cache_not_saved',
+		idleIn: 'cipi_cache_never_purged',
+		idle: 'never purged on this site',
+	},
+	never: {
+		name: '“Never cache these pages”',
+		lostIn: 'cipi_cache_never_not_saved',
+		idleIn: 'cipi_cache_never_elsewhere',
+		idle: 'of no page of this site',
+	},
+};
+
 export const same = ( a, b ) => JSON.stringify( a ) === JSON.stringify( b );
 
 /**
- * @param {Object} stored { enabled, mode, always, site_wide }
+ * @param {Object} stored { enabled, mode, always, never, site_wide }
  * @return {Object} the same, for the form
  */
 export const toFields = ( stored ) => ( {
 	...stored,
 	always: stored.always.join( '\n' ),
+	never: stored.never.join( '\n' ),
 } );
 
 /**
@@ -29,6 +51,7 @@ export const toSettings = ( fields ) => ( {
 	enabled: fields.enabled,
 	mode: fields.mode,
 	always: linesOf( fields.always ),
+	never: linesOf( fields.never ),
 	site_wide: fields.site_wide,
 } );
 
@@ -65,3 +88,26 @@ export function byReason( lines ) {
 	);
 	return [ ...groups ].map( ( [ why, of ] ) => ( { why, lines: of } ) );
 }
+
+const counted = ( list, { length } ) =>
+	`${ length } ${ length === 1 ? 'line' : 'lines' } of ${ LISTS[ list ].name }`;
+
+/**
+ * @param {Object} lost by list, the lines a save did not keep
+ * @return {string} the title of what is said of them
+ */
+export const lostTitle = ( lost ) =>
+	`Settings saved, but for ${ Object.keys( LISTS )
+		.filter( ( list ) => lost[ list ]?.length > 0 )
+		.map( ( list ) => counted( list, lost[ list ] ) )
+		.join( ' and ' ) }`;
+
+/**
+ * @param {string} list  always, or never
+ * @param {Array}  lines saved, and of no use on this site
+ * @return {string} the title of what is said of them
+ */
+export const idleTitle = ( list, lines ) =>
+	`${ counted( list, lines ) } ${
+		lines.length === 1 ? 'is' : 'are'
+	} saved, but ${ LISTS[ list ].idle }`;

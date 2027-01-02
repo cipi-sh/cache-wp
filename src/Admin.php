@@ -205,6 +205,8 @@ final class Admin
             'settings' => $this->settings->all(),
             // Of "Also purge, every time": saved, and never purged on this site, each with why.
             'neverPurged' => Settings::neverPurged($this->settings->alwaysPurge()),
+            // Of "Never cache these pages": saved, and of no page of this site.
+            'neverElsewhere' => Settings::neverPurged($this->settings->neverCache()),
             // What is on every page, by group, as the settings name each: [id, label].
             'siteWide' => array_map(null, array_keys(Settings::SITE_WIDE), array_values(Settings::SITE_WIDE)),
             // Whose pages Is a page cached? can check, on the overview. As stored: home_url() is a language's

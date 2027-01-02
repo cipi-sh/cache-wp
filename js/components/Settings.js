@@ -11,12 +11,77 @@ import {
 } from '@wordpress/components';
 import { useEffect, useRef } from '@wordpress/element';
 
-import AlwaysNotices from './AlwaysNotices';
+import LineNotices from './LineNotices';
 
 // What is in a group and its name does not say.
 const ALSO = {
 	templates: 'Also the synced patterns in them, and Elementor’s CSS files.',
 };
+
+/**
+ * A box of pages, one for each line, and under it what is said of its lines.
+ *
+ * @param {Object} props
+ * @param {string} props.list        always, or never
+ * @param {string} props.label
+ * @param {Object} props.help
+ * @param {string} props.placeholder
+ * @param {Object} props.settings    as useSettings() gives them
+ */
+function PagesBox( { list, label, help, placeholder, settings } ) {
+	const { fields, change, saving, notSaved, forget, idle, news } = settings;
+	const box = useRef();
+	const notices = useRef();
+
+	// Brought into view, if they are not. Last, once the save is over: what
+	// moves the focus then has moved it. Or as the tab opens, when they were
+	// saved from another one.
+	useEffect( () => {
+		if ( ! saving && news.current === list ) {
+			news.current = '';
+			window.requestAnimationFrame( () =>
+				notices.current?.firstElementChild?.scrollIntoView( {
+					block: 'nearest',
+				} )
+			);
+		}
+	}, [ saving, news, list ] );
+
+	return (
+		<>
+			<TextareaControl
+				__nextHasNoMarginBottom
+				ref={ box }
+				className="cipi-always"
+				label={ label }
+				help={ help }
+				placeholder={ placeholder }
+				rows={ 4 }
+				value={ fields[ list ] }
+				onChange={ ( text ) => change( { [ list ]: text } ) }
+				// Reached with Tab, a browser brings into view the line of the cursor: here, the whole box.
+				onKeyUp={ ( event ) =>
+					event.key === 'Tab' &&
+					event.target.scrollIntoView( { block: 'nearest' } )
+				}
+			/>
+			{ notSaved[ list ].length + idle[ list ].length > 0 && (
+				<div className="cipi-always-notices" ref={ notices }>
+					<LineNotices
+						list={ list }
+						notSaved={ notSaved[ list ] }
+						idle={ idle[ list ] }
+						onClose={ () => {
+							forget( list );
+							// The button closed is gone: to the box, where the lines are typed again.
+							box.current?.focus();
+						} }
+					/>
+				</div>
+			) }
+		</>
+	);
+}
 
 /**
  * The form of the settings. What it shows and what it changes is the page's
@@ -28,19 +93,12 @@ const ALSO = {
  */
 export default function Settings( { settings, groups } ) {
 	const {
-		fields: { enabled, mode, always, site_wide: siteWide },
+		fields: { enabled, mode, site_wide: siteWide },
 		change,
-		saving,
 		unsaved,
-		notSaved,
-		forget,
-		neverPurged,
 		said,
-		news,
 		byPointer,
 	} = settings;
-	const alwaysBox = useRef();
-	const alwaysNotices = useRef();
 
 	// The bar goes away with the button that was pressed: the focus goes back
 	// to the setting changed last, or to the title when that one is gone. With
@@ -62,20 +120,6 @@ export default function Settings( { settings, groups } ) {
 		}
 		wasUnsaved.current = unsaved;
 	}, [ unsaved, byPointer ] );
-
-	// Brought into view, if they are not. Last, once the save is over: what
-	// moves the focus then has moved it. Or as the tab opens, when they were
-	// saved from another one.
-	useEffect( () => {
-		if ( ! saving && news.current ) {
-			news.current = false;
-			window.requestAnimationFrame( () =>
-				alwaysNotices.current?.firstElementChild?.scrollIntoView( {
-					block: 'nearest',
-				} )
-			);
-		}
-	}, [ saving, news ] );
 
 	return (
 		<Card className="cipi-card cipi-settings-card">
@@ -118,10 +162,8 @@ export default function Settings( { settings, groups } ) {
 						},
 					] }
 				/>
-				<TextareaControl
-					__nextHasNoMarginBottom
-					ref={ alwaysBox }
-					className="cipi-always"
+				<PagesBox
+					list="always"
 					label={ 'Also purge, every time' }
 					help={
 						<>
@@ -133,28 +175,25 @@ export default function Settings( { settings, groups } ) {
 						</>
 					}
 					placeholder={ '/shop/\n/events/*' }
-					rows={ 4 }
-					value={ always }
-					onChange={ ( text ) => change( { always: text } ) }
-					// Reached with Tab, a browser brings into view the line of the cursor: here, the whole box.
-					onKeyUp={ ( event ) =>
-						event.key === 'Tab' &&
-						event.target.scrollIntoView( { block: 'nearest' } )
-					}
+					settings={ settings }
 				/>
-				{ notSaved.length + neverPurged.length > 0 && (
-					<div className="cipi-always-notices" ref={ alwaysNotices }>
-						<AlwaysNotices
-							notSaved={ notSaved }
-							neverPurged={ neverPurged }
-							onClose={ () => {
-								forget();
-								// The button closed is gone: to the box, where the lines are typed again.
-								alwaysBox.current?.focus();
-							} }
-						/>
-					</div>
-				) }
+				<PagesBox
+					list="never"
+					label={ 'Never cache these pages' }
+					help={
+						<>
+							One per line, up to 50: a path (<code>/quote/</code>
+							), or every page under one (<code>/members/*</code>
+							). WordPress makes them for every visitor, whatever
+							follows the <code>?</code>. For a page that changes
+							by the minute or from one visitor to the next, or a
+							landing page whose form reads the <code>gclid</code>
+							.
+						</>
+					}
+					placeholder={ '/quote/\n/members/*' }
+					settings={ settings }
+				/>
 				{ mode === 'smart' && (
 					<BaseControl
 						__nextHasNoMarginBottom

@@ -48,7 +48,7 @@ add_action('plugins_loaded', static function (): void {
     $settings = new Cipi\Cache\Settings();
 
     (new Cipi\Cache\Hooks($purger, $settings))->register();
-    (new Cipi\Cache\NoCache())->register();
+    (new Cipi\Cache\NoCache(null, $settings))->register();
     (new Cipi\Cache\PageCacheTest())->register();
     (new Cipi\Cache\Admin($purger, $settings))->register();
     (new Cipi\Cache\Api($purger, $settings))->register();

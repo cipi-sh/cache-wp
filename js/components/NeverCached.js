@@ -35,8 +35,9 @@ export default function NeverCached() {
 			'',
 			<>
 				Pages that ask not to be kept: they set a cookie, say{ ' ' }
-				<span className="cipi-nobr">no-store</span>, or define
-				DONOTCACHEPAGE.
+				<span className="cipi-nobr">no-store</span>, define
+				DONOTCACHEPAGE, or are in <em>Never cache these pages</em>, in
+				Settings.
 			</>,
 		],
 		[

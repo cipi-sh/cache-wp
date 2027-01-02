@@ -26,7 +26,7 @@ final class Settings
 
     public const LOG_SIZE = 20;
 
-    /** The pages of "Also purge, every time" kept at most: each goes to Cipi with every change. */
+    /** The pages of "Also purge, every time" kept at most: each goes to Cipi with every change. As many of "Never cache these pages". */
     public const ALWAYS_MAX = 50;
 
     /**
@@ -47,7 +47,7 @@ final class Settings
         'plugins' => 'Plugins activated or deactivated',
     ];
 
-    /** @return array{enabled: bool, mode: string, always: list<string>, site_wide: array<string, bool>} */
+    /** @return array{enabled: bool, mode: string, always: list<string>, never: list<string>, site_wide: array<string, bool>} */
     public function all(): array
     {
         $stored = get_option(self::OPTION, []);
@@ -57,6 +57,7 @@ final class Settings
             'enabled' => (bool) ($stored['enabled'] ?? true),
             'mode' => in_array($stored['mode'] ?? '', [self::MODE_SMART, self::MODE_ALL], true) ? $stored['mode'] : self::MODE_SMART,
             'always' => self::lines($stored['always'] ?? [])['kept'],
+            'never' => self::lines($stored['never'] ?? [])['kept'],
             'site_wide' => self::groups($stored['site_wide'] ?? null),
         ];
     }
@@ -101,6 +102,12 @@ final class Settings
         return $this->all()['always'];
     }
 
+    /** @return list<string> pages WordPress asks nobody to keep (see NoCache), as typed in the settings */
+    public function neverCache(): array
+    {
+        return $this->all()['never'];
+    }
+
     /**
      * The option as the REST API shows and takes it (`/wp/v2/settings`), for the settings page.
      *
@@ -114,6 +121,7 @@ final class Settings
                 'enabled' => ['type' => 'boolean'],
                 'mode' => ['type' => 'string', 'enum' => [self::MODE_SMART, self::MODE_ALL]],
                 'always' => ['type' => 'array', 'items' => ['type' => 'string']],
+                'never' => ['type' => 'array', 'items' => ['type' => 'string']],
                 'site_wide' => [
                     'type' => 'object',
                     'properties' => array_fill_keys(array_keys(self::SITE_WIDE), ['type' => 'boolean']),
@@ -127,20 +135,20 @@ final class Settings
     /**
      * The option of a site that never saved it.
      *
-     * @return array{enabled: bool, mode: string, always: list<string>, site_wide: array<string, bool>}
+     * @return array{enabled: bool, mode: string, always: list<string>, never: list<string>, site_wide: array<string, bool>}
      */
     public static function defaults(): array
     {
-        return ['enabled' => true, 'mode' => self::MODE_SMART, 'always' => [], 'site_wide' => self::groups(null)];
+        return ['enabled' => true, 'mode' => self::MODE_SMART, 'always' => [], 'never' => [], 'site_wide' => self::groups(null)];
     }
 
     /**
      * The option as it is saved. A setting left out keeps its saved value:
      * `{"mode": "all"}` through the REST API, `update_option()` or WP-CLI
-     * changes the mode and nothing else. `always` sent empty is emptied.
+     * changes the mode and nothing else. `always` and `never` sent empty are emptied.
      *
-     * @param  mixed  $input  from the settings page: `always` as a list, or as lines of text
-     * @return array{enabled: bool, mode: string, always: list<string>, site_wide: array<string, bool>}
+     * @param  mixed  $input  from the settings page: `always` and `never` as a list, or as lines of text
+     * @return array{enabled: bool, mode: string, always: list<string>, never: list<string>, site_wide: array<string, bool>}
      */
     public static function sanitize($input): array
     {
@@ -154,12 +162,13 @@ final class Settings
             'enabled' => array_key_exists('enabled', $input) ? ! empty($input['enabled']) : $saved['enabled'],
             'mode' => in_array($input['mode'] ?? '', [self::MODE_SMART, self::MODE_ALL], true) ? $input['mode'] : $saved['mode'],
             'always' => array_key_exists('always', $input) ? self::lines($input['always'])['kept'] : $saved['always'],
+            'never' => array_key_exists('never', $input) ? self::lines($input['never'])['kept'] : $saved['never'],
             'site_wide' => self::groups($groups + $saved['site_wide']),
         ];
     }
 
     /**
-     * The lines of "Also purge, every time": those kept, each a page, once, up
+     * The lines of "Also purge, every time", or of "Never cache these pages": those kept, each a page, once, up
      * to ALWAYS_MAX, and those not, each with why. An empty line and a page
      * typed twice are neither: nothing of them is lost. Read this way too, not
      * only saved: an option written past sanitize() (the plugin off, a database
@@ -202,8 +211,8 @@ final class Settings
     }
 
     /**
-     * Which of these pages are saved and yet never purged on this site, each
-     * with why. They stay: the site they are for can be this one again. A copy
+     * Which of these pages are saved and yet never purged on this site (or, of
+     * "Never cache these pages", are none of its pages), each with why. They stay: the site they are for can be this one again. A copy
      * of a site for trying things has the addresses of the original, a site can
      * change address and change back, and a save must not lose them meanwhile.
      *

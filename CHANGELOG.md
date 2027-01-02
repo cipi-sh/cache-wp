@@ -4,6 +4,13 @@
 
 ### Added
 
+**Never cache these pages**, in **Cipi Cache → Settings** (#64). Keeping a page out of the cache took someone with access to the server (`cipi cache <app> exclude`), or code. An administrator of the site can now name it: a path (`/quote/`), or every page under one (`/members/*`), one for each line. WordPress sends these pages with its no-cache headers, as it does for `DONOTCACHEPAGE`, and Cipi does not keep them; nor does a browser or a CDN.
+
+- For a page that changes by the minute or from one visitor to the next, and for the landing page whose form reads the `gclid`: cached, every lead would carry the first click's. `/landing/` is `/landing/?gclid=…` too.
+- A page is purged when it is added, with *Purge when content changes* off too: the copy in the cache would go on being served.
+- *Is a page cached?* says when a page is in the list, and so does the page: `X-Cipi-Cache: not cached (settings)`.
+- The list is empty until you write in it. Nothing changes on update, and no newer Cipi is needed. On a multisite, pages of this site only.
+
 **An action after Cipi purged: `cipi_cache_purged`** (`$pages, $result`), to purge the same pages from a CDN in front of the site. It runs once for each purge, only when Cipi answered every call without an error, and not for a connection check. A callback that throws does not undo the purge: the log shows what it threw. The README has an example.
 
 **An *Object cache* line on the Cipi Cache page**: whether WordPress has a persistent object cache, which one, whether it is connected when it says so, and the next command to type. It is read from WordPress, with nothing asked of the network, and no `WP_REDIS_*` value is shown. A command is shown only where Cipi takes it: not for a WordPress in a subfolder of the site, nor where the site has `WP_REDIS_*` lines of its own. Where those are beside Cipi's, it says to remove them, also when it is connected: it can be to the site's Redis.

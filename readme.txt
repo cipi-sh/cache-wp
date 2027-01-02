@@ -22,7 +22,7 @@ On a Cipi server (https://cipi.sh), `cipi cache <app> on` has nginx keep the pag
 * a menu, widgets, the theme, block templates, the site's settings and logo, an update, a plugin activated or deactivated: every page.
 * Elementor clearing its CSS files (Clear Files & Data, its Site Settings, `wp elementor flush-css`): every page, which links the files it deleted.
 
-A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`).
+A page that defines `DONOTCACHEPAGE` (WooCommerce and many plugins do) is sent with no-cache headers, so nginx does not keep it, and says so in a header (`X-Cipi-Cache: not cached (DONOTCACHEPAGE)`). So are the pages listed in Settings, *Never cache these pages*: a path (`/quote/`), or every page under one (`/members/*`).
 
 On a multisite, what is on every page of one site (a menu, its theme, Purge every page) purges every page of that site, not of the network. A path purged by hand, from code (`cipi_cache_purge()`) or with `wp cipi-cache purge` is that site's too; so is a path that a `cipi_cache_post_pages` or `cipi_cache_term_pages` filter adds. `--network` and `cipi_cache_purge_network()` are for the whole network.
 

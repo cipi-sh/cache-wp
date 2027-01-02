@@ -32,7 +32,9 @@ final class Api
      * "Also purge, every time" gets back, each with why, the lines that are not
      * saved (`cipi_cache_not_saved`) and those saved that are never purged on
      * this site (`cipi_cache_never_purged`): beside `cipi_cache`, not inside it,
-     * so the settings it answers with can be sent back as they are.
+     * so the settings it answers with can be sent back as they are. The same
+     * for "Never cache these pages": `cipi_cache_never_not_saved`, and those
+     * that are no page of this site, `cipi_cache_never_elsewhere`.
      *
      * @param  mixed  $response  the settings, or a WP_Error
      * @param  mixed  $handler
@@ -45,15 +47,15 @@ final class Api
             return $response;
         }
         $sent = $request->get_param(Settings::OPTION);
-        if (! is_array($sent) || ! array_key_exists('always', $sent)) {
-            return $response;
+        $said = [];
+        foreach (['always' => ['cipi_cache_not_saved', 'cipi_cache_never_purged'], 'never' => ['cipi_cache_never_not_saved', 'cipi_cache_never_elsewhere']] as $list => [$lost, $idle]) {
+            if (is_array($sent) && array_key_exists($list, $sent)) {
+                $lines = Settings::lines($sent[$list]);
+                $said += [$lost => $lines['not_saved'], $idle => Settings::neverPurged($lines['kept'])];
+            }
         }
-        $lines = Settings::lines($sent['always']);
 
-        return $response + array_filter([
-            'cipi_cache_not_saved' => $lines['not_saved'],
-            'cipi_cache_never_purged' => Settings::neverPurged($lines['kept']),
-        ]);
+        return $response + array_filter($said);
     }
 
     public function routes(): void

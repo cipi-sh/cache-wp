@@ -1,23 +1,10 @@
 import { Button, Notice } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
-import { byReason } from '../settings';
-
-const FIELD = '“Also purge, every time”';
+import { byReason, idleTitle, lostTitle } from '../settings';
 
 // As many lines as are read at a glance, of those with one reason.
 const FEW = 5;
-
-const linesOf = ( { length } ) =>
-	`${ length } ${ length === 1 ? 'line' : 'lines' } of ${ FIELD }`;
-
-export const lostTitle = ( lines ) =>
-	`Settings saved, but for ${ linesOf( lines ) }`;
-
-export const idleTitle = ( lines ) =>
-	`${ linesOf( lines ) } ${
-		lines.length === 1 ? 'is' : 'are'
-	} saved, but never purged on this site`;
 
 export const spoken = ( title, lines ) =>
 	`${ title }. ${ byReason( lines )
@@ -74,35 +61,36 @@ function Lines( { title, lines } ) {
 }
 
 /**
- * Under the box of "Also purge, every time": the lines the last save did not
- * keep, until they are read, and those that are saved but never purged on this
- * site, as long as they are there. Neither speaks to a screen reader by itself
+ * Under a box of pages ("Also purge, every time", "Never cache these pages"):
+ * the lines the last save did not keep, until they are read, and those that are
+ * saved but of no use on this site, as long as they are there. Neither speaks to a screen reader by itself
  * (spokenMessage): it would erase "Settings saved.", and say the lines again
  * with every save. Settings says them, once, when they are new.
  *
  * @param {Object}     props
- * @param {Array}      props.notSaved    { line, why } each
- * @param {Array}      props.neverPurged { line, why } each
- * @param {() => void} props.onClose     the lines not saved were read
+ * @param {string}     props.list     always, or never
+ * @param {Array}      props.notSaved { line, why } each
+ * @param {Array}      props.idle     { line, why } each
+ * @param {() => void} props.onClose  the lines not saved were read
  */
-export default function AlwaysNotices( { notSaved, neverPurged, onClose } ) {
+export default function LineNotices( { list, notSaved, idle, onClose } ) {
 	return (
 		<>
 			{ notSaved.length > 0 && (
 				<Notice status="warning" onRemove={ onClose } spokenMessage="">
-					<Lines title={ lostTitle( notSaved ) } lines={ notSaved } />
+					<Lines
+						title={ lostTitle( { [ list ]: notSaved } ) }
+						lines={ notSaved }
+					/>
 				</Notice>
 			) }
-			{ neverPurged.length > 0 && (
+			{ idle.length > 0 && (
 				<Notice
 					status="warning"
 					isDismissible={ false }
 					spokenMessage=""
 				>
-					<Lines
-						title={ idleTitle( neverPurged ) }
-						lines={ neverPurged }
-					/>
+					<Lines title={ idleTitle( list, idle ) } lines={ idle } />
 				</Notice>
 			) }
 		</>
