@@ -13,7 +13,9 @@
 	gap: 12px 24px;
 	align-items: center;
 	justify-content: space-between;
-	padding: 16px 32px 8px;
+
+	/* White to the edge of the window; its button ends where the cards do. */
+	padding: 16px max(32px, calc(100% - 1232px)) 8px 32px;
 	background: #fff;
 }
 
@@ -69,16 +71,47 @@
 	padding: 24px 32px 48px;
 }
 
-.cipi-body > .components-notice {
-	margin: 0 0 16px;
+/*
+ * The page is in English whatever the language of wp-admin: where that is
+ * written from right to left, a line is still read from left to right, and a
+ * path keeps its slashes where they are.
+ */
+.cipi-body :is(h3, p, span, dt, dd, th, td, li, time, strong, code, label, legend, input, textarea),
+.cipi-body .components-snackbar__content,
+.cipi-body ::placeholder,
+.components-modal__header-heading:has(> [lang="en"]),
+.cipi-modal__text {
+	text-align: left;
+	unicode-bidi: plaintext;
 }
 
-.cipi-intro {
-	max-width: 760px;
+/* A notice is a card among the cards: its words start where theirs do. */
+.cipi-body > .components-notice,
+.cipi-notices > .components-notice {
 	margin: 0 0 24px;
-	color: #50575e;
-	font-size: 14px;
-	line-height: 1.6;
+	padding-left: 23px;
+}
+
+/* On the red of WordPress 6.6 its blue fell short of 4.5:1: on white, no. */
+.cipi-body .components-notice.is-error .components-notice__action.is-secondary {
+	background: #fff;
+}
+
+/*
+ * WordPress 6.6 has the buttons of a notice inside of its words, and starts
+ * them 12px further in: in line, with the room above that later ones give.
+ */
+.cipi-body .components-notice__content .components-notice__actions {
+	margin-top: 8px;
+}
+
+.cipi-body .components-notice__content .components-notice__action.components-button {
+	margin-left: 0;
+}
+
+/* Scrolled to, it stops this far under WordPress's toolbar. */
+.cipi-notices > .components-notice {
+	scroll-margin-top: 16px;
 }
 
 .cipi-grid {
@@ -111,6 +144,12 @@
 	min-width: 0;
 }
 
+/* One width for the two buttons, so their fields have one too. */
+.cipi-purge-path__row .components-button {
+	justify-content: center;
+	min-width: 72px;
+}
+
 /* As the help of a control: it sits outside one, so it takes the same look. */
 .cipi-purge-path .components-base-control__help {
 	margin: 8px 0 0;
@@ -127,6 +166,11 @@
 		sans-serif;
 	font-size: 12px;
 	line-height: 18px;
+}
+
+/* On the grey of its chip, the grey of the help is too light. */
+.cipi-body .components-base-control__help code {
+	color: #50575e;
 }
 
 .cipi-purge-path input {
@@ -151,8 +195,9 @@
 
 .cipi-facts__row {
 	display: grid;
-	grid-template-columns: 140px 1fr;
+	grid-template-columns: 160px 1fr;
 	gap: 16px;
+	align-items: baseline;
 	padding: 10px 0;
 	border-top: 1px solid #f0f0f1;
 }
@@ -170,6 +215,13 @@
 	margin: 0;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+/* In line with the badge below it; on two lines, each is a chip. */
+.cipi-facts code {
+	margin-left: 0;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
 }
 
 .cipi-warning {
@@ -218,13 +270,99 @@
 	color: #50575e;
 }
 
-/* Settings */
+/* Settings: the title takes the focus only from the page itself, as text. */
+.cipi-settings-card h3:focus {
+	outline: 0;
+}
+
 .cipi-settings > * + * {
 	margin-top: 24px;
 }
 
+/* The circle is on the first line of its words; those on one line stay. */
+.cipi-settings .components-radio-control__option {
+	align-items: start;
+}
+
+.cipi-settings .components-radio-control__option label {
+	align-self: stretch;
+	align-content: center;
+}
+
+/*
+ * What has the focus stops above the bar of unsaved changes, in any tab; in
+ * Settings also before there is one, because the first letter brings it up.
+ */
+html:has(.cipi-settings, .cipi-unsaved) {
+	scroll-padding-bottom: 136px;
+}
+
+/*
+ * The same room past the end of the page, while the bar is there: the link in
+ * WordPress's footer comes last, and nothing could scroll it above the bar. A
+ * border, because WordPress places the footer inside of it. In a window taller
+ * than the page it takes its room from the page, and adds no scrollbar.
+ */
+body:has(> .cipi-unsaved) #wpwrap {
+	box-sizing: border-box;
+	border-bottom: 136px solid transparent;
+}
+
+/* A setting stops with its name in view, under the toolbar. */
+.cipi-settings :is(input, textarea) {
+	scroll-margin-top: 64px;
+}
+
 .cipi-always textarea {
 	font-family: Menlo, Consolas, monaco, monospace;
+}
+
+/*
+ * The lines of a box of pages that are not saved, or of no use on this site,
+ * under it. Brought into view, they stop below the toolbar and above the
+ * snackbar.
+ */
+.cipi-settings > .cipi-always-notices {
+	margin-top: 12px;
+}
+
+.cipi-always-notices .components-notice {
+	margin: 0;
+	scroll-margin-top: 48px;
+}
+
+.cipi-always-notices .components-notice + .components-notice {
+	margin-top: 12px;
+}
+
+.cipi-always-notices p {
+	margin: 0;
+}
+
+.cipi-always-notices ul {
+	margin: 4px 0 0;
+}
+
+.cipi-always-notices li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	align-items: center;
+	margin: 8px 0 0;
+	overflow-wrap: anywhere;
+}
+
+/* The chip of a line starts where the heading does, as the reason below. */
+.cipi-always-notices li code {
+	margin: 0;
+}
+
+.cipi-always-notices li span {
+	flex-basis: 100%;
+}
+
+.cipi-always-notices li span::first-letter {
+	text-transform: uppercase;
 }
 
 /* What is on every page, one checkbox for each group. */
@@ -257,12 +395,23 @@
 	background: #1e1e1e;
 	color: #fff;
 	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+
+	/* Seen in high contrast only, where the background goes. */
+	outline: 1px solid transparent;
 	transform: translateX(-50%);
 	animation: cipi-unsaved-in 0.16s ease-out;
 }
 
 .folded .cipi-unsaved {
 	left: calc(36px + min(100% - 36px, 1264px) / 2);
+}
+
+/* Here WordPress folds the menu by itself, and the class is not .folded. */
+@media (min-width: 783px) and (max-width: 960px) {
+
+	.auto-fold .cipi-unsaved {
+		left: calc(36px + min(100% - 36px, 1264px) / 2);
+	}
 }
 
 .cipi-unsaved__text {
@@ -284,6 +433,13 @@
 .cipi-unsaved__actions {
 	display: flex;
 	gap: 8px;
+}
+
+/* The colour of the theme is too dark to be seen around a button here. */
+.cipi-unsaved .components-button:focus {
+	outline: 2px solid #fff;
+	outline-offset: 2px;
+	box-shadow: none;
 }
 
 .cipi-unsaved .cipi-unsaved__undo.components-button {
@@ -332,14 +488,19 @@
 .cipi-summary__grid {
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
+	margin: 0;
 }
 
 .cipi-figure {
+	min-width: 0;
+	padding: 20px 24px;
+}
+
+.cipi-figure dd {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	min-width: 0;
-	padding: 20px 24px;
+	margin: 4px 0 0;
 }
 
 .cipi-figure + .cipi-figure {
@@ -364,22 +525,26 @@
 	line-height: 28px;
 }
 
+/* In the middle of the first line, when the words take two. */
 .cipi-figure__value .cipi-dot {
 	flex: none;
-	margin: 0;
-}
-
-.cipi-figure__value .components-spinner {
-	margin: 0;
+	align-self: flex-start;
+	margin: 10px 0 0;
 }
 
 .cipi-figure__detail {
-	overflow: hidden;
 	color: #50575e;
 	font-size: 13px;
 	line-height: 20px;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+}
+
+/* Why the last purge was: a title can be long. All of it is in the log. */
+.cipi-figure__detail.is-long {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
 }
 
 .cipi-figure .cipi-figure__action.components-button {
@@ -417,16 +582,33 @@
 	background: #a7aaad;
 }
 
-.cipi-body > .components-notice.cipi-look {
-	margin-bottom: 24px;
-}
-
 .cipi-look p {
 	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 .cipi-look p + p {
 	margin-top: 4px;
+}
+
+.cipi-look__row + .cipi-look__row {
+	margin-top: 16px;
+}
+
+/* The command under its words: the chip starts where they do. */
+.cipi-look .cipi-command {
+	margin: 8px 0 0;
+}
+
+/* Darker than elsewhere: on the red of WordPress 6.6 it fell short of 4.5:1. */
+.cipi-look code {
+	margin-left: 0;
+	color: #1e1e1e;
+}
+
+/* On a phone it breaks between two words. */
+.cipi-look .cipi-command code {
+	white-space: normal;
 }
 
 .cipi-look__title {
@@ -496,11 +678,6 @@
 	line-height: 1.6;
 }
 
-/* The server's tab: one card under the other. */
-.cipi-reach {
-	margin-bottom: 24px;
-}
-
 /* A command and its copy button, on one line. */
 .cipi-command {
 	display: flex;
@@ -514,12 +691,30 @@
 }
 
 .cipi-command code {
+	margin-left: 0;
 	white-space: nowrap;
 }
 
 .cipi-command__copy.components-button {
 	flex: none;
 	color: #50575e;
+}
+
+/* Not copied: it says so on a line of its own, below the two. */
+.cipi-command.is-refused {
+	flex-wrap: wrap;
+}
+
+.cipi-command.is-refused code {
+	box-sizing: border-box;
+
+	/* The button, 24px, the gap, and the margin of a code. */
+	max-width: calc(100% - 29px);
+}
+
+.cipi-command__refused {
+	flex-basis: 100%;
+	color: #b32d2e;
 }
 
 /* Log */
@@ -588,6 +783,7 @@
 	padding-right: 24px;
 }
 
+.cipi-table tbody tr:last-child th,
 .cipi-table tbody tr:last-child td {
 	border-bottom: 0;
 }
@@ -596,9 +792,34 @@
 	background: #f6f7f7;
 }
 
-.cipi-table__state {
-	width: 8px;
-	padding-right: 0 !important;
+/* The log: the first lines of a row on one baseline, whatever their letters. */
+.cipi-table--log td {
+	line-height: 20px;
+	vertical-align: baseline;
+	overflow-wrap: anywhere;
+}
+
+/* Room for what most rows say on one line: the pages take the rest. */
+.cipi-table--log th:nth-child(2) {
+	width: 27%;
+}
+
+.cipi-table--log th:nth-child(3) {
+	width: 26%;
+}
+
+/* The dot in the middle of the first line, the words beside it. */
+.cipi-table__result {
+	display: block;
+	position: relative;
+	padding-left: 16px;
+}
+
+.cipi-table__result .cipi-dot {
+	position: absolute;
+	top: 6px;
+	left: 0;
+	margin: 0;
 }
 
 .cipi-table__when {
@@ -629,6 +850,36 @@
 	background: #d63638;
 }
 
+/* High contrast takes the backgrounds away: the dot is one, and stays. */
+@media (forced-colors: active) {
+
+	.cipi-dot,
+	.cipi-unsaved__dot {
+		forced-color-adjust: none;
+	}
+
+	/* So is how much of the space is used: a bar in a frame. */
+	.cipi-meter {
+		outline: 1px solid CanvasText;
+	}
+
+	.cipi-meter span,
+	.cipi-meter.is-warning span {
+		background: CanvasText;
+	}
+
+	/* The tick of a checkbox, else white on white: a line, or a shape. */
+	.cipi-site-wide .components-checkbox-control__input-container svg {
+		color: CanvasText;
+		stroke: CanvasText;
+	}
+
+	.cipi-site-wide svg.components-checkbox-control__checked:not([stroke]) {
+		fill: CanvasText;
+		stroke: none;
+	}
+}
+
 /* The page cache: how Cipi caches the site, with the commands. */
 .cipi-page-cache {
 	margin-bottom: 24px;
@@ -653,6 +904,83 @@
 	margin-top: -3px;
 }
 
+/* A hint wraps as wide as the commands, and leaves the value its room. */
+.cipi-table__commands .cipi-hint {
+	max-width: 340px;
+}
+
+/* Is a page cached? The field, the answer, then the command. */
+.cipi-never {
+	margin-bottom: 24px;
+}
+
+/* Scrolled to, the answer has the room of a card below it. */
+.cipi-check__box {
+	scroll-margin-bottom: 24px;
+}
+
+.cipi-check .cipi-purge-path {
+	margin-top: 16px;
+}
+
+/* Room between two lines for the names of the headers, none broken in two. */
+.cipi-never .cipi-card__intro {
+	line-height: 1.7;
+}
+
+.cipi-never .cipi-card__intro code {
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.cipi-check__answer.components-notice {
+	margin: 16px 0 0;
+}
+
+.cipi-check__answer p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.cipi-check__answer p + p,
+.cipi-check__answer .cipi-command + p {
+	margin-top: 8px;
+}
+
+.cipi-check__answer .cipi-command {
+	margin: 8px 0 0;
+}
+
+.cipi-check__answer .cipi-check__purge.components-button {
+	margin: 12px 0;
+}
+
+.cipi-check__said {
+	color: #50575e;
+	font-family: Menlo, Consolas, monaco, monospace;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.cipi-check__more {
+	margin: 24px 0 8px;
+}
+
+.cipi-check__limits {
+	margin: 16px 0 0;
+	color: #50575e;
+}
+
+/* The address goes on its own line when it has to, and a long one breaks. */
+.cipi-check .cipi-command code {
+	white-space: normal;
+}
+
+.cipi-check .cipi-command .cipi-nobr:last-child {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* What Cipi never caches: short items, side by side. */
 .cipi-never__list {
 	display: grid;
@@ -672,8 +1000,6 @@
 }
 
 .cipi-never__list strong {
-	display: block;
-	margin-bottom: 2px;
 	color: #1e1e1e;
 	font-weight: 600;
 }
@@ -682,12 +1008,15 @@
 	white-space: nowrap;
 }
 
-.cipi-never__list code {
-	display: block;
-	width: fit-content;
-	max-width: 100%;
-	margin-top: 6px;
+/* The word of X-Cache-Skip, on the line of the name. */
+.cipi-never__list li > code {
+	margin-left: 4px;
 	font-size: 12px;
+}
+
+.cipi-never__list li > span {
+	display: block;
+	margin-top: 2px;
 }
 
 .cipi-hint {
@@ -695,15 +1024,33 @@
 	color: #50575e;
 }
 
+/*
+ * From the edge of the cards: the admin menu, 160px wide or 36px folded, and
+ * the 32px of .cipi-body. Without its two edges it is as wide as the window.
+ */
 .cipi-snackbars {
 	position: fixed;
+	right: 24px;
 	bottom: 24px;
-	left: 184px;
+	left: 192px;
+	width: auto;
 	z-index: 100000;
 }
 
 .folded .cipi-snackbars {
-	left: 60px;
+	left: 68px;
+}
+
+@media (min-width: 783px) and (max-width: 960px) {
+
+	.auto-fold .cipi-snackbars {
+		left: 68px;
+	}
+}
+
+/* 16px above the bar of unsaved changes: 24px from the edge, 56px tall. */
+body:has(> .cipi-unsaved) .cipi-snackbars {
+	bottom: 96px;
 }
 
 @media (max-width: 782px) {
@@ -727,12 +1074,18 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
+	/* The names start where the titles of the cards do. */
 	.cipi-figure {
-		padding: 16px;
+		padding: 16px 16px 16px 24px;
 	}
 
-	.cipi-figure__detail {
-		white-space: normal;
+	/* As much room as before for the large words: "6 minutes ago" on a line. */
+	.cipi-figure__value {
+		margin-right: -12px;
+	}
+
+	.cipi-recent__list li {
+		gap: 8px;
 	}
 
 	.cipi-figure:nth-child(3) {
@@ -741,10 +1094,6 @@
 
 	.cipi-figure:nth-child(n + 3) {
 		border-top: 1px solid #f0f0f1;
-	}
-
-	.cipi-recent__list li {
-		padding: 12px 16px;
 	}
 
 	.cipi-grid {
@@ -759,6 +1108,11 @@
 	.cipi-snackbars {
 		left: 16px;
 		right: 16px;
+	}
+
+	/* The bar is 86px tall here. */
+	body:has(> .cipi-unsaved) .cipi-snackbars {
+		bottom: 126px;
 	}
 
 	/* On a phone: the words above, the two buttons side by side below. */
@@ -809,8 +1163,13 @@
 	.cipi-table tr {
 		display: block;
 		position: relative;
-		padding: 12px 24px 12px 40px;
+		padding: 12px 24px;
 		border-bottom: 1px solid #f0f0f1;
+	}
+
+	/* The card has its own edge under the last one. */
+	.cipi-table tbody tr:last-child {
+		border-bottom: 0;
 	}
 
 	.cipi-table td {
@@ -832,23 +1191,30 @@
 		margin-top: 6px;
 	}
 
-	.cipi-table .cipi-table__state {
-		position: absolute;
-		top: 12px;
-		left: 24px;
-		padding: 0 !important;
+	/* The log: each value beside its name. A long address breaks in the card. */
+	.cipi-table--log,
+	.cipi-table--log tbody {
+		display: block;
 	}
 
-	.cipi-table .cipi-table__state + td {
-		margin-top: 0;
+	.cipi-table--log td {
+		display: grid;
+		grid-template-columns: 56px minmax(0, 1fr);
+		gap: 0 16px;
+		align-items: baseline;
+		padding: 0;
+	}
+
+	/* Lower than the value's line, so the lines keep one height. */
+	.cipi-table--log td[data-label]::before {
+		line-height: 16px;
+	}
+
+	.cipi-table--log td + td {
+		margin-top: 4px;
 	}
 
 	/* The page cache: the name of each line above it, then its values. */
-	.cipi-table--cache tr {
-		padding-left: 24px;
-		padding-right: 24px;
-	}
-
 	.cipi-table--cache tbody th {
 		display: block;
 		width: auto;
@@ -866,6 +1232,10 @@
 		margin-top: 0;
 	}
 
+	.cipi-table__commands .cipi-hint {
+		max-width: none;
+	}
+
 	.cipi-nobr {
 		white-space: nowrap;
 	}
@@ -873,5 +1243,93 @@
 	/* A line Cipi has no command for: no empty heading. */
 	.cipi-table--cache td:empty {
 		display: none;
+	}
+}
+
+/* The log on a phone: the search as wide as the card, the switch below it. */
+@media (max-width: 600px) {
+
+	.cipi-log__tools .components-search-control {
+		flex-basis: 100%;
+		max-width: none;
+	}
+
+	/* The last purges: all the words, the dot and the time on their first line. */
+	.cipi-recent__list li {
+		align-items: flex-start;
+		line-height: 20px;
+	}
+
+	.cipi-recent__list .cipi-dot {
+		margin-top: 6px;
+	}
+
+	.cipi-recent__why {
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+}
+
+/*
+ * A low window: a phone on its side, or the page enlarged to 200% or more. The
+ * bar is on the bottom edge, one line of 48px, and takes as little as it can.
+ */
+@media (max-height: 480px) {
+
+	html:has(.cipi-settings, .cipi-unsaved) {
+		scroll-padding-bottom: 64px;
+	}
+
+	body:has(> .cipi-unsaved) #wpwrap {
+		border-bottom-width: 64px;
+	}
+
+	.cipi-settings :is(input, textarea) {
+		scroll-margin-top: 0;
+	}
+
+	.cipi-unsaved {
+		bottom: 0;
+		flex-wrap: nowrap;
+		padding: 4px 8px 4px 16px;
+		border-radius: 8px 8px 0 0;
+	}
+
+	body:has(> .cipi-unsaved) .cipi-snackbars {
+		bottom: 64px;
+	}
+}
+
+/* As wide as the window, where there is no menu beside it. */
+@media (max-height: 480px) and (max-width: 782px) {
+
+	.cipi-unsaved {
+		right: 0;
+		left: 0;
+		justify-content: space-between;
+		border-radius: 0;
+	}
+
+	.cipi-unsaved__text,
+	.cipi-unsaved__actions {
+		width: auto;
+		padding: 0;
+	}
+}
+
+/* The narrowest window, 1280px at 400%: the buttons fit beside the words. */
+@media (max-height: 480px) and (max-width: 360px) {
+
+	.cipi-unsaved {
+		padding: 4px 8px;
+	}
+
+	.cipi-unsaved,
+	.cipi-unsaved__actions {
+		gap: 4px;
+	}
+
+	.cipi-unsaved__actions .components-button {
+		padding: 0 8px;
 	}
 }

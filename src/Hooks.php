@@ -9,15 +9,23 @@
  * | A post published, updated, unpublished        | the post, its archives, the listings          |
  * | …its terms saved after it (the block editor)  | the archives of the terms it has now          |
  * | Its slug, parent, terms, author, date changed | the old address and the old archives too      |
+ * | A term given or taken alone (WooCommerce, CLI) | the same as an update, with the archives and  |
+ * |                                               | the address it leaves                        |
  * | A post trashed or deleted                     | the same, from before it went                 |
  * | A comment approved, edited, removed           | the post (its comment pages and feed)          |
  * | A term edited or deleted                      | the term, its parents, the listings           |
- * | Stock or price of a WooCommerce product       | the product, its categories, the shop         |
+ * | …its slug in the address of its posts         | its posts, when it moves or is deleted        |
+ * | Stock or price of a WooCommerce product       | the product, its categories, the shop, the    |
+ * |                                               | grouped products it is in                     |
+ * | A synced pattern edited, trashed, deleted     | the posts it is in; every page, if a template |
+ * |                                               | or a widget has it, or the search fails       |
  * | A menu, a widget, the theme, the Customizer,  | every page (they are on every page)           |
- * | the site's title or permalinks, an update     |                                               |
+ * | a block template, the site's title, logo or   |                                               |
+ * | permalinks, an update, Elementor's CSS files  |                                               |
+ * | cleared                                       |                                               |
  *
  * Drafts, revisions, autosaves and private content are never public pages:
- * changing them purges nothing.
+ * changing them purges nothing. Nor does a comment visitors do not see.
  */
 
 namespace Cipi\Cache;
@@ -33,9 +41,27 @@ final class Hooks
     /** Options whose change shows on every page. */
     public const SITE_OPTIONS = [
         'blogname', 'blogdescription', 'permalink_structure', 'category_base', 'tag_base',
-        'show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page', 'sidebars_widgets',
-        'site_icon', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
+        'show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page',
+        'posts_per_rss', 'rss_use_excerpt', 'sidebars_widgets',
+        'site_icon', 'site_logo', 'blog_public', 'date_format', 'time_format', 'WPLANG', 'theme_mods_',
     ];
+
+    /**
+     * By site and post: what a change of its terms left behind, until its pages are worked out, which
+     * a save does at its end, and flush() for the rest.
+     *
+     * @var array<int, array<int, array{link?: string, own?: list<string>, terms: array<string, list<int>>}>>
+     */
+    private array $termsOf = [];
+
+    /** @var array<int, list<string>> by term, while it is edited: where its posts are, when its slug is in their address */
+    private array $postsUnder = [];
+
+    /** @var array<int, array{int, string}> by term, while it is edited: its parent and its name, which choose a product's category */
+    private array $placeOf = [];
+
+    /** @var array<int, list<int>> by term, while it is deleted: the terms under it, when its slug is in the address of its posts */
+    private array $childrenOf = [];
 
     public function __construct(private Purger $purger, private Settings $settings) {}
 
@@ -43,6 +69,9 @@ final class Hooks
     {
         // What code asks for (cipi_cache_purge(), a button) is purged even with the events off.
         add_action('shutdown', [$this, 'flush'], 100);
+        // A page put in "Never cache these pages" can be in the cache already, and nginx would go on with it.
+        add_action('add_option_' . Settings::OPTION, fn ($option, $value) => $this->onNeverCached([], $value), 10, 2);
+        add_action('update_option_' . Settings::OPTION, [$this, 'onNeverCached'], 10, 2);
         if (! $this->settings->enabled()) {
             return;
         }
@@ -51,18 +80,26 @@ final class Hooks
         add_action('pre_post_update', [$this, 'rememberLink'], 10, 1);
         add_action('post_updated', [$this, 'onUpdated'], 10, 3);
         add_action('wp_after_insert_post', [$this, 'onSaved'], 10, 4);
+        // Before the terms are written, not after: the post is still at its old address (/%category%/%postname%/).
+        add_action('add_term_relationship', [$this, 'onTerms'], 10, 3);
+        add_action('delete_term_relationships', [$this, 'onTerms'], 10, 3);
         add_action('wp_trash_post', [$this, 'onRemove'], 10, 1);
         add_action('before_delete_post', [$this, 'onRemove'], 10, 1);
 
         add_action('wp_insert_comment', [$this, 'onComment'], 10, 2);
         add_action('edit_comment', [$this, 'onCommentId'], 10, 1);
         add_action('transition_comment_status', [$this, 'onCommentStatus'], 10, 3);
+        add_action('delete_comment', [$this, 'onCommentDeleting'], 10, 1);
         add_action('deleted_comment', [$this, 'onCommentId'], 10, 1);
         add_action('trashed_comment', [$this, 'onCommentId'], 10, 1);
 
         add_action('edit_terms', [$this, 'onTermEditing'], 10, 2);
         add_action('edited_term', [$this, 'onTerm'], 10, 3);
         add_action('pre_delete_term', [$this, 'onTermGoing'], 10, 2);
+        add_action('delete_term', [$this, 'onTermGone'], 10, 5);
+
+        add_action('wp_after_insert_post', [$this, 'onPattern'], 10, 4);
+        add_action('before_delete_post', [$this, 'onPatternGoing'], 10, 1);
 
         // What is on every page, with its group in the settings (Settings::SITE_WIDE): every page
         // goes, unless the site turned that group off.
@@ -76,15 +113,48 @@ final class Hooks
             'save_post_wp_template' => ['template_saved', 'templates'],
             'save_post_wp_template_part' => ['template_part_saved', 'templates'],
             'save_post_wp_global_styles' => ['global_styles_saved', 'templates'],
-            'save_post_wp_navigation' => ['navigation_saved', 'templates'],
+            // Elementor deleted its CSS files (Tools → Clear Files & Data, its Site Settings, a CSS setting,
+            // `wp elementor flush-css`). It writes them again when PHP makes a page, which a cached page
+            // never does: until it expired, it linked files that were gone. Per site, as Elementor clears them.
+            'elementor/core/files/clear_cache' => ['elementor_css_cleared', 'templates'],
+            // Additional CSS, saved by a plugin or a script: the Customizer has its own event.
+            'save_post_custom_css' => ['custom_css_saved', 'theme'],
         ];
         foreach ($everywhere as $hook => [$code, $group]) {
             add_action($hook, fn () => $this->everywhere($group, Reason::of($code)));
         }
+        // Not the menu WordPress makes by itself, the first time a visitor opens a page of a site with none:
+        // that page is made with it, and no other was made without.
+        add_action('save_post_wp_navigation', function (int $postId, \WP_Post $post, bool $update): void {
+            if ($update || ! did_action('template_redirect')) {
+                $this->everywhere('templates', Reason::of('navigation_saved'));
+            }
+        }, 10, 3);
+        // Deleted, as "Reset" in the site editor does: the theme's own is on the pages again. Not one that
+        // was in the trash, which WordPress empties by itself, at a visitor's request: it was on no page.
+        foreach (['wp_template' => 'template_deleted', 'wp_template_part' => 'template_part_deleted', 'wp_global_styles' => 'global_styles_deleted', 'wp_navigation' => 'navigation_deleted'] as $type => $code) {
+            add_action("delete_post_{$type}", function (int $postId, \WP_Post $post) use ($code): void {
+                if ($post->post_status === 'publish') {
+                    $this->everywhere('templates', Reason::of($code));
+                }
+            }, 10, 2);
+        }
+        // Elementor's global classes, published: it deletes the CSS file of each page that uses them, without
+        // the event above. 'preview' is a draft of them: no visitor sees it. Elementor 3.28 has no drafts of
+        // them, and does not say.
+        add_action('elementor/global_classes/update', function ($context = ''): void {
+            if ($context !== 'preview') {
+                $this->everywhere('templates', Reason::of('elementor_css_cleared'));
+            }
+        }, 10, 1);
         // The files of WordPress, of a plugin or of a theme: on a multisite every site runs them.
         // Translations too, which WordPress also updates on its own: a group of their own.
         add_action('upgrader_process_complete', [$this, 'onUpgrade'], 10, 2);
         add_action('updated_option', [$this, 'onOption'], 10, 1);
+        // The first time an option is saved WordPress adds it, and says so with another event; a logo
+        // removed is an option deleted. Before it goes, not after: its value says if it was seen.
+        add_action('added_option', [$this, 'onOptionAdded'], 10, 2);
+        add_action('delete_option', [$this, 'onOptionGoing'], 10, 1);
         // A plugin turned on or off can change every page: its scripts, styles, widgets, shortcodes.
         // For one site of a multisite, that site; for the network, every site.
         add_action('activated_plugin', fn (string $plugin, $network = false) => $this->everywhere('plugins', Reason::of('plugin_activated', $plugin), (bool) $network), 10, 2);
@@ -124,6 +194,10 @@ final class Hooks
         if (! self::public($post) || ($new !== 'publish' && $old !== 'publish')) {
             return;
         }
+        if ($old !== 'publish') {
+            // Not on the site until now: the address it had before its terms were set was never a page.
+            unset($this->termsOf[get_current_blog_id()][$post->ID]['link'], $this->termsOf[get_current_blog_id()][$post->ID]['own']);
+        }
         $this->post($post, $new === 'publish' ? ($old === 'publish' ? 'updated' : 'published') : 'unpublished');
     }
 
@@ -152,6 +226,106 @@ final class Hooks
         $this->post($post, $before instanceof \WP_Post && $before->post_status === 'publish' ? 'updated' : 'published');
     }
 
+    /**
+     * A post is about to be given a term, or to lose some. A save does it, and
+     * then its own events purge what is written down here. So do, without a
+     * save, wp_set_post_terms(), `wp post term`, WooCommerce saving a product
+     * (its REST API, an import, a sync), a plugin: nothing above saw the
+     * archive the post left, and a product moved to another category stayed
+     * listed in the old one.
+     *
+     * Terms set again as they were, as every save does, fire nothing. (Taking
+     * one the post does not have does: a purge for nothing.) What they touch is
+     * worked out later, once per post, when WordPress has its new terms and its
+     * new address.
+     *
+     * Code of the site (a filter of an address) that throws here would stop
+     * WordPress before it writes the terms: it is caught.
+     *
+     * Left untyped: WordPress passes on what its caller gave.
+     *
+     * @param  mixed  $objectId
+     * @param  mixed  $ttIds  a term_taxonomy_id, or a list of them
+     * @param  mixed  $taxonomy
+     */
+    public function onTerms($objectId, $ttIds, $taxonomy): void
+    {
+        try {
+            $this->termsChange((int) $objectId, array_map('intval', (array) $ttIds), (string) $taxonomy);
+        } catch (\Throwable $e) {
+            self::warn('post ' . (int) $objectId, $e);
+        }
+    }
+
+    /** @param  list<int>  $ttIds */
+    private function termsChange(int $postId, array $ttIds, string $taxonomy): void
+    {
+        // Deleting a category moves each of its posts: once every page goes, the rest is work for nothing.
+        if ($this->purger->wantsSite() || ! Rules::publicTaxonomy($taxonomy)) {
+            return;
+        }
+        $post = get_post($postId);
+        // An id of another kind of object (a link, a user) can be a post's too.
+        if (! $post instanceof \WP_Post || $post->post_status !== 'publish' || ! self::public($post) || ! is_object_in_taxonomy($post->post_type, $taxonomy)) {
+            return;
+        }
+        // Post 1 of one site of a multisite is not post 1 of another.
+        $site = get_current_blog_id();
+        $first = ! isset($this->termsOf[$site][$post->ID]);
+        $this->termsOf[$site][$post->ID]['terms'][$taxonomy] = array_merge($this->termsOf[$site][$post->ID]['terms'][$taxonomy] ?? [], $ttIds);
+        // Each is a page at least: past that many, one clear of the site.
+        if (count($this->termsOf[$site]) > Purger::CLEAR_ABOVE) {
+            unset($this->termsOf[$site]);
+            $this->purger->everything(Reason::of('post_terms', $post->post_type, $post->post_name));
+        } elseif ($first) {
+            // Last: if a filter throws, the terms are written down all the same.
+            $this->termsOf[$site][$post->ID]['link'] = (string) get_permalink($post);
+            $this->termsOf[$site][$post->ID]['own'] = Rules::pagesOf($post);
+        }
+    }
+
+    /**
+     * The posts whose terms changed and that no save has purged since.
+     *
+     * Code of the site (a filter) that throws for one of them stops neither the
+     * others nor what the request has queued already: that post purges the
+     * least that is known of it.
+     */
+    private function postsLeft(): void
+    {
+        foreach (array_filter($this->termsOf) as $site => $posts) {
+            $elsewhere = $site !== get_current_blog_id();
+            try {
+                if ($elsewhere) {
+                    switch_to_blog($site);
+                }
+                foreach ($posts as $id => $left) {
+                    $post = get_post($id);
+                    // Gone since, or not public any more: what it was on was purged then.
+                    if (! $post instanceof \WP_Post || $post->post_status !== 'publish') {
+                        continue;
+                    }
+                    try {
+                        if ($this->purger->wantsSite()) {
+                            break;
+                        }
+                        if (self::public($post)) {
+                            $this->post($post, 'terms');
+                        }
+                    } catch (\Throwable $e) {
+                        $this->purger->addMany([...Rules::leastFor($id, $left['link'] ?? '', $left['terms']), ...($left['own'] ?? [])], Reason::of('post_terms', $post->post_type, $post->post_name));
+                        self::warn("post {$id}", $e);
+                    }
+                }
+            } finally {
+                if ($elsewhere) {
+                    restore_current_blog();
+                }
+            }
+        }
+        $this->termsOf = [];
+    }
+
     public function onRemove(int $postId): void
     {
         $post = get_post($postId);
@@ -162,22 +336,43 @@ final class Hooks
 
     public function onComment(int $id, $comment): void
     {
-        if (is_object($comment) && (string) ($comment->comment_approved ?? '') === '1') {
+        if (self::onThePage($comment)) {
             $this->commentPost((int) $comment->comment_post_ID);
         }
     }
 
+    /**
+     * A comment edited, trashed or deleted: only one visitors see changes a page.
+     * Emptying the spam purged the post of each comment in it. One that was
+     * approved and leaves (trash, spam, deleted) is also onCommentStatus's.
+     */
     public function onCommentId(int $id): void
     {
         $comment = get_comment($id);
-        if ($comment) {
+        if (self::onThePage($comment)) {
+            $this->commentPost((int) $comment->comment_post_ID);
+        }
+    }
+
+    /**
+     * Before a comment is deleted for good: WordPress moves its replies up a
+     * level. An approved reply to one in the trash or in the spam was hidden
+     * with it, and is on the page again. Replies to a reply follow their own.
+     *
+     * @param  mixed  $id  untyped: plugins that delete comments themselves fire this too, some with a list
+     */
+    public function onCommentDeleting($id): void
+    {
+        $comment = is_numeric($id) ? get_comment((int) $id) : null;
+        // One that is on the page itself: onCommentId and onCommentStatus.
+        if (is_object($comment) && ! self::onThePage($comment) && (int) get_comments(['parent' => (int) $id, 'status' => 'approve', 'count' => true]) > 0) {
             $this->commentPost((int) $comment->comment_post_ID);
         }
     }
 
     public function onCommentStatus(string $new, string $old, $comment): void
     {
-        if (is_object($comment) && ($new === 'approved' || $old === 'approved')) {
+        if (is_object($comment) && ! self::isNote($comment) && ($new === 'approved' || $old === 'approved')) {
             $this->commentPost((int) $comment->comment_post_ID);
         }
     }
@@ -187,6 +382,20 @@ final class Hooks
         $term = get_term($termId, $taxonomy);
         if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
             $this->purger->addMany(Rules::forTerm($term), Reason::of($why, $taxonomy, $term->slug));
+            // Its posts moved with it (/%category%/%postname%/). Where they were, the old pages; where they are,
+            // the redirects to there that nginx may have kept: the two together would be a loop.
+            $now = Rules::postsUnder($term);
+            $before = $why === 'term_deleted' ? [] : ($this->postsUnder[$termId] ?? $now);
+            if ($now !== $before) {
+                $this->purger->addMany([...$before, ...$now]);
+            }
+            $place = [$term->parent, $term->name];
+            if ($why === 'term_deleted' || ($this->placeOf[$termId] ?? $place) !== $place) {
+                // WooCommerce puts the deepest of a product's categories in its address, and of two as deep
+                // the first by name: it may be another one now.
+                $this->purger->addMany(Rules::productsUnder($term));
+            }
+            unset($this->postsUnder[$termId], $this->placeOf[$termId]);
         }
     }
 
@@ -196,12 +405,153 @@ final class Hooks
         $term = get_term($termId, $taxonomy);
         if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term) {
             $this->purger->addMany(Rules::forTerm($term));
+            $this->postsUnder[$termId] = Rules::postsUnder($term);
+            $this->placeOf[$termId] = [$term->parent, $term->name];
         }
     }
 
     public function onTermGoing(int $termId, string $taxonomy): void
     {
         $this->onTerm($termId, 0, $taxonomy, 'term_deleted');
+        $term = get_term($termId, $taxonomy);
+        if (Rules::publicTaxonomy($taxonomy) && $term instanceof \WP_Term && Rules::postsUnder($term) !== []) {
+            $children = get_terms(['taxonomy' => $taxonomy, 'parent' => $termId, 'hide_empty' => false, 'fields' => 'ids']);
+            $this->childrenOf[$termId] = is_array($children) ? array_map('intval', $children) : [];
+        }
+    }
+
+    /**
+     * After a term is deleted, with its slug in the address of its posts: they
+     * have a new one, under another category, and so have those of the
+     * categories under it. nginx may have kept a redirect there, from the time
+     * it led to the address that now redirects back: a loop until it expired.
+     *
+     * Left untyped: WordPress passes on what its caller gave.
+     *
+     * @param  mixed  $termId
+     * @param  mixed  $ttId
+     * @param  mixed  $taxonomy
+     * @param  mixed  $term
+     * @param  mixed  $objectIds  the posts it was on
+     */
+    public function onTermGone($termId, $ttId, $taxonomy, $term, $objectIds): void
+    {
+        $children = $this->childrenOf[(int) $termId] ?? null;
+        unset($this->childrenOf[(int) $termId]);
+        if ($children === null || ($term instanceof \WP_Term && Rules::productsUnder($term) !== [])) {
+            // Nothing to add, or every product already purged by onTermGoing().
+            return;
+        }
+        foreach ($children as $id) {
+            $child = get_term($id, (string) $taxonomy);
+            if ($child instanceof \WP_Term) {
+                $this->purger->addMany(Rules::postsUnder($child));
+            }
+        }
+        $types = array_filter((array) (get_taxonomy((string) $taxonomy)->object_type ?? []), [Rules::class, 'publicType']);
+        $ids = array_map('intval', (array) $objectIds);
+        // The IDs first: too many to name are never loaded. An empty post__in would be every post.
+        $ids = $ids === [] || $types === [] ? [] : get_posts(['post__in' => $ids, 'post_type' => array_values($types), 'post_status' => 'publish', 'numberposts' => Purger::CLEAR_ABOVE + 1, 'orderby' => 'none', 'fields' => 'ids']);
+        if (count($ids) > Purger::CLEAR_ABOVE) {
+            $this->purger->everything();
+
+            return;
+        }
+        _prime_post_caches($ids, true, false);
+        foreach ($ids as $id) {
+            $post = get_post($id);
+            $link = $post instanceof \WP_Post && self::public($post) ? get_permalink($post) : false;
+            if (is_string($link)) {
+                $this->purger->addMany(Rules::under($link));
+            }
+        }
+    }
+
+    /**
+     * A synced pattern saved. Only its content is on the pages, and only while
+     * it is published without a password: a draft, a new name, a category
+     * change nothing. Trashed, it is gone from them.
+     */
+    public function onPattern(int $postId, \WP_Post $post, bool $update, ?\WP_Post $before): void
+    {
+        if ($post->post_type !== 'wp_block') {
+            return;
+        }
+        $was = $before instanceof \WP_Post ? self::patternShown($before) : '';
+        if ($was !== self::patternShown($post)) {
+            $this->pattern($post, $post->post_status === 'trash' ? 'removed' : 'updated');
+        }
+    }
+
+    public function onPatternGoing(int $postId): void
+    {
+        $post = get_post($postId);
+        if ($post instanceof \WP_Post && $post->post_type === 'wp_block' && self::patternShown($post) !== '') {
+            $this->pattern($post, 'removed');
+        }
+    }
+
+    /** What a page that has this pattern shows of it. */
+    private static function patternShown(\WP_Post $pattern): string
+    {
+        return $pattern->post_status === 'publish' && $pattern->post_password === '' ? $pattern->post_content : '';
+    }
+
+    /**
+     * The posts a pattern is in, each as if it was edited: its content is also
+     * in its archives and its feeds. In a template or a widget it can be on
+     * every page, as a template part is — with their groups of the settings.
+     */
+    private function pattern(\WP_Post $pattern, string $why): void
+    {
+        // By its title, the name it has in the editor (its slug is seen nowhere): "Q&A", not the "Q&amp;A" in the database.
+        $title = html_entity_decode($pattern->post_title, ENT_QUOTES, 'UTF-8');
+        $name = $title !== '' ? $title : $pattern->post_name;
+        $reason = Reason::of("pattern_{$why}", $name);
+        $uses = Patterns::uses($pattern->ID);
+        if ($uses === null) {
+            // Any page can have it: with none purged, those that do would stay as they were, and nobody would know.
+            $this->purger->everything(Reason::of('pattern_not_searched', $name));
+
+            return;
+        }
+        foreach (['templates', 'widgets'] as $group) {
+            if ($uses[$group] && $this->settings->siteWide($group)) {
+                $this->everywhere($group, $reason);
+
+                return;
+            }
+        }
+        // Each post is a page at least: past that many the purge is of every page, without working them out.
+        if (count($uses['posts']) > Purger::CLEAR_ABOVE) {
+            $this->purger->everything($reason);
+
+            return;
+        }
+        _prime_post_caches($uses['posts']);
+        foreach (array_filter(array_map('get_post', $uses['posts'])) as $post) {
+            if (self::public($post)) {
+                $this->purger->addMany(Rules::forPost($post), $reason);
+            }
+        }
+    }
+
+    /**
+     * The settings were saved: the pages just put in "Never cache these pages"
+     * go, whatever "Purge when content changes" says.
+     *
+     * @param  mixed  $before
+     * @param  mixed  $after
+     */
+    public function onNeverCached($before, $after): void
+    {
+        $never = static fn ($settings): array => Settings::lines(is_array($settings) ? ($settings['never'] ?? []) : [])['kept'];
+        foreach (array_diff($never($after), $never($before)) as $page) {
+            $page = self::always($page);
+            if ($page !== null) {
+                $this->purger->addMany(NoCache::copies($page), Reason::of('never_cached'));
+            }
+        }
     }
 
     public function onOption(string $option): void
@@ -213,6 +563,65 @@ final class Hooks
                 return;
             }
         }
+    }
+
+    /**
+     * An option added (or about to be deleted). Not one that says what WordPress
+     * does without it, nor those of a site being made, which has no pages yet.
+     *
+     * @param  mixed  $option
+     * @param  mixed  $value
+     */
+    public function onOptionAdded($option, $value): void
+    {
+        if (is_string($option) && ! wp_installing() && self::differs($option, $value)) {
+            $this->onOption($option);
+        }
+    }
+
+    /** @param  mixed  $option */
+    public function onOptionGoing($option): void
+    {
+        // Only those that are asked about: reading each transient that expires would be a query more.
+        if (is_string($option) && (in_array($option, self::SITE_OPTIONS, true) || preg_match('/^(theme_mods|widget)_/', $option))) {
+            $this->onOptionAdded($option, get_option($option));
+        }
+    }
+
+    /**
+     * Whether a site shows something else with this option than without it.
+     * WordPress adds some by itself, at a visitor's request: a widget's with no
+     * widget in it, the theme's with nothing but "no custom CSS". Each would be
+     * every page purged, for nothing.
+     *
+     * @param  mixed  $value
+     */
+    private static function differs(string $option, $value): bool
+    {
+        if (str_starts_with($option, 'widget_') && is_array($value)) {
+            return array_diff_key($value, ['_multiwidget' => 1, '__i__' => 1]) !== [];
+        }
+        if ($option === 'sidebars_widgets') {
+            return array_filter(array_diff_key((array) $value, ['wp_inactive_widgets' => 1, 'array_version' => 1])) !== [];
+        }
+        if (str_starts_with($option, 'theme_mods_')) {
+            // Of another theme: not on the pages. A key that is a number: WordPress's own [false], for none.
+            $mods = $option === 'theme_mods_' . get_option('stylesheet') ? array_filter((array) $value, 'is_string', ARRAY_FILTER_USE_KEY) : [];
+            if ((int) ($mods['custom_css_post_id'] ?? 0) <= 0) {
+                unset($mods['custom_css_post_id']);
+            }
+
+            return array_filter($mods, static fn ($mod): bool => $mod !== []) !== [];
+        }
+        if ($option === 'WPLANG') {
+            // Empty is English. Without the option: the network's language, or wp-config.php's.
+            $without = is_multisite() ? get_site_option('WPLANG') : false;
+
+            return (string) $value !== (string) ($without !== false ? $without : (defined('WPLANG') ? WPLANG : ''));
+        }
+
+        // The logo's takes the place of the theme's own, with none too.
+        return $option === 'site_logo' || ! empty($value);
     }
 
     /** The group of Settings::SITE_WIDE an option is in: widgets, the theme, or the site's settings. */
@@ -271,6 +680,12 @@ final class Hooks
 
     public function flush(): void
     {
+        try {
+            $this->postsLeft();
+        } catch (\Throwable $e) {
+            // What the request has queued already goes all the same.
+            self::warn('the posts whose terms changed', $e);
+        }
         if (! $this->purger->pending()) {
             return;
         }
@@ -287,10 +702,11 @@ final class Hooks
      * others'. On a single site, its path, which Cipi purges on every domain of
      * the app: a URL on a domain the app does not have (a staging site, an
      * alias removed since) made Cipi refuse the whole call, the pages of the
-     * change with it. Every page of another domain is left out: as a path it
-     * would be every page of every domain, at each change.
+     * change with it. Every page of another domain is nothing: as a path it
+     * would be every page of every domain, at each change. What is nothing here
+     * stays in the settings, which say so (Settings::neverPurged()).
      */
-    private static function always(string $page): ?string
+    public static function always(string $page): ?string
     {
         $page = Purger::normalize($page);
         if ($page === null || is_multisite()) {
@@ -310,17 +726,45 @@ final class Hooks
 
     private function post(\WP_Post $post, string $why): void
     {
-        $this->purger->addMany(Rules::forPost($post), Reason::of("post_{$why}", $post->post_type, $post->post_name));
+        $site = get_current_blog_id();
+        $left = $this->termsOf[$site][$post->ID] ?? [];
+        $this->purger->addMany([...Rules::forPost($post, $left['link'] ?? '', $left['terms'] ?? []), ...($left['own'] ?? [])], Reason::of("post_{$why}", $post->post_type, $post->post_name));
+        // Not before: if a filter throws, postsLeft() still has them.
+        unset($this->termsOf[$site][$post->ID]);
+    }
+
+    /**
+     * Code of the site threw. In PHP's log, with WP_DEBUG: not a notice of PHP's,
+     * which some projects turn into another exception. Not its message, nor a
+     * path, which can say what is private: what it is, and where.
+     */
+    private static function warn(string $what, \Throwable $e): void
+    {
+        if (defined('WP_DEBUG') && WP_DEBUG) {
+            error_log(sprintf('Cipi Cache: not every page of %s could be worked out: %s in %s, line %d', $what, get_debug_type($e), basename($e->getFile()), $e->getLine()));
+        }
+    }
+
+    /** @param  mixed  $comment */
+    private static function onThePage($comment): bool
+    {
+        return is_object($comment) && (string) ($comment->comment_approved ?? '') === '1' && ! self::isNote($comment);
+    }
+
+    /** The block editor's notes, and the reactions to them, are approved comments that WordPress keeps out of every page and feed. */
+    private static function isNote(object $comment): bool
+    {
+        return in_array($comment->comment_type ?? '', ['note', 'reaction'], true);
     }
 
     private function commentPost(int $postId): void
     {
         $post = get_post($postId);
         if ($post instanceof \WP_Post && $post->post_status === 'publish' && self::public($post)) {
-            $link = get_permalink($post);
-            if (is_string($link)) {
-                $this->purger->addMany(Rules::under($link), Reason::of('comment', $post->post_name));
-                $this->purger->add(Rules::path(home_url('/comments/feed/')) . '*');
+            $pages = Rules::pagesOf($post);
+            if ($pages !== []) {
+                $this->purger->addMany($pages, Reason::of('comment', $post->post_name));
+                $this->purger->addMany(Rules::under(home_url('/comments/feed')));
             }
         }
     }
